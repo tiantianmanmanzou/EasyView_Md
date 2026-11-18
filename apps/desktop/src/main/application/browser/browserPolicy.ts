@@ -157,16 +157,69 @@ export function downloadRoute(input: {
   return input.preferDialog ? { kind: 'dialog', defaultPath: fullPath } : { kind: 'file', savePath: input.join(input.directory, name) };
 }
 
+/** Shortcuts intercepted from the guest WebContentsView (app-menu accelerators do not reach guests). */
+export type BrowserGuestShortcut =
+  | 'openBrowser'
+  | 'openCommandPalette'
+  | 'newTab'
+  | 'closeTab'
+  | 'newWindow'
+  | 'reload'
+  | 'hardReload'
+  | 'focusAddress'
+  | 'back'
+  | 'forward'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'zoomReset'
+  | 'find'
+  | 'print'
+  | 'downloads'
+  | 'clearBrowsingData'
+  | 'bookmarkTab'
+  | 'bookmarkAllTabs';
+
 export function browserShortcutCommand(input: {
   key: string;
   meta: boolean;
   control: boolean;
   shift: boolean;
   alt: boolean;
-}): 'openBrowser' | 'openCommandPalette' | null {
-  if (!(input.meta || input.control) || !input.shift || input.alt) return null;
-  const key = input.key.toLowerCase();
-  if (key === 'b') return 'openBrowser';
-  if (key === 'p') return 'openCommandPalette';
+  code?: string;
+}): BrowserGuestShortcut | null {
+  const key = input.key.length === 1 ? input.key.toLowerCase() : input.key;
+  const mod = input.meta || input.control;
+  const shift = input.shift;
+  const alt = input.alt;
+
+  if (!mod && !alt && !shift && (key === 'F5' || key === 'f5')) return 'reload';
+
+  if (!mod) return null;
+
+  if (alt && !shift && key === 'l') return 'downloads';
+  if (alt) return null;
+
+  if (shift) {
+    if (key === 'b') return 'openBrowser';
+    if (key === 'p') return 'openCommandPalette';
+    if (key === 'r') return 'hardReload';
+    if (key === 'd') return 'bookmarkAllTabs';
+    if (key === 'Backspace' || key === 'Delete') return 'clearBrowsingData';
+    return null;
+  }
+
+  if (key === 't') return 'newTab';
+  if (key === 'w') return 'closeTab';
+  if (key === 'n') return 'newWindow';
+  if (key === 'r') return 'reload';
+  if (key === 'l') return 'focusAddress';
+  if (key === 'f') return 'find';
+  if (key === 'p') return 'print';
+  if (key === 'd') return 'bookmarkTab';
+  if (key === '0') return 'zoomReset';
+  if (key === '-' || key === '_') return 'zoomOut';
+  if (key === '=' || key === '+') return 'zoomIn';
+  if (key === '[' || key === 'ArrowLeft') return 'back';
+  if (key === ']' || key === 'ArrowRight') return 'forward';
   return null;
 }

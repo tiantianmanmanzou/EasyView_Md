@@ -276,6 +276,8 @@ export interface DesktopBrowserState {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** Guest page zoom factor (1 = 100%). */
+  zoomFactor: number;
 }
 
 export interface DesktopBrowserLayout {
@@ -283,14 +285,113 @@ export interface DesktopBrowserLayout {
   views: Array<{ tabId: string; bounds: DesktopBrowserBounds | null }>;
 }
 
+export interface DesktopBrowserExtensionInfo {
+  path: string;
+  name: string;
+  version: string;
+  manifestVersion: number;
+  id?: string;
+  loaded: boolean;
+  iconDataUrl?: string;
+  activeIconDataUrl?: string;
+  active?: boolean;
+  hasAction: boolean;
+}
+
+export interface DesktopBrowserHistorySuggestion {
+  url: string;
+  title: string;
+  visitCount: number;
+  lastVisitAt: number;
+  source: 'easyview' | 'chrome' | 'edge' | 'brave' | 'safari' | 'chromium';
+}
+
+export interface DesktopBrowserBookmark {
+  url: string;
+  title: string;
+  addedAt: number;
+  source: 'easyview' | 'chrome' | 'edge' | 'brave' | 'chromium';
+}
+
+/** Bookmarks bar item — links or folders (Chrome bookmark_bar structure). */
+export type DesktopBrowserBookmarkNode =
+  | { kind: 'link'; id: string; url: string; title: string; source: DesktopBrowserBookmark['source']; addedAt?: number }
+  | { kind: 'folder'; id: string; title: string; source: DesktopBrowserBookmark['source']; children: DesktopBrowserBookmarkNode[] };
+
+export type DesktopBookmarksBarVisibility = 'always' | 'never' | 'new-tab';
+
+export interface DesktopBrowserBookmarkList {
+  items: DesktopBrowserBookmarkNode[];
+  /** Chromium "Other bookmarks" folder children. */
+  otherItems: DesktopBrowserBookmarkNode[];
+  barVisibility: DesktopBookmarksBarVisibility;
+  /** True when macOS blocks Chrome/Edge bookmark dirs and nothing was imported yet. */
+  importNeeded: boolean;
+}
+
+export type DesktopBrowserBookmarkMenuAction =
+  | { action: 'open' }
+  | { action: 'open-all' }
+  | { action: 'edit' }
+  | { action: 'delete' }
+  | { action: 'none' };
+
 export interface DesktopBrowserApi {
   open(url?: string): Promise<import('@easyview/contracts').OperationResult<DesktopTabSnapshot>>;
   navigate(tabId: string, address: string): Promise<import('@easyview/contracts').OperationResult<DesktopTabSnapshot>>;
   back(tabId: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   forward(tabId: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   reload(tabId: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  /** Zoom the page in the guest view. Positive `delta` zooms in, negative zooms out (5% steps); 0 resets to 100%. */
+  zoom(tabId: string, delta: number): Promise<import('@easyview/contracts').OperationResult<number>>;
+  findInPage(tabId: string, query: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  showPageMenu(
+    tabId: string,
+    page: { url: string; title: string; zoomFactor: number },
+    anchor?: { x: number; y: number },
+  ): Promise<import('@easyview/contracts').OperationResult<
+    | { action: 'none' }
+    | { action: 'bookmark-changed'; bookmarked: boolean }
+    | { action: 'import-bookmarks' }
+    | { action: 'bookmarks-bar-changed' }
+    | { action: 'extensions' }
+    | { action: 'find' }
+  >>;
   setLayout(layout: DesktopBrowserLayout): void;
   onState(listener: (state: DesktopBrowserState) => void): { unsubscribe(): void };
+  onChromeCommand(listener: (payload: {
+    tabId: string;
+    command: 'focusAddress' | 'find' | 'refreshBookmarks';
+  }) => void): { unsubscribe(): void };
+  setBookmarksBarVisibility(visibility: DesktopBookmarksBarVisibility): Promise<import('@easyview/contracts').OperationResult<DesktopBookmarksBarVisibility>>;
+  bookmarkAllTabs(): Promise<import('@easyview/contracts').OperationResult<number>>;
+  listExtensions(tabId?: string): Promise<import('@easyview/contracts').OperationResult<DesktopBrowserExtensionInfo[]>>;
+  addExtension(): Promise<import('@easyview/contracts').OperationResult<DesktopBrowserExtensionInfo>>;
+  removeExtension(path?: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  showExtensionsMenu(anchor?: { x: number; y: number }): Promise<import('@easyview/contracts').OperationResult<
+    | { action: 'add'; extension: DesktopBrowserExtensionInfo }
+    | { action: 'remove' }
+    | { action: 'none' }
+  >>;
+  activateExtension(tabId: string, extensionId: string): Promise<import('@easyview/contracts').OperationResult<{ active: boolean }>>;
+  showExtensionIconMenu(tabId: string, extensionId: string, anchor?: { x: number; y: number }): Promise<import('@easyview/contracts').OperationResult<
+    | { action: 'activate'; active?: boolean }
+    | { action: 'remove' }
+    | { action: 'none' }
+  >>;
+  suggestHistory(query?: string): Promise<import('@easyview/contracts').OperationResult<DesktopBrowserHistorySuggestion[]>>;
+  refreshLocalHistory(): Promise<import('@easyview/contracts').OperationResult<number>>;
+  listBookmarks(): Promise<import('@easyview/contracts').OperationResult<DesktopBrowserBookmarkList>>;
+  isBookmarked(url: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  toggleBookmark(url: string, title?: string): Promise<import('@easyview/contracts').OperationResult<{ bookmarked: boolean; bookmark?: DesktopBrowserBookmark }>>;
+  updateBookmark(oldUrl: string, next: { url: string; title: string }): Promise<import('@easyview/contracts').OperationResult<DesktopBrowserBookmark>>;
+  removeBookmark(url: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  renameBookmarkFolder(folderId: string, title: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  removeBookmarkFolder(folderId: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  refreshLocalBookmarks(): Promise<import('@easyview/contracts').OperationResult<number>>;
+  importLocalBookmarks(): Promise<import('@easyview/contracts').OperationResult<number>>;
+  showBookmarkFolderMenu(tabId: string, children: DesktopBrowserBookmarkNode[], anchor?: { x: number; y: number }): Promise<import('@easyview/contracts').OperationResult<{ action: 'none' }>>;
+  showBookmarkItemMenu(tabId: string, item: DesktopBrowserBookmarkNode, anchor?: { x: number; y: number }): Promise<import('@easyview/contracts').OperationResult<DesktopBrowserBookmarkMenuAction>>;
 }
 
 export interface DesktopTabsApi {

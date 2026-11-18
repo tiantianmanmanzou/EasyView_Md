@@ -436,11 +436,134 @@ const api: EasyViewDesktopApi = {
       assertString(tabId, 'tabId');
       return ipcRenderer.invoke('browser.reload', tabId);
     },
+    zoom: (tabId, delta) => {
+      assertString(tabId, 'tabId');
+      if (typeof delta !== 'number' || !Number.isFinite(delta)) throw new Error('delta must be a finite number');
+      return ipcRenderer.invoke('browser.zoom', tabId, delta);
+    },
+    findInPage: (tabId, query) => {
+      assertString(tabId, 'tabId');
+      assertString(query, 'query');
+      return ipcRenderer.invoke('browser.findInPage', tabId, query);
+    },
+    showPageMenu: (tabId, page, anchor?: { x: number; y: number }) => {
+      assertString(tabId, 'tabId');
+      if (!page || typeof page !== 'object') throw new TypeError('page must be an object');
+      assertString(page.url, 'url');
+      if (typeof page.title !== 'string') throw new TypeError('title must be a string');
+      if (typeof page.zoomFactor !== 'number' || !Number.isFinite(page.zoomFactor)) {
+        throw new TypeError('zoomFactor must be a finite number');
+      }
+      if (anchor !== undefined) {
+        if (typeof anchor !== 'object' || anchor === null) throw new Error('anchor must be an object');
+        if (typeof anchor.x !== 'number' || typeof anchor.y !== 'number') throw new Error('anchor.x/y must be numbers');
+      }
+      return ipcRenderer.invoke('browser.menu.page', tabId, page, anchor);
+    },
     setLayout: (layout: DesktopBrowserLayout) => { ipcRenderer.send('browser.layout', layout); },
     onState: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, state: DesktopBrowserState) => listener(state);
       ipcRenderer.on('browser.state', handler);
       return subscription(() => ipcRenderer.removeListener('browser.state', handler));
+    },
+    onChromeCommand: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        payload: { tabId: string; command: 'focusAddress' | 'find' | 'refreshBookmarks' },
+      ) => listener(payload);
+      ipcRenderer.on('browser.chromeCommand', handler);
+      return subscription(() => ipcRenderer.removeListener('browser.chromeCommand', handler));
+    },
+    listExtensions: (tabId?: string) => {
+      if (tabId !== undefined) assertString(tabId, 'tabId');
+      return ipcRenderer.invoke('browser.extensions.list', tabId);
+    },
+    addExtension: () => ipcRenderer.invoke('browser.extensions.add'),
+    removeExtension: (extensionPath?: string) => {
+      if (extensionPath !== undefined) assertString(extensionPath, 'extensionPath');
+      return ipcRenderer.invoke('browser.extensions.remove', extensionPath);
+    },
+    showExtensionsMenu: (anchor?: { x: number; y: number }) => {
+      if (anchor !== undefined) {
+        if (typeof anchor !== 'object' || anchor === null) throw new Error('anchor must be an object');
+        if (typeof anchor.x !== 'number' || typeof anchor.y !== 'number') throw new Error('anchor.x/y must be numbers');
+      }
+      return ipcRenderer.invoke('browser.extensions.menu', anchor);
+    },
+    activateExtension: (tabId, extensionId) => {
+      assertString(tabId, 'tabId');
+      assertString(extensionId, 'extensionId');
+      return ipcRenderer.invoke('browser.extensions.activate', tabId, extensionId);
+    },
+    showExtensionIconMenu: (tabId, extensionId, anchor?: { x: number; y: number }) => {
+      assertString(tabId, 'tabId');
+      assertString(extensionId, 'extensionId');
+      if (anchor !== undefined) {
+        if (typeof anchor !== 'object' || anchor === null) throw new Error('anchor must be an object');
+        if (typeof anchor.x !== 'number' || typeof anchor.y !== 'number') throw new Error('anchor.x/y must be numbers');
+      }
+      return ipcRenderer.invoke('browser.extensions.iconMenu', tabId, extensionId, anchor);
+    },
+    suggestHistory: (query?: string) => {
+      if (query !== undefined && typeof query !== 'string') throw new TypeError('query must be a string');
+      return ipcRenderer.invoke('browser.history.suggest', query ?? '');
+    },
+    refreshLocalHistory: () => ipcRenderer.invoke('browser.history.refreshLocal'),
+    listBookmarks: () => ipcRenderer.invoke('browser.bookmarks.list'),
+    setBookmarksBarVisibility: (visibility) => {
+      if (visibility !== 'always' && visibility !== 'never' && visibility !== 'new-tab') {
+        throw new TypeError('visibility must be always, never, or new-tab');
+      }
+      return ipcRenderer.invoke('browser.bookmarks.setBarVisibility', visibility);
+    },
+    bookmarkAllTabs: () => ipcRenderer.invoke('browser.bookmarks.bookmarkAllTabs'),
+    isBookmarked: (url: string) => {
+      assertString(url, 'url');
+      return ipcRenderer.invoke('browser.bookmarks.isBookmarked', url);
+    },
+    toggleBookmark: (url: string, title?: string) => {
+      assertString(url, 'url');
+      if (title !== undefined && typeof title !== 'string') throw new TypeError('title must be a string');
+      return ipcRenderer.invoke('browser.bookmarks.toggle', url, title ?? '');
+    },
+    updateBookmark: (oldUrl: string, next: { url: string; title: string }) => {
+      assertString(oldUrl, 'oldUrl');
+      assertString(next.url, 'url');
+      if (typeof next.title !== 'string') throw new TypeError('title must be a string');
+      return ipcRenderer.invoke('browser.bookmarks.update', oldUrl, next);
+    },
+    removeBookmark: (url: string) => {
+      assertString(url, 'url');
+      return ipcRenderer.invoke('browser.bookmarks.remove', url);
+    },
+    renameBookmarkFolder: (folderId: string, title: string) => {
+      assertString(folderId, 'folderId');
+      if (typeof title !== 'string') throw new TypeError('title must be a string');
+      return ipcRenderer.invoke('browser.bookmarks.renameFolder', folderId, title);
+    },
+    removeBookmarkFolder: (folderId: string) => {
+      assertString(folderId, 'folderId');
+      return ipcRenderer.invoke('browser.bookmarks.removeFolder', folderId);
+    },
+    refreshLocalBookmarks: () => ipcRenderer.invoke('browser.bookmarks.refreshLocal'),
+    importLocalBookmarks: () => ipcRenderer.invoke('browser.bookmarks.importLocal'),
+    showBookmarkFolderMenu: (tabId, children, anchor?: { x: number; y: number }) => {
+      assertString(tabId, 'tabId');
+      if (!Array.isArray(children)) throw new TypeError('children must be an array');
+      if (anchor !== undefined) {
+        if (typeof anchor !== 'object' || anchor === null) throw new Error('anchor must be an object');
+        if (typeof anchor.x !== 'number' || typeof anchor.y !== 'number') throw new Error('anchor.x/y must be numbers');
+      }
+      return ipcRenderer.invoke('browser.bookmarks.folderMenu', tabId, children, anchor);
+    },
+    showBookmarkItemMenu: (tabId, item, anchor?: { x: number; y: number }) => {
+      assertString(tabId, 'tabId');
+      if (!item || typeof item !== 'object') throw new TypeError('item must be an object');
+      if (anchor !== undefined) {
+        if (typeof anchor !== 'object' || anchor === null) throw new Error('anchor must be an object');
+        if (typeof anchor.x !== 'number' || typeof anchor.y !== 'number') throw new Error('anchor.x/y must be numbers');
+      }
+      return ipcRenderer.invoke('browser.bookmarks.itemMenu', tabId, item, anchor);
     },
   },
   menu: {

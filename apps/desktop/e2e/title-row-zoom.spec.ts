@@ -50,14 +50,14 @@ test('the tab strip scales with app zoom and native window controls stay centere
       const workbench = document.getElementById('desktop-workbench')!.getBoundingClientRect();
       return { tabHeight: tab.height, tabLeft: tab.left, labelFontSize: label.fontSize, leftControlsRight: leftControls.right, workbenchTop: workbench.top };
     });
-    // CSS pixels are multiplied by the page zoom on screen: 32px row × 1.44 ≈ 46 screen pixels.
-    expect(layout.tabHeight).toBeCloseTo(32, 1);
+    // CSS pixels are multiplied by the page zoom on screen: 29px row × 1.44 ≈ 42 screen pixels.
+    expect(layout.tabHeight).toBeCloseTo(29, 1);
     expect(layout.labelFontSize).toBe('12px');
     if (Math.abs(layout.workbenchTop) < 2) expect(layout.tabLeft).toBeGreaterThanOrEqual(layout.leftControlsRight - 1);
 
     if (process.platform === 'darwin') {
       const position = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getWindowButtonPosition());
-      expect(position).toEqual({ x: 12, y: Math.round((Math.round(32 * 1.44) - 16) / 2) });
+      expect(position).toEqual({ x: 12, y: Math.round((Math.round(29 * 1.44) - 16) / 2) });
     }
     await page.screenshot({ path: join(appDir, '../../test-results/desktop-title-row-zoom.png') });
   } finally {

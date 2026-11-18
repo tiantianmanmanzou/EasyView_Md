@@ -6,6 +6,13 @@ import { createAppStateStore } from '../../application/document/appState';
 import { createDesktopAiChatHost } from '../../application/ai/createDesktopAiChatHost';
 import { initRecentFolderStore } from '../../application/workspace/recentFolders';
 import { initExplorerExpansionStore } from '../../application/workspace/explorerExpansion';
+import { initBrowserExtensionStore } from '../../application/browser/browserExtensionStore';
+import { ensureBrowserExtensionsLoaded } from '../../application/browser/browserExtensions';
+import { initBrowserUrlHistoryStore } from '../../application/browser/browserUrlHistoryStore';
+import { refreshLocalBrowserHistory } from '../../application/browser/browserUrlHistory';
+import { initBrowserBookmarkStore } from '../../application/browser/browserBookmarkStore';
+import { initBrowserBookmarkSources } from '../../application/browser/browserBookmarkSources';
+import { refreshLocalBrowserBookmarks } from '../../application/browser/browserBookmarks';
 import {
   closeAllTabResources,
   readDocument,
@@ -150,6 +157,13 @@ if (!hasSingleInstanceLock) {
     await appStateStore.load();
     await initRecentFolderStore(app.getPath('userData')).load();
     await initExplorerExpansionStore(app.getPath('userData')).load();
+    await initBrowserExtensionStore(app.getPath('userData')).load();
+    await initBrowserUrlHistoryStore(app.getPath('userData')).load();
+    await initBrowserBookmarkStore(app.getPath('userData')).load();
+    initBrowserBookmarkSources(app.getPath('userData'));
+    void ensureBrowserExtensionsLoaded();
+    void refreshLocalBrowserHistory();
+    void refreshLocalBrowserBookmarks();
     setAiChatHost(createDesktopAiChatHost());
     registerPreviewProtocol(protocol, previewProtocolSessions);
     registerDesktopIpc();

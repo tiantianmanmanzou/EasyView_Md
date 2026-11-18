@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { app, shell } from 'electron';
 import type { OperationResult } from '@easyview/contracts';
 import type { DesktopTabSnapshot } from '../../../contracts';
 import {
@@ -21,6 +22,7 @@ import {
   isBrowserDocumentUrl,
   parseBrowserAddress,
   type BrowserBounds,
+  type BrowserGuestShortcut,
 } from './browserPolicy';
 import {
   browserDownloadsDirectory,
@@ -28,6 +30,10 @@ import {
   type BrowserLayoutRequest,
   type BrowserViewState,
 } from './BrowserViewService';
+import { clearBrowserBrowsingData } from './browserBrowsingData';
+import { bookmarkAllOpenBrowserTabs, toggleBrowserBookmark } from './browserBookmarks';
+import { ensureBrowserExtensionsLoaded } from './browserExtensions';
+import { recordBrowserUrlVisit } from './browserUrlHistory';
 
 const services = new WeakMap<DesktopWindowContext, BrowserViewService>();
 
@@ -45,6 +51,7 @@ function browserViews(): BrowserViewService {
   const context = getWindowContext();
   const existing = services.get(context);
   if (existing) return existing;
+  void ensureBrowserExtensionsLoaded();
   const inOwner = <T>(operation: () => T): T => runInWindowContext(context, operation);
   const created = new BrowserViewService({
     getWindow: () => context.window,
@@ -59,12 +66,98 @@ function browserViews(): BrowserViewService {
       else if (decision.action === 'reuse') void navigateBrowserTab(openerTabId, decision.url);
       else browserViews().download(openerTabId, decision.url);
     }),
-    onShortcut: (command) => inOwner(() => publishMenuCommand(command)),
+    onShortcut: (tabId, command) => inOwner(() => { void handleBrowserGuestShortcut(tabId, command); }),
     downloadsDirectory: browserDownloadsDirectory,
     preferSaveDialog: () => process.env.EASYVIEW_E2E_BACKGROUND !== '1',
   });
   services.set(context, created);
   return created;
+}
+
+function publishBrowserChromeCommand(
+  tabId: string,
+  command: 'focusAddress' | 'find' | 'refreshBookmarks',
+): void {
+  sendToWindow('browser.chromeCommand', { tabId, command });
+}
+
+export async function handleBrowserGuestShortcut(tabId: string, command: BrowserGuestShortcut): Promise<void> {
+  switch (command) {
+    case 'openBrowser':
+      publishMenuCommand('openBrowser');
+      return;
+    case 'openCommandPalette':
+      publishMenuCommand('openCommandPalette');
+      return;
+    case 'newTab':
+      await openBrowserTab();
+      return;
+    case 'closeTab': {
+      const tab = tabRegistry.get(tabId) ?? tabRegistry.active();
+      if (!tab) return;
+      const { closeTab } = await import('../document/documentWorkflow');
+      await closeTab(tab.id);
+      return;
+    }
+    case 'newWindow': {
+      const { createNewWindow } = await import('../window/windowService');
+      await createNewWindow();
+      return;
+    }
+    case 'reload':
+      goBrowser(tabId, 'reload');
+      return;
+    case 'hardReload':
+      goBrowser(tabId, 'hardReload');
+      return;
+    case 'focusAddress':
+      publishBrowserChromeCommand(tabId, 'focusAddress');
+      return;
+    case 'back':
+      goBrowser(tabId, 'back');
+      return;
+    case 'forward':
+      goBrowser(tabId, 'forward');
+      return;
+    case 'zoomIn':
+      zoomBrowserPage(tabId, 1);
+      return;
+    case 'zoomOut':
+      zoomBrowserPage(tabId, -1);
+      return;
+    case 'zoomReset':
+      zoomBrowserPage(tabId, 0);
+      return;
+    case 'find':
+      publishBrowserChromeCommand(tabId, 'find');
+      return;
+    case 'print': {
+      const contents = getBrowserWebContents(tabId);
+      if (contents && !contents.isDestroyed()) contents.print({});
+      return;
+    }
+    case 'downloads':
+      await shell.openPath(app.getPath('downloads'));
+      return;
+    case 'clearBrowsingData':
+      await clearBrowserBrowsingData();
+      return;
+    case 'bookmarkTab': {
+      const tab = tabRegistry.get(tabId);
+      if (!tab || tab.kind !== 'browser') return;
+      const url = tab.url;
+      if (!url || url === 'about:blank') return;
+      await toggleBrowserBookmark(url, tab.title || tab.fileName || url);
+      publishBrowserChromeCommand(tabId, 'refreshBookmarks');
+      return;
+    }
+    case 'bookmarkAllTabs':
+      await bookmarkAllOpenBrowserTabs();
+      publishBrowserChromeCommand(tabId, 'refreshBookmarks');
+      return;
+    default:
+      return;
+  }
 }
 
 function publishBrowserState(state: BrowserViewState): void {
@@ -78,6 +171,9 @@ function publishBrowserState(state: BrowserViewState): void {
     canGoForward: state.canGoForward,
   });
   if (updated?.labelChanged) syncTabState();
+  if (!state.loading && state.url && state.url !== 'about:blank') {
+    void recordBrowserUrlVisit(state.url, state.title);
+  }
 }
 
 export async function resolveBrowserAddress(input: string): Promise<string | null> {
@@ -135,10 +231,39 @@ export async function navigateBrowserTab(tabId: string, address: string): Promis
   return success(syncTabState());
 }
 
-export function goBrowser(tabId: string, direction: 'back' | 'forward' | 'reload'): OperationResult<boolean> {
+export function getBrowserWebContents(tabId: string): Electron.WebContents | null {
+  return browserViews().getWebContents(tabId);
+}
+
+export function goBrowser(tabId: string, direction: 'back' | 'forward' | 'reload' | 'hardReload'): OperationResult<boolean> {
   const tab = tabRegistry.get(tabId);
   if (tab?.kind !== 'browser') return failure('NOT_FOUND', tBrowser('notFound'));
   browserViews().go(tabId, direction);
+  return success(true);
+}
+
+/** Zoom the guest page only (not the EasyView window chrome). `delta` 0 resets to 100%; otherwise sign selects in/out by 5%. */
+export function zoomBrowserPage(tabId: string, delta: number): OperationResult<number> {
+  const tab = tabRegistry.get(tabId);
+  if (tab?.kind !== 'browser') return failure('NOT_FOUND', tBrowser('notFound'));
+  if (!Number.isFinite(delta)) return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+  const factor = browserViews().zoomPage(tabId, delta);
+  if (factor === null) return failure('NOT_FOUND', tBrowser('notFound'));
+  return success(factor);
+}
+
+/** Find text in the guest page. Empty query clears the current find session. */
+export function findInBrowserPage(tabId: string, query: string): OperationResult<boolean> {
+  const tab = tabRegistry.get(tabId);
+  if (tab?.kind !== 'browser') return failure('NOT_FOUND', tBrowser('notFound'));
+  const contents = getBrowserWebContents(tabId);
+  if (!contents || contents.isDestroyed()) return failure('NOT_FOUND', tBrowser('notFound'));
+  const text = query.trim();
+  if (!text) {
+    contents.stopFindInPage('clearSelection');
+    return success(false);
+  }
+  contents.findInPage(text);
   return success(true);
 }
 

@@ -194,7 +194,7 @@ function getStandaloneAiChat(): AiChatPanel {
   return panel;
 }
 
-/** The focused preview tab when Agent mode can edit it (.xlsx / .docx). */
+/** The focused preview tab when Agent mode can edit it (.xlsx / .docx / .pptx). */
 function activeOfficePreview(): { relativePath: string; fileName: string } | null {
   const view = activeView.getState();
   if (view.kind !== 'preview' || !isAgentEditablePreview(view.relativePath)) return null;
@@ -517,7 +517,7 @@ const disposeTitleBarDoubleClick = document.body.classList.contains('desktop-pla
   ? () => undefined
   : installTitleBarDoubleClick({
     root: document.getElementById('desktop-root')!,
-    chromeHeight: () => 32,
+    chromeHeight: () => 29,
     onDoubleClick: () => { void api.window.titleBarDoubleClick(); },
   });
 const disposeToolbarWheelScroll = installToolbarWheelScroll(document);
@@ -559,6 +559,31 @@ const commandPalette = installCommandPalette({
   emptyLabel: tDesktop('commandPalette.empty'),
   commands: (): PaletteCommand[] => [
     { id: 'openBrowser', title: tDesktop('shell.openBrowser'), shortcut: browserShortcut, keywords: 'browser url html', run: () => { void api.browser.open(); } },
+    {
+      id: 'loadBrowserExtension',
+      title: tDesktop('browser.loadExtension'),
+      keywords: 'browser extension plugin chrome easyclick',
+      run: () => {
+        void api.browser.addExtension().then((result) => {
+          if (!result) return;
+          if (!result.ok) {
+            if (result.code !== 'CANCELLED') window.alert(result.message);
+            return;
+          }
+          window.alert(tDesktop('browser.extensionAdded'));
+        });
+      },
+    },
+    {
+      id: 'removeBrowserExtension',
+      title: tDesktop('browser.removeExtension'),
+      keywords: 'browser extension plugin remove uninstall',
+      run: () => {
+        void api.browser.removeExtension().then((result) => {
+          if (result && !result.ok && result.code !== 'CANCELLED') window.alert(result.message);
+        });
+      },
+    },
     { id: 'openTerminal', title: tDesktop('palette.terminal'), keywords: 'terminal', run: () => { activeEditor()?.executeCommand('openTerminal'); } },
     { id: 'toggleAiChat', title: tDesktop('palette.aiChat'), shortcut: 'Alt+I', keywords: 'ai chat', run: () => { toggleAiChat(); } },
     { id: 'toggleExplorer', title: tDesktop('palette.explorer'), keywords: 'index explorer', run: () => { workspaceExplorer.toggle(); } },

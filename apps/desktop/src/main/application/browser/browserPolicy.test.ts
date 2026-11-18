@@ -84,4 +84,32 @@ describe('browser policy', () => {
     expect(browserShortcutCommand({ key: 'p', meta: false, control: true, shift: true, alt: false })).toBe('openCommandPalette');
     expect(browserShortcutCommand({ key: 'b', meta: true, control: false, shift: false, alt: false })).toBeNull();
   });
+
+  it('recognizes common Chrome-like browser shortcuts from the guest', () => {
+    const chord = (key: string, mods: Partial<{ meta: boolean; control: boolean; shift: boolean; alt: boolean }> = {}) =>
+      browserShortcutCommand({
+        key,
+        meta: mods.meta ?? true,
+        control: mods.control ?? false,
+        shift: mods.shift ?? false,
+        alt: mods.alt ?? false,
+      });
+    expect(chord('t')).toBe('newTab');
+    expect(chord('w')).toBe('closeTab');
+    expect(chord('n')).toBe('newWindow');
+    expect(chord('r')).toBe('reload');
+    expect(chord('r', { shift: true })).toBe('hardReload');
+    expect(chord('l')).toBe('focusAddress');
+    expect(chord('f')).toBe('find');
+    expect(chord('p')).toBe('print');
+    expect(chord('=')).toBe('zoomIn');
+    expect(chord('-')).toBe('zoomOut');
+    expect(chord('0')).toBe('zoomReset');
+    expect(chord('[')).toBe('back');
+    expect(chord(']')).toBe('forward');
+    expect(chord('Backspace', { shift: true })).toBe('clearBrowsingData');
+    expect(chord('d')).toBe('bookmarkTab');
+    expect(chord('d', { shift: true })).toBe('bookmarkAllTabs');
+    expect(browserShortcutCommand({ key: 'F5', meta: false, control: false, shift: false, alt: false })).toBe('reload');
+  });
 });

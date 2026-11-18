@@ -70,7 +70,13 @@ import type { DesktopAccent, DesktopAppearanceMode, DesktopDocumentFont, Desktop
 import { getLocale, type LocalePreference } from '@easyview/contracts';
 import { getSelectedLanguagePreference, saveLanguagePreference } from '../settings/languageSettings';
 import { tMenu } from './windowService.i18n';
-import { disposeBrowserViews } from '../browser/browserWorkflow';
+import {
+  disposeBrowserViews,
+  handleBrowserGuestShortcut,
+  openBrowserTab,
+  zoomBrowserPage,
+} from '../browser/browserWorkflow';
+import { clearBrowserBrowsingData } from '../browser/browserBrowsingData';
 
 const appearanceModeLabel = (mode: DesktopAppearanceMode) => tMenu(`appearance.${mode}`);
 const themeDepthLabel = (step: DesktopThemeDepthStep) => tMenu(`depth.${step}`);
@@ -125,7 +131,7 @@ export function argvRequestsNewWindow(argv: string[]): boolean {
   return argv.includes(NEW_WINDOW_FLAG);
 }
 
-const TITLE_ROW_HEIGHT = 32;
+const TITLE_ROW_HEIGHT = 29;
 const TRAFFIC_LIGHT_X = 12;
 const TRAFFIC_LIGHT_HEIGHT = 16;
 
@@ -139,7 +145,7 @@ export function applyWindowZoomLevel(level: number): void {
   sendToWindow('app.zoomChanged', target.webContents.getZoomFactor());
 }
 
-/** The renderer's 32px title row scales with page zoom; keep the native window controls centered in it. */
+/** The renderer's title row scales with page zoom; keep the native window controls centered in it. */
 function syncWindowChromeToZoom(target: BrowserWindow, zoomLevel: number): void {
   const height = Math.round(TITLE_ROW_HEIGHT * Math.pow(1.2, zoomLevel));
   if (process.platform === 'darwin') {
@@ -300,9 +306,29 @@ export function createMenu(): void {
     const tab = tabRegistry.active();
     if (tab) void closeTab(tab.id).then(showOperationError);
   });
+  const activeBrowserTabId = (): string | null => {
+    const tab = tabRegistry.active();
+    return tab?.kind === 'browser' ? tab.id : null;
+  };
+  const withActiveBrowser = (
+    command: 'reload' | 'hardReload' | 'focusAddress' | 'find' | 'bookmarkTab' | 'bookmarkAllTabs',
+  ): (() => void) => inContext(() => {
+    const tabId = activeBrowserTabId();
+    if (!tabId) return;
+    void handleBrowserGuestShortcut(tabId, command);
+  });
+  const zoomActiveContent = (delta: number): (() => void) => inContext(() => {
+    const tabId = activeBrowserTabId();
+    if (tabId) {
+      zoomBrowserPage(tabId, delta);
+      return;
+    }
+    if (delta === 0) resetWindowZoom();
+    else zoomWindowBy(delta);
+  });
   const appItems: Electron.MenuItemConstructorOptions[] = [
     { label: tMenu('file.restart'), click: inContext(() => { void restartApp(); }) },
-    { label: tMenu('file.newWindow'), click: () => { void createNewWindow(); } },
+    { label: tMenu('file.newWindow'), accelerator: 'CmdOrCtrl+N', click: () => { void createNewWindow(); } },
   ];
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(isMac ? [{
@@ -322,6 +348,8 @@ export function createMenu(): void {
     {
       label: tMenu('file'),
       submenu: [
+        { label: tMenu('file.newBrowserTab'), accelerator: 'CmdOrCtrl+T', click: inContext(() => { void openBrowserTab(); }) },
+        ...(isMac ? [] : [{ label: tMenu('file.newWindow'), accelerator: 'CmdOrCtrl+N', click: () => { void createNewWindow(); } }]),
         { label: tMenu('file.open'), accelerator: 'CmdOrCtrl+O', click: inContext(() => { void openFromMenu(); }) },
         { label: tMenu('file.openFolder'), accelerator: 'CmdOrCtrl+Shift+O', click: inContext(() => { void openWorkspaceFolder(); }) },
         {
@@ -344,9 +372,11 @@ export function createMenu(): void {
         { label: tMenu('file.saveAs'), accelerator: 'CmdOrCtrl+Shift+S', enabled: menuState.hasActiveDocument, click: inContext(() => { void saveFromMenu(true); }) },
         { label: tMenu('file.closeTab'), accelerator: DESKTOP_TAB_CLOSE_SHORTCUT.accelerator, enabled: !!tabRegistry.active(), click: closeActiveTab },
         ...(process.platform === 'win32' ? [{ label: tMenu('file.closeTab'), accelerator: DESKTOP_TAB_CLOSE_SHORTCUT.windowsSecondary, visible: false, acceleratorWorksWhenHidden: true, enabled: !!tabRegistry.active(), click: closeActiveTab }] : []),
+        { type: 'separator' },
+        { label: tMenu('file.clearBrowsingData'), accelerator: 'CmdOrCtrl+Shift+Backspace', click: inContext(() => { void clearBrowserBrowsingData(); }) },
         ...(isMac ? [] : [
           { type: 'separator' as const },
-          ...appItems,
+          ...appItems.filter((item) => item.label === tMenu('file.restart')),
           { role: 'quit' as const, label: tMenu('file.quit') },
         ]),
       ],
@@ -362,6 +392,24 @@ export function createMenu(): void {
         { role: 'paste', label: tMenu('edit.paste') },
         { role: 'selectAll', label: tMenu('edit.selectAll') },
         { type: 'separator' },
+        {
+          label: tMenu('edit.findInPage'),
+          accelerator: 'CmdOrCtrl+F',
+          enabled: !!activeBrowserTabId(),
+          click: withActiveBrowser('find'),
+        },
+        {
+          label: tMenu('edit.bookmarkTab'),
+          accelerator: 'CmdOrCtrl+D',
+          enabled: !!activeBrowserTabId(),
+          click: withActiveBrowser('bookmarkTab'),
+        },
+        {
+          label: tMenu('edit.bookmarkAllTabs'),
+          accelerator: 'Shift+CmdOrCtrl+D',
+          enabled: !!activeBrowserTabId(),
+          click: withActiveBrowser('bookmarkAllTabs'),
+        },
         command(tMenu('edit.findReplace'), 'findReplace', { accelerator: 'CmdOrCtrl+H' }),
       ],
     },
@@ -401,10 +449,29 @@ export function createMenu(): void {
         { type: 'separator' },
         { label: 'IndexArea', type: 'checkbox', checked: getWorkspaceState().explorerVisible, click: inContext(() => publishMenuCommand('toggleExplorer')) },
         { type: 'separator' },
-        { label: tMenu('view.zoomIn'), accelerator: 'CmdOrCtrl+=', registerAccelerator: true, click: inContext(() => zoomWindowBy(1)) },
-        { label: tMenu('view.zoomIn'), accelerator: 'CmdOrCtrl+Plus', visible: false, acceleratorWorksWhenHidden: true, click: inContext(() => zoomWindowBy(1)) },
-        { label: tMenu('view.zoomOut'), accelerator: 'CmdOrCtrl+-', click: inContext(() => zoomWindowBy(-1)) },
-        { label: tMenu('view.resetZoom'), accelerator: 'CmdOrCtrl+0', click: inContext(() => resetWindowZoom()) },
+        { label: tMenu('view.zoomIn'), accelerator: 'CmdOrCtrl+=', registerAccelerator: true, click: zoomActiveContent(1) },
+        { label: tMenu('view.zoomIn'), accelerator: 'CmdOrCtrl+Plus', visible: false, acceleratorWorksWhenHidden: true, click: zoomActiveContent(1) },
+        { label: tMenu('view.zoomOut'), accelerator: 'CmdOrCtrl+-', click: zoomActiveContent(-1) },
+        { label: tMenu('view.resetZoom'), accelerator: 'CmdOrCtrl+0', click: zoomActiveContent(0) },
+        { type: 'separator' },
+        {
+          label: tMenu('view.reloadBrowser'),
+          accelerator: 'CmdOrCtrl+R',
+          enabled: !!activeBrowserTabId(),
+          click: withActiveBrowser('reload'),
+        },
+        {
+          label: tMenu('view.hardReloadBrowser'),
+          accelerator: 'CmdOrCtrl+Shift+R',
+          enabled: !!activeBrowserTabId(),
+          click: withActiveBrowser('hardReload'),
+        },
+        {
+          label: tMenu('view.focusBrowserAddress'),
+          accelerator: 'CmdOrCtrl+L',
+          enabled: !!activeBrowserTabId(),
+          click: withActiveBrowser('focusAddress'),
+        },
         { type: 'separator' },
         command(tMenu('view.openBrowser'), 'openBrowser', { id: 'view-open-browser', accelerator: 'CmdOrCtrl+Shift+B', enabled: true }),
         {

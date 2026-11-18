@@ -86,7 +86,44 @@ import { explorerExpansionStore } from '../../application/workspace/explorerExpa
 import { tRuntime } from '../../application/host/desktopRuntime.i18n';
 import { tIpc } from './desktopIpc.i18n';
 import { tBrowser } from '../../application/browser/browser.i18n';
-import { applyBrowserLayout, goBrowser, isBrowserLayout, navigateBrowserTab, openBrowserTab, resolveBrowserAddress } from '../../application/browser/browserWorkflow';
+import {
+  applyBrowserLayout,
+  findInBrowserPage,
+  getBrowserWebContents,
+  goBrowser,
+  isBrowserLayout,
+  navigateBrowserTab,
+  openBrowserTab,
+  resolveBrowserAddress,
+  zoomBrowserPage,
+} from '../../application/browser/browserWorkflow';
+import { showBrowserPageMenu } from '../../application/browser/browserPageMenu';
+import {
+  activateBrowserExtension,
+  addBrowserExtensionFromDialog,
+  listBrowserExtensions,
+  removeBrowserExtension,
+  removeBrowserExtensionFromDialog,
+  showBrowserExtensionIconMenu,
+  showBrowserExtensionsMenu,
+} from '../../application/browser/browserExtensions';
+import { refreshLocalBrowserHistory, suggestBrowserUrls } from '../../application/browser/browserUrlHistory';
+import {
+  bookmarkAllOpenBrowserTabs,
+  deleteBrowserBookmark,
+  deleteBrowserBookmarkFolder,
+  importBrowserBookmarksInteractive,
+  isBrowserBookmarked,
+  listBrowserBookmarks,
+  refreshLocalBrowserBookmarks,
+  renameBrowserBookmarkFolder,
+  setBookmarksBarVisibility,
+  showBrowserBookmarkFolderMenu,
+  showBrowserBookmarkItemMenu,
+  toggleBrowserBookmark,
+  updateBrowserBookmark,
+  type BrowserBookmarkNode,
+} from '../../application/browser/browserBookmarks';
 
 function registerHandle<TArgs extends unknown[], TResult>(
   channel: string,
@@ -341,9 +378,229 @@ export function registerDesktopIpc(): void {
     return goBrowser(tabId, 'reload');
   });
 
+  registerHandle('browser.zoom', (event, tabId: unknown, delta: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof tabId !== 'string') return failure('INVALID_ARGUMENT', tIpc('tabs.invalidId'));
+    if (typeof delta !== 'number' || !Number.isFinite(delta)) return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    return zoomBrowserPage(tabId, delta);
+  });
+
+  registerHandle('browser.findInPage', (event, tabId: unknown, query: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof tabId !== 'string') return failure('INVALID_ARGUMENT', tIpc('tabs.invalidId'));
+    if (typeof query !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    return findInBrowserPage(tabId, query);
+  });
+
+  registerHandle('browser.menu.page', async (event, tabId: unknown, page: unknown, anchor: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof tabId !== 'string' || !tabId) return failure('INVALID_ARGUMENT', tIpc('tabs.invalidId'));
+    if (!page || typeof page !== 'object') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    const record = page as { url?: unknown; title?: unknown; zoomFactor?: unknown };
+    if (typeof record.url !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    const title = typeof record.title === 'string' ? record.title : '';
+    const zoomFactor = typeof record.zoomFactor === 'number' && Number.isFinite(record.zoomFactor)
+      ? record.zoomFactor
+      : 1;
+    let point: { x: number; y: number } | undefined;
+    if (anchor && typeof anchor === 'object') {
+      const pointRecord = anchor as { x?: unknown; y?: unknown };
+      if (typeof pointRecord.x === 'number' && typeof pointRecord.y === 'number') {
+        point = { x: pointRecord.x, y: pointRecord.y };
+      }
+    }
+    return showBrowserPageMenu(tabId, { url: record.url, title, zoomFactor }, point);
+  });
+
   registerEvent('browser.layout', (event, layout: unknown) => {
     if (!trustedRenderer(event) || !isBrowserLayout(layout)) return;
     applyBrowserLayout(layout);
+  });
+
+  registerHandle('browser.extensions.list', async (event, tabId: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (tabId !== undefined && tabId !== '' && typeof tabId !== 'string') {
+      return failure('INVALID_ARGUMENT', tBrowser('notFound'));
+    }
+    const contents = typeof tabId === 'string' && tabId ? getBrowserWebContents(tabId) : null;
+    return listBrowserExtensions(contents);
+  });
+
+  registerHandle('browser.extensions.add', async (event) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    return addBrowserExtensionFromDialog();
+  });
+
+  registerHandle('browser.extensions.remove', async (event, extensionPath: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (extensionPath === undefined || extensionPath === '') return removeBrowserExtensionFromDialog();
+    if (typeof extensionPath !== 'string') return failure('INVALID_ARGUMENT', tBrowser('extensions.invalidManifest'));
+    return removeBrowserExtension(extensionPath);
+  });
+
+  registerHandle('browser.extensions.menu', async (event, anchor: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    let point: { x: number; y: number } | undefined;
+    if (anchor && typeof anchor === 'object') {
+      const record = anchor as { x?: unknown; y?: unknown };
+      if (typeof record.x === 'number' && typeof record.y === 'number') point = { x: record.x, y: record.y };
+    }
+    return showBrowserExtensionsMenu(point);
+  });
+
+  registerHandle('browser.extensions.activate', async (event, tabId: unknown, extensionId: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof tabId !== 'string' || !tabId) return failure('INVALID_ARGUMENT', tBrowser('notFound'));
+    if (typeof extensionId !== 'string' || !extensionId) return failure('INVALID_ARGUMENT', tBrowser('extensions.empty'));
+    return activateBrowserExtension(getBrowserWebContents(tabId), extensionId);
+  });
+
+  registerHandle('browser.extensions.iconMenu', async (event, tabId: unknown, extensionId: unknown, anchor: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof tabId !== 'string' || !tabId) return failure('INVALID_ARGUMENT', tBrowser('notFound'));
+    if (typeof extensionId !== 'string' || !extensionId) return failure('INVALID_ARGUMENT', tBrowser('extensions.empty'));
+    let point: { x: number; y: number } | undefined;
+    if (anchor && typeof anchor === 'object') {
+      const record = anchor as { x?: unknown; y?: unknown };
+      if (typeof record.x === 'number' && typeof record.y === 'number') point = { x: record.x, y: record.y };
+    }
+    return showBrowserExtensionIconMenu(getBrowserWebContents(tabId), extensionId, point);
+  });
+
+  registerHandle('browser.history.suggest', async (event, query: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (query !== undefined && typeof query !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    return suggestBrowserUrls(typeof query === 'string' ? query : '');
+  });
+
+  registerHandle('browser.history.refreshLocal', async (event) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    return refreshLocalBrowserHistory();
+  });
+
+  registerHandle('browser.bookmarks.list', async (event) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    return listBrowserBookmarks();
+  });
+
+  registerHandle('browser.bookmarks.setBarVisibility', async (event, visibility: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (visibility !== 'always' && visibility !== 'never' && visibility !== 'new-tab') {
+      return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    }
+    return setBookmarksBarVisibility(visibility);
+  });
+
+  registerHandle('browser.bookmarks.bookmarkAllTabs', async (event) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    return bookmarkAllOpenBrowserTabs();
+  });
+
+  registerHandle('browser.bookmarks.isBookmarked', async (event, url: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof url !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    return isBrowserBookmarked(url);
+  });
+
+  registerHandle('browser.bookmarks.toggle', async (event, url: unknown, title: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof url !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    if (title !== undefined && typeof title !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    try {
+      return await toggleBrowserBookmark(url, typeof title === 'string' ? title : '');
+    } catch (error) {
+      console.warn('[EasyView_Md] toggleBrowserBookmark failed:', error);
+      return failure('UNKNOWN', error instanceof Error ? error.message : tBrowser('invalidAddress'));
+    }
+  });
+
+  registerHandle('browser.bookmarks.remove', async (event, url: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof url !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    return deleteBrowserBookmark(url);
+  });
+
+  registerHandle('browser.bookmarks.update', async (event, oldUrl: unknown, next: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof oldUrl !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    if (!next || typeof next !== 'object') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    const record = next as { url?: unknown; title?: unknown };
+    if (typeof record.url !== 'string' || typeof record.title !== 'string') {
+      return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    }
+    return updateBrowserBookmark(oldUrl, { url: record.url, title: record.title });
+  });
+
+  registerHandle('browser.bookmarks.renameFolder', async (event, folderId: unknown, title: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof folderId !== 'string' || typeof title !== 'string') {
+      return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    }
+    return renameBrowserBookmarkFolder(folderId, title);
+  });
+
+  registerHandle('browser.bookmarks.removeFolder', async (event, folderId: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof folderId !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    return deleteBrowserBookmarkFolder(folderId);
+  });
+
+  registerHandle('browser.bookmarks.refreshLocal', async (event) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    return refreshLocalBrowserBookmarks();
+  });
+
+  registerHandle('browser.bookmarks.importLocal', async (event) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    return importBrowserBookmarksInteractive();
+  });
+
+  registerHandle('browser.bookmarks.folderMenu', async (event, tabId: unknown, children: unknown, anchor: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof tabId !== 'string') return failure('INVALID_ARGUMENT', tBrowser('notFound'));
+    if (!Array.isArray(children)) return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    let point: { x: number; y: number } | undefined;
+    if (anchor && typeof anchor === 'object') {
+      const record = anchor as { x?: unknown; y?: unknown };
+      if (typeof record.x === 'number' && typeof record.y === 'number') point = { x: record.x, y: record.y };
+    }
+    return showBrowserBookmarkFolderMenu(tabId, children as BrowserBookmarkNode[], point);
+  });
+
+  registerHandle('browser.bookmarks.itemMenu', async (event, tabId: unknown, item: unknown, anchor: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof tabId !== 'string') return failure('INVALID_ARGUMENT', tBrowser('notFound'));
+    if (!item || typeof item !== 'object') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
+    let point: { x: number; y: number } | undefined;
+    if (anchor && typeof anchor === 'object') {
+      const record = anchor as { x?: unknown; y?: unknown };
+      if (typeof record.x === 'number' && typeof record.y === 'number') point = { x: record.x, y: record.y };
+    }
+    return showBrowserBookmarkItemMenu(tabId, item as BrowserBookmarkNode, point);
   });
 
   registerHandle('tabs.openPreview', async (event, relativePath: unknown) => {

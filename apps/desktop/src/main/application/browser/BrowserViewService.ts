@@ -11,8 +11,10 @@ import {
   scaleBrowserBounds,
   shouldShowBrowserView,
   type BrowserBounds,
+  type BrowserGuestShortcut,
   type BrowserPopupDecision,
 } from './browserPolicy';
+import { clearExtensionActiveForContents } from './browserExtensions';
 
 export interface BrowserViewState {
   tabId: string;
@@ -21,7 +23,14 @@ export interface BrowserViewState {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** Guest page zoom factor (1 = 100%), independent of the app window zoom. */
+  zoomFactor: number;
 }
+
+/** Guest page zoom uses factor steps (5%), finer than Chromium's ~20% zoom-level ladder. */
+const PAGE_ZOOM_FACTOR_MIN = 0.25;
+const PAGE_ZOOM_FACTOR_MAX = 5;
+const PAGE_ZOOM_FACTOR_STEP = 0.05;
 
 export interface BrowserLayoutRequest {
   obscured: boolean;
@@ -33,7 +42,7 @@ export interface BrowserViewHooks {
   zoomFactor(): number;
   sendState(state: BrowserViewState): void;
   onPopup(openerTabId: string, decision: Exclude<BrowserPopupDecision, { action: 'deny' }>): void;
-  onShortcut(command: 'openBrowser' | 'openCommandPalette'): void;
+  onShortcut(tabId: string, command: BrowserGuestShortcut): void;
   downloadsDirectory(): string;
   preferSaveDialog(): boolean;
 }
@@ -92,7 +101,13 @@ export class BrowserViewService {
     void view.webContents.loadURL(url).catch(() => this.emit(tabId));
   }
 
-  go(tabId: string, direction: 'back' | 'forward' | 'reload'): void {
+  getWebContents(tabId: string): Electron.WebContents | null {
+    const contents = this.views.get(tabId)?.webContents;
+    if (!contents || contents.isDestroyed()) return null;
+    return contents;
+  }
+
+  go(tabId: string, direction: 'back' | 'forward' | 'reload' | 'hardReload'): void {
     const contents = this.views.get(tabId)?.webContents;
     if (!contents || contents.isDestroyed()) return;
     const history = contents.navigationHistory;
@@ -104,7 +119,26 @@ export class BrowserViewService {
       if (history.canGoForward()) history.goForward();
       return;
     }
+    if (direction === 'hardReload') {
+      contents.reloadIgnoringCache();
+      return;
+    }
     contents.reload();
+  }
+
+  /** Adjust guest page zoom by 5% steps. Pass 0 to reset to 100%. */
+  zoomPage(tabId: string, delta: number): number | null {
+    const contents = this.views.get(tabId)?.webContents;
+    if (!contents || contents.isDestroyed()) return null;
+    if (delta === 0) {
+      contents.setZoomFactor(1);
+    } else {
+      const direction = delta > 0 ? 1 : -1;
+      const next = Math.round((contents.getZoomFactor() + direction * PAGE_ZOOM_FACTOR_STEP) * 100) / 100;
+      contents.setZoomFactor(Math.max(PAGE_ZOOM_FACTOR_MIN, Math.min(PAGE_ZOOM_FACTOR_MAX, next)));
+    }
+    this.emit(tabId);
+    return contents.getZoomFactor();
   }
 
   download(tabId: string, url: string): void {
@@ -192,16 +226,20 @@ export class BrowserViewService {
       const command = browserShortcutCommand(input);
       if (!command) return;
       event.preventDefault();
-      this.hooks.onShortcut(command);
+      this.hooks.onShortcut(tabId, command);
     });
     const emit = (): void => this.emit(tabId);
-    contents.on('did-start-loading', emit);
+    contents.on('did-start-loading', () => {
+      clearExtensionActiveForContents(contents.id);
+      emit();
+    });
     contents.on('did-stop-loading', emit);
     contents.on('did-finish-load', emit);
     contents.on('did-fail-load', emit);
     contents.on('did-navigate', emit);
     contents.on('did-navigate-in-page', emit);
     contents.on('page-title-updated', emit);
+    contents.on('destroyed', () => clearExtensionActiveForContents(contents.id));
   }
 
   private attach(view: WebContentsView): void {
@@ -226,11 +264,15 @@ export class BrowserViewService {
       loading: inFlight || contents.isLoading(),
       canGoBack: history.canGoBack(),
       canGoForward: history.canGoForward(),
+      zoomFactor: contents.getZoomFactor(),
     });
   }
 
   private destroyView(view: WebContentsView): void {
-    if (!view.webContents.isDestroyed()) contentsOwners.delete(view.webContents.id);
+    if (!view.webContents.isDestroyed()) {
+      clearExtensionActiveForContents(view.webContents.id);
+      contentsOwners.delete(view.webContents.id);
+    }
     const window = this.hooks.getWindow();
     if (window && !window.isDestroyed()) {
       try { window.contentView.removeChildView(view); } catch { /* already detached */ }

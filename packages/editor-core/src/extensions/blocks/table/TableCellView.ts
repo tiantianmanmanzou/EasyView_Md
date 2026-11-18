@@ -74,9 +74,28 @@ export class TableCellView implements NodeView {
   }
 
   ignoreMutation(record: ViewMutationRecord): boolean {
+    // Header filter buttons live on the cell element beside contentDOM. Any
+    // mutation on the outer cell chrome (or the button itself) must be ignored
+    // so ProseMirror does not mark the cell NODE_DIRTY and remount it.
+    if (record.type !== "attributes" && record.type !== "childList" && record.type !== "characterData") {
+      return false;
+    }
+    const target = record.target;
+    if (!(target instanceof Node)) return false;
+    if (target === this.dom) return true;
+    if (
+      target instanceof HTMLElement &&
+      (target.classList.contains("easyview-table-filter-btn") ||
+        target.closest(".easyview-table-filter-btn"))
+    ) {
+      return true;
+    }
+    if (this.dom.contains(target) && !this.contentDOM.contains(target) && target !== this.contentDOM) {
+      return true;
+    }
     return (
       record.type === "attributes" &&
-      (record.target === this.dom || record.target === this.contentDOM)
+      (target === this.dom || target === this.contentDOM)
     );
   }
 

@@ -25,6 +25,10 @@ import { NestedTableScrollController } from './controllers/NestedTableScrollCont
 import { closeTableCellContentPopup, showTableCellContentPopup } from './TableCellContentPopup';
 import { closeTableFilterPopup, showTableFilterPopup } from './TableFilterPopup';
 import { columnFilterIsActive, readTableFilters, rowPassesFilters } from './tableFilterLogic';
+import {
+  getSelectionAnchorElement,
+  preserveScrollAround,
+} from '../../../editor/lib/ScrollPreserve';
 import type { EditorHostTransport } from '@easyview/contracts';
 import { tTable } from './table.i18n';
 
@@ -51,8 +55,13 @@ export class TableView extends ProsemirrorTableView {
   private rowViewportStyle: HTMLStyleElement | null = null;
   private lastRowViewportSignature = '';
   private lastRowViewportRows: HTMLTableRowElement[] = [];
+  /** Stylesheet-based row hiding — mutating tr.hidden/class marks row ViewDescs dirty. */
+  private rowFilterStyle: HTMLStyleElement | null = null;
+  private lastRowFilterSignature = '';
   private rowResizeCleanup: (() => void) | null = null;
   private initialLayoutPending = true;
+  /** Coalesce filter-button installs onto a post-layout frame (see scheduleHeaderFilterButtonSync). */
+  private filterButtonSyncFrame: number | null = null;
   private isRowResizing = false;
   private lastRowResizeHover: number | null | undefined = undefined;
   private ignoringScrollEvent = false;
@@ -106,7 +115,7 @@ export class TableView extends ProsemirrorTableView {
           this.syncWrappedColumnWidths();
           this.applyRowHeights(this.node);
           this.applyRowFilterVisibility(this.node);
-          this.syncHeaderFilterButtons(this.node);
+          this.scheduleHeaderFilterButtonSync();
           this.updateClassList(this.node);
           this.syncStickyHeader(this.node);
           // ResizeObserver fires for ordinary content reflow as well as real
@@ -492,7 +501,7 @@ export class TableView extends ProsemirrorTableView {
               this.syncWrappedColumnWidths();
               this.applyRowHeights(this.node, true);
               this.applyRowFilterVisibility(this.node);
-              this.syncHeaderFilterButtons(this.node);
+              this.scheduleHeaderFilterButtonSync();
               this.updateControls(this.node);
               this.updateClassList(this.node);
               this.syncStickyHeader(this.node);
@@ -556,8 +565,12 @@ export class TableView extends ProsemirrorTableView {
 
       // Keep the remaining geometry/control synchronization deferred so table
       // width writes cannot feed back into ResizeObserver delivery.
-      this.applyRowFilterVisibility(node);
-      this.syncHeaderFilterButtons(node);
+      // Filter visibility can collapse table height; pin scrollports so the
+      // clamp-to-bottom of a temporarily tiny scrollHeight cannot stick.
+      const view = this.runtime.getEditorView();
+      const anchor = (view ? getSelectionAnchorElement(view) : null) ?? this.dom;
+      preserveScrollAround(anchor, () => this.applyRowFilterVisibility(node));
+      this.scheduleHeaderFilterButtonSync();
       this.syncStickyHeader(node);
       this.scheduleLayoutSync();
     }
@@ -589,78 +602,206 @@ export class TableView extends ProsemirrorTableView {
     return allHeader;
   }
 
-  /** Hide data rows that fail persisted column filters; header row always stays. */
+  /**
+   * Hide data rows that fail persisted column filters; header row always stays.
+   *
+   * Implemented via a table-scoped stylesheet (same pattern as row viewports).
+   * Writing `tr.hidden` / toggling classes is visible to ProseMirror's row
+   * ViewDescs (not TableView.ignoreMutation), which remounts those rows and
+   * immediately drops the filter chrome — collapsing then restoring height and
+   * yanking #editor-scroll-area toward the bottom of tall tables.
+   */
   private applyRowFilterVisibility(node: ProsemirrorNode): void {
     const filters = readTableFilters(node);
-    const rows = this.getDirectRows();
-    const rowCount = Math.min(rows.length, node.childCount);
+    const rowCount = node.childCount;
+    const hiddenIndexes: number[] = [];
     for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
-      const hidden = !rowPassesFilters(node, rowIndex, filters);
-      rows[rowIndex].classList.toggle('easyview-table-row-filtered-out', hidden);
-      rows[rowIndex].hidden = hidden;
+      if (!rowPassesFilters(node, rowIndex, filters)) hiddenIndexes.push(rowIndex);
     }
-    for (let rowIndex = rowCount; rowIndex < rows.length; rowIndex += 1) {
-      rows[rowIndex].classList.remove('easyview-table-row-filtered-out');
-      rows[rowIndex].hidden = false;
+    const signature = `${hiddenIndexes.length}:${hiddenIndexes.join(',')}`;
+    if (signature === this.lastRowFilterSignature && this.rowFilterStyle) return;
+    this.lastRowFilterSignature = signature;
+
+    if (!this.rowFilterStyle) {
+      this.rowFilterStyle = document.createElement('style');
+      document.head.appendChild(this.rowFilterStyle);
     }
+
+    if (hiddenIndexes.length === 0) {
+      this.rowFilterStyle.textContent = '';
+      return;
+    }
+
+    const tableSelector = `.table-wrapper[data-easyview-row-viewport="${this.rowViewportStyleKey}"] > .table-scrollable > table > tbody`;
+    this.rowFilterStyle.textContent = hiddenIndexes
+      .map((rowIndex) => `${tableSelector} > tr:nth-child(${rowIndex + 1}){display:none!important}`)
+      .join('\n');
   }
 
-  private syncHeaderFilterButtons(node: ProsemirrorNode, root: HTMLElement = this.table): void {
-    const tableRoot = root instanceof HTMLTableElement ? root : this.table;
-    tableRoot.querySelectorAll('th > .easyview-table-filter-btn').forEach((el) => {
-      if (el.closest('table') === tableRoot) el.remove();
+  /**
+   * Layout sync mutates colgroup/row chrome in the same turn. ProseMirror's
+   * MutationObserver then marks cells dirty and remounts them, which would
+   * wipe filter buttons installed in that same turn. Install buttons on the
+   * next frame, after that remount has settled; button-only mutations are
+   * ignored by TableCellView.ignoreMutation so they stick.
+   *
+   * Skip when buttons are already correct — every keystroke updates the table
+   * node, and reinstalling chrome each time remounts header cells and yanks
+   * #editor-scroll-area to the bottom of tall tables.
+   */
+  private scheduleHeaderFilterButtonSync(): void {
+    if (this.filterButtonSyncFrame !== null) {
+      cancelAnimationFrame(this.filterButtonSyncFrame);
+    }
+    this.filterButtonSyncFrame = requestAnimationFrame(() => {
+      this.filterButtonSyncFrame = requestAnimationFrame(() => {
+        this.filterButtonSyncFrame = null;
+        if (!this.table.isConnected) return;
+        // Only reinstall when buttons are missing/stale. Blind reinstall remounts
+        // header cells; PM may then rebuild sibling rows and drop row.hidden set
+        // by applyRowFilterVisibility — collapsing then restoring table height
+        // also clamps #editor-scroll-area toward the bottom of tall tables.
+        this.syncHeaderFilterButtons(this.node, this.table, false);
+      });
     });
+  }
 
-    if (!this.firstRowIsHeader(node)) return;
+  private headerFilterButtonsNeedSync(node: ProsemirrorNode, tableRoot: HTMLElement): boolean {
+    const existing = tableRoot.querySelectorAll(':scope > tbody > tr:first-child > th > .easyview-table-filter-btn, :scope > tr:first-child > th > .easyview-table-filter-btn');
+    if (!this.firstRowIsHeader(node)) return existing.length > 0;
+
+    const expected = this.expectedHeaderFilterButtons(node, tableRoot);
+    if (existing.length !== expected.length) return true;
+    // Active-state-only drift can be patched in place (see syncHeaderFilterButtons).
+    return expected.some((item, index) => {
+      const button = existing[index] as HTMLElement;
+      return button.dataset.col !== String(item.col);
+    });
+  }
+
+  private expectedHeaderFilterButtons(
+    node: ProsemirrorNode,
+    tableRoot: HTMLElement,
+  ): Array<{ col: number; active: boolean }> {
     const rows =
       tableRoot === this.table
         ? this.getDirectRows()
         : Array.from(tableRoot.querySelectorAll('tr')).filter((row) => row.closest('table') === tableRoot);
     const headerRow = rows[0];
-    if (!headerRow) return;
+    if (!headerRow) return [];
 
     const map = TableMap.get(node);
+    const expected: Array<{ col: number; active: boolean }> = [];
     let columnIndex = 0;
     Array.from(headerRow.children).forEach((cell) => {
       if (!(cell instanceof HTMLTableCellElement) || cell.tagName !== 'TH') return;
       if (cell.closest('table') !== tableRoot) return;
       const col = columnIndex;
-      const colspan = Math.max(1, cell.colSpan || 1);
-      columnIndex += colspan;
+      columnIndex += Math.max(1, cell.colSpan || 1);
       if (col >= map.width) return;
-
-      cell.classList.add('easyview-table-header-filterable');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'easyview-table-filter-btn';
-      button.contentEditable = 'false';
-      button.tabIndex = -1;
-      button.setAttribute('aria-label', tTable('filter.button'));
-      button.dataset.col = String(col);
-      if (columnFilterIsActive(node, col)) button.classList.add('is-active');
-      button.innerHTML =
-        '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 2.5h13l-5 5.5V13l-3 1.5V8z"/></svg>';
-      button.addEventListener('mousedown', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      });
-      button.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const view = this.runtime.getEditorView();
-        const tablePos = this.resolveTablePos();
-        const latest = tablePos !== null ? view?.state.doc.nodeAt(tablePos) : null;
-        if (!view || tablePos === null || !latest || latest.type.name !== 'table') return;
-        showTableFilterPopup({
-          anchor: button,
-          view,
-          tablePos,
-          table: latest,
-          col,
-        });
-      });
-      cell.appendChild(button);
+      expected.push({ col, active: columnFilterIsActive(node, col) });
     });
+    return expected;
+  }
+
+  private syncHeaderFilterButtons(node: ProsemirrorNode, root: HTMLElement = this.table, force = false): void {
+    const tableRoot = root instanceof HTMLTableElement ? root : this.table;
+    if (!this.firstRowIsHeader(node)) {
+      if (force || this.headerFilterButtonsNeedSync(node, tableRoot)) {
+        tableRoot.querySelectorAll('th > .easyview-table-filter-btn').forEach((el) => {
+          if (el.closest('table') === tableRoot) el.remove();
+        });
+      }
+      return;
+    }
+
+    const expected = this.expectedHeaderFilterButtons(node, tableRoot);
+    const existing = tableRoot.querySelectorAll(
+      ':scope > tbody > tr:first-child > th > .easyview-table-filter-btn, :scope > tr:first-child > th > .easyview-table-filter-btn',
+    );
+
+    // Same structure: only patch is-active. Avoid remove/recreate — that remounts
+    // header cells and can rebuild sibling rows, wiping row filter visibility and
+    // briefly collapsing scrollHeight (viewport jumps to the table bottom).
+    if (!force && existing.length === expected.length && expected.every((item, index) => {
+      const button = existing[index] as HTMLElement;
+      return button.dataset.col === String(item.col);
+    })) {
+      expected.forEach((item, index) => {
+        (existing[index] as HTMLElement).classList.toggle('is-active', item.active);
+      });
+      return;
+    }
+
+    if (!force && !this.headerFilterButtonsNeedSync(node, tableRoot) && tableRoot === this.table) return;
+
+    const run = () => {
+      tableRoot.querySelectorAll('th > .easyview-table-filter-btn').forEach((el) => {
+        if (el.closest('table') === tableRoot) el.remove();
+      });
+
+      const rows =
+        tableRoot === this.table
+          ? this.getDirectRows()
+          : Array.from(tableRoot.querySelectorAll('tr')).filter((row) => row.closest('table') === tableRoot);
+      const headerRow = rows[0];
+      if (!headerRow) return;
+
+      const map = TableMap.get(node);
+      let columnIndex = 0;
+      Array.from(headerRow.children).forEach((cell) => {
+        if (!(cell instanceof HTMLTableCellElement) || cell.tagName !== 'TH') return;
+        if (cell.closest('table') !== tableRoot) return;
+        const col = columnIndex;
+        const colspan = Math.max(1, cell.colSpan || 1);
+        columnIndex += colspan;
+        if (col >= map.width) return;
+
+        cell.classList.add('easyview-table-header-filterable');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'easyview-table-filter-btn';
+        button.contentEditable = 'false';
+        button.tabIndex = -1;
+        button.setAttribute('aria-label', tTable('filter.button'));
+        button.dataset.col = String(col);
+        if (columnFilterIsActive(node, col)) button.classList.add('is-active');
+        button.innerHTML =
+          '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 2.5h13l-5 5.5V13l-3 1.5V8z"/></svg>';
+        button.addEventListener('mousedown', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        });
+        button.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const latestView = this.runtime.getEditorView();
+          const tablePos = this.resolveTablePos();
+          const latest = tablePos !== null ? latestView?.state.doc.nodeAt(tablePos) : null;
+          if (!latestView || tablePos === null || !latest || latest.type.name !== 'table') return;
+          showTableFilterPopup({
+            anchor: button,
+            view: latestView,
+            tablePos,
+            table: latest,
+            col,
+          });
+        });
+        cell.appendChild(button);
+      });
+      // Button DOM work can remount cells/rows via PM; re-apply immediately and
+      // once more after MutationObserver remounts settle so row.hidden sticks.
+      if (tableRoot === this.table) this.applyRowFilterVisibility(node);
+    };
+    const view = this.runtime.getEditorView();
+    const anchor = (view ? getSelectionAnchorElement(view) : null) ?? this.dom;
+    preserveScrollAround(anchor, run);
+    if (tableRoot === this.table) {
+      requestAnimationFrame(() => {
+        if (!this.table.isConnected) return;
+        preserveScrollAround(anchor, () => this.applyRowFilterVisibility(this.node));
+      });
+    }
   }
 
   /**
@@ -2499,6 +2640,10 @@ export class TableView extends ProsemirrorTableView {
       cancelAnimationFrame(this.layoutSyncFrame);
       this.layoutSyncFrame = null;
     }
+    if (this.filterButtonSyncFrame !== null) {
+      cancelAnimationFrame(this.filterButtonSyncFrame);
+      this.filterButtonSyncFrame = null;
+    }
     this.rowResizeCleanup?.();
 
     // Clean up
@@ -2524,6 +2669,9 @@ export class TableView extends ProsemirrorTableView {
     }
     this.rowViewportStyle?.remove();
     this.rowViewportStyle = null;
+    this.rowFilterStyle?.remove();
+    this.rowFilterStyle = null;
+    this.lastRowFilterSignature = '';
     closeTableFilterPopup();
     window.removeEventListener('easyview-table-wrap-layout-change', this.handleTableWrapLayoutChange);
   }

@@ -499,6 +499,14 @@ function ensureMinimalGitChangeStyles(): void {
     .ai-left-marker.modified {
       background: var(--vscode-editorWarning-foreground, #f59e0b);
     }
+
+    /* Change-marker visibility cycle (FileHeader button → documentElement dataset). */
+    html[data-easyview-change-markers="left"] .ai-scroll-markers,
+    html[data-easyview-change-markers="right"] .ai-left-markers,
+    html[data-easyview-change-markers="none"] .ai-left-markers,
+    html[data-easyview-change-markers="none"] .ai-scroll-markers {
+      display: none !important;
+    }
   `;
   dom.document.head.appendChild(style);
 }

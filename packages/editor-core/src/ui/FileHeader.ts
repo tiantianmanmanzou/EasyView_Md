@@ -11,6 +11,13 @@ import { createEditorDomContext, type EditorDomContext } from '../runtime/editor
 import { escapeHtml } from './escapeHtml';
 import { tFileHeader } from './fileHeader.i18n';
 import { AI_CHAT_ICON_HTML } from './aiChatIcon';
+import {
+  applyChangeMarkerVisibility,
+  nextChangeMarkerVisibility,
+  readChangeMarkerVisibility,
+  writeChangeMarkerVisibility,
+  type ChangeMarkerVisibility,
+} from './changeMarkerVisibility';
 
 export interface FileHeaderDeps {
   /** Desktop document name already lives in the tab strip. */
@@ -489,6 +496,23 @@ function ensureFileHeaderCompactStyles(): void {
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
       cursor: ns-resize;
       touch-action: none;
+    }
+    .change-marker-visibility-btn .change-marker-icon-left,
+    .change-marker-visibility-btn .change-marker-icon-right {
+      opacity: 1;
+    }
+    .change-marker-visibility-btn[data-mode="left"] .change-marker-icon-right,
+    .change-marker-visibility-btn[data-mode="right"] .change-marker-icon-left,
+    .change-marker-visibility-btn[data-mode="none"] .change-marker-icon-left,
+    .change-marker-visibility-btn[data-mode="none"] .change-marker-icon-right {
+      opacity: 0.28;
+    }
+    /* Keep in FileHeader styles so the preference applies before git/AI marker CSS loads. */
+    html[data-easyview-change-markers="left"] .ai-scroll-markers,
+    html[data-easyview-change-markers="right"] .ai-left-markers,
+    html[data-easyview-change-markers="none"] .ai-left-markers,
+    html[data-easyview-change-markers="none"] .ai-scroll-markers {
+      display: none !important;
     }
   `;
   document.head.appendChild(style);
@@ -1192,6 +1216,43 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
   syncExternalFollowButton(externalFollowEnabled);
   rightGroup.appendChild(externalFollowBtn);
 
+  let changeMarkerVisibility = readChangeMarkerVisibility();
+  applyChangeMarkerVisibility(changeMarkerVisibility);
+  const changeMarkerVisibilityBtn = document.createElement('button');
+  changeMarkerVisibilityBtn.type = 'button';
+  changeMarkerVisibilityBtn.className = 'file-header-btn change-marker-visibility-btn';
+  changeMarkerVisibilityBtn.dataset.action = 'cycleChangeMarkers';
+
+  const changeMarkerTitle = (mode: ChangeMarkerVisibility): string => {
+    if (mode === 'left') return tFileHeader('changeMarkers.left');
+    if (mode === 'right') return tFileHeader('changeMarkers.right');
+    if (mode === 'none') return tFileHeader('changeMarkers.none');
+    return tFileHeader('changeMarkers.both');
+  };
+
+  const syncChangeMarkerVisibilityButton = (mode: ChangeMarkerVisibility): void => {
+    changeMarkerVisibilityBtn.dataset.mode = mode;
+    changeMarkerVisibilityBtn.classList.toggle('active', mode !== 'both');
+    changeMarkerVisibilityBtn.setAttribute('aria-label', changeMarkerTitle(mode));
+    changeMarkerVisibilityBtn.title = `${changeMarkerTitle(mode)}（${tFileHeader('changeMarkers.toggle')}）`;
+    // Left bar + right ticks; CSS dims the hidden side via [data-mode].
+    changeMarkerVisibilityBtn.innerHTML =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + '<path class="change-marker-icon-left" d="M5 4v16"/>'
+      + '<path class="change-marker-icon-right" d="M18 6v0M18 12v0M18 18v0"/>'
+      + '</svg>';
+  };
+
+  changeMarkerVisibilityBtn.addEventListener('click', (event) => {
+    event.preventDefault();
+    changeMarkerVisibility = nextChangeMarkerVisibility(changeMarkerVisibility);
+    writeChangeMarkerVisibility(changeMarkerVisibility);
+    applyChangeMarkerVisibility(changeMarkerVisibility);
+    syncChangeMarkerVisibilityButton(changeMarkerVisibility);
+  });
+  syncChangeMarkerVisibilityButton(changeMarkerVisibility);
+  rightGroup.appendChild(changeMarkerVisibilityBtn);
+
   const accentWrap = document.createElement('div');
   accentWrap.className = 'file-header-export-wrapper file-header-accent-wrap';
   const accentSelect = document.createElement('button');
@@ -1541,6 +1602,7 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
       'toggleViewChanges',
     );
     syncExternalFollowButton(externalFollowEnabled);
+    syncChangeMarkerVisibilityButton(changeMarkerVisibility);
     setTitleWithShortcut(themeToggleBtn, THEME_TITLES[appearance.state.mode], 'toggleTheme');
   };
 
@@ -1569,7 +1631,7 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
       { name: 'zoom', priority: 4, items: [zoomGroup] },
       { name: 'navigate', priority: 2, items: [scrollTopBtn, scrollBottomBtn] },
       { name: 'git', priority: 5, items: [viewChangesBtn, stageBtn, commitBtn] },
-      { name: 'tools', priority: 3, items: [terminalBtn, historyBtn, stickyNoteBtn, externalFollowBtn] },
+      { name: 'tools', priority: 3, items: [terminalBtn, historyBtn, stickyNoteBtn, externalFollowBtn, changeMarkerVisibilityBtn] },
       { name: 'output', priority: 6, items: [exportWrapper, themeWrap] },
       { name: 'preferences', priority: 1, items: [accentWrap, settingsBtn] },
     ];

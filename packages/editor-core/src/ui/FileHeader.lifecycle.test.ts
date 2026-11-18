@@ -172,6 +172,28 @@ describe('FileHeader lifecycle', () => {
     expect(handler).toHaveBeenLastCalledWith(initiallyOn);
   });
 
+  it('cycles change-marker visibility both → left → right → none → both', () => {
+    localStorage.removeItem('easyview.md.changeMarkerVisibility');
+    const header = createHeader();
+    document.body.appendChild(header.el);
+    const toggle = header.el.querySelector('[data-action="cycleChangeMarkers"]') as HTMLButtonElement;
+    expect(toggle).not.toBeNull();
+    expect(toggle.dataset.mode).toBe('both');
+    expect(document.documentElement.dataset.easyviewChangeMarkers).toBe('both');
+
+    toggle.click();
+    expect(toggle.dataset.mode).toBe('left');
+    expect(document.documentElement.dataset.easyviewChangeMarkers).toBe('left');
+    expect(localStorage.getItem('easyview.md.changeMarkerVisibility')).toBe('left');
+
+    toggle.click();
+    expect(toggle.dataset.mode).toBe('right');
+    toggle.click();
+    expect(toggle.dataset.mode).toBe('none');
+    toggle.click();
+    expect(toggle.dataset.mode).toBe('both');
+  });
+
   it('includes change view in toolbar shortcut settings', () => {
     const header = createHeader();
     document.body.appendChild(header.el);

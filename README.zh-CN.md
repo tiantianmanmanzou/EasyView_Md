@@ -161,7 +161,8 @@ npm run make:desktop:mac    # macOS ZIP 和 DMG
 
 - KaTeX / LaTeX：行内公式 `$E = mc^2$` 和块公式 `$$...$$`。
 - Mermaid：流程图、时序图、甘特图等，支持主题适配并可导出。
-- 支持 PlantUML、Graphviz DOT、D2、BPMN 等流程图渲染。
+- Graphviz DOT、D2 和 BPMN 在本机渲染，HTML 导出会嵌入生成的图像。
+- 如需渲染 PlantUML，请安装 Java，在启动桌面版或本地 VS Code 窗口前将环境变量 `EASYVIEW_PLANTUML_JAR` 设为[官方 PlantUML 1.2026.10 JAR](https://repo.maven.apache.org/maven2/net/sourceforge/plantuml/plantuml/1.2026.10/plantuml-1.2026.10.jar) 的绝对路径。可通过 `JAVA_HOME` 选择 Java。部分图表类型还需要安装本地 Graphviz。PlantUML 在沙盒模式运行，禁止访问文件和 URL。如果本地渲染失败，HTML 导出会保留原始代码块。
 
 ### 图片
 

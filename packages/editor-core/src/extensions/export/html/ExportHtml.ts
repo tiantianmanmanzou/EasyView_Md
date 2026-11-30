@@ -17,7 +17,8 @@ import { schema } from '../../../editor/EditorSchema';
 import { getRefractorLangForLanguage, getLoaderForLanguage } from '../../../editor/lib/CodeLanguages';
 import { buildTemplate, type TemplateOptions } from './ExportTemplate';
 import { highlightCodeBlocks } from './HtmlCodeHighlighting';
-import { processMermaidBlocks, processPlantUmlBlocks, processExternalDiagramBlocks, renderMathBlocks, processHtmlComments, processFootnotes, renderTocBlocks, processTableKeywords } from './HtmlContentProcessors';
+import type { RenderLocalDiagram } from '../../blocks/diagrams/LocalDiagrams';
+import { processMermaidBlocks, processLocalDiagramBlocks, renderMathBlocks, processHtmlComments, processFootnotes, renderTocBlocks, processTableKeywords } from './HtmlContentProcessors';
 import type { TocEntry } from './HtmlContentProcessors';
 import { cleanupDom } from './HtmlDomCleanup';
 import { escapeHtml } from './ExportTypes';
@@ -30,7 +31,7 @@ export type { ExportImage, ExportResult } from './ExportTypes';
  */
 export async function generateStandaloneHtml(
   view: EditorView,
-  options: { title: string; isDark: boolean }
+  options: { title: string; isDark: boolean; renderLocalDiagram?: RenderLocalDiagram }
 ): Promise<ExportResult> {
   const doc = view.state.doc;
 
@@ -50,8 +51,7 @@ export async function generateStandaloneHtml(
 
   // Post-process Mermaid blocks
   const hasMermaid = processMermaidBlocks(container);
-  processPlantUmlBlocks(container);
-  processExternalDiagramBlocks(container);
+  if (options.renderLocalDiagram) await processLocalDiagramBlocks(container, options.renderLocalDiagram);
 
   // Extract headings for TOC and assign IDs
   const toc = extractHeadings(container);

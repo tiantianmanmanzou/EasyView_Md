@@ -1,3 +1,4 @@
+import type { RenderLocalDiagram } from '../extensions/blocks/diagrams/LocalDiagrams';
 import type { EditorView } from 'prosemirror-view';
 import type { EditorCore } from '../editor/EditorCore';
 import { stripSettingsComment } from '@easyview/markdown-core/editor-settings';
@@ -19,6 +20,7 @@ interface PendingImageRequest {
 }
 
 export interface ExportControllerDeps {
+  renderLocalDiagram?: RenderLocalDiagram;
   editor: EditorCore;
   view: EditorView;
   fileHeader: FileHeader;
@@ -163,6 +165,7 @@ export class ExportController {
       const result = await generateStandaloneHtml(this.deps.view, {
         title: this.title(),
         isDark: theme === 'dark',
+        renderLocalDiagram: this.deps.renderLocalDiagram,
       });
       this.deps.host.postMessage({ type: 'exportHtml', html: result.html, images: result.images });
     } catch (error) {

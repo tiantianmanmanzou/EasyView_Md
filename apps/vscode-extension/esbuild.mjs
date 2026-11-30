@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { copyDiagramNotices } from '../../packages/editor-core/copy-diagram-notices.mjs';
 import { cssInjectPlugin } from '../../packages/preview-ui/esbuild-css-inject.mjs';
 import { spreadsheetLifecyclePlugin } from '../../packages/preview-ui/esbuild-spreadsheet.mjs';
 
@@ -21,6 +22,7 @@ await rm(distDir, { recursive: true, force: true });
 await mkdir(distDir, { recursive: true });
 await mkdir(previewDir, { recursive: true });
 await mkdir(metafileDir, { recursive: true });
+await copyDiagramNotices(workspaceDir, distDir);
 
 async function buildBundle(name, options) {
   const result = await esbuild.build({ ...options, metafile: production });

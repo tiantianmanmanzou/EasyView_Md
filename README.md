@@ -146,6 +146,12 @@ Desktop source and platform-specific instructions are in `apps/desktop`. Current
 
 ## Markdown Elements
 
+### Local diagram rendering
+
+Graphviz (`dot` or `graphviz`), D2, and BPMN render on the device in the visual editor and HTML export. The generated diagram images are embedded in the HTML.
+
+For PlantUML (`plantuml` or `puml`), install Java and set `EASYVIEW_PLANTUML_JAR` to the absolute path of the [official PlantUML 1.2026.10 JAR](https://repo.maven.apache.org/maven2/net/sourceforge/plantuml/plantuml/1.2026.10/plantuml-1.2026.10.jar) before starting EasyView Desktop or a local VS Code window. Use `JAVA_HOME` to select Java if needed. Some diagram types also require a local Graphviz installation. PlantUML runs in its sandbox profile, which blocks file and URL includes. If rendering fails or PlantUML is unavailable, HTML export preserves the diagram source as a code block.
+
 ### Text Formatting
 
 | Format        | Syntax                                                     | Shortcut     |

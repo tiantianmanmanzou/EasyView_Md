@@ -25,6 +25,7 @@ import {
   markdownToDocxBuffer,
   pickImage as pickImageFile,
   readImageAsDataUrl,
+  renderPlantUmlLocally,
   savePastedImage,
   push as pushGitRepository,
   stageFile as stageGitFile,
@@ -999,6 +1000,19 @@ export async function handleWebviewMessage(
       break;
     }
 
+    case 'renderPlantUml': {
+      const { requestId, documentId, source } = message;
+      if (typeof requestId !== 'string' || typeof documentId !== 'string' || typeof source !== 'string') return;
+      const render = vscode.env.remoteName
+        ? Promise.reject(new Error('Local PlantUML requires a local VS Code window.'))
+        : renderPlantUmlLocally(source);
+      const result = await render.then(
+        svg => ({ ok: true as const, svg }),
+        (error: Error) => ({ ok: false as const, message: error.message }),
+      );
+      void webviewPanel.webview.postMessage({ type: 'plantUmlRendered', requestId, documentId, result });
+      return;
+    }
     case 'pasteImage': {
       try {
         const saved = await savePastedImage({

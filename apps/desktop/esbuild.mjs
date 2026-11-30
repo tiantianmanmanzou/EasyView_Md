@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { copyDiagramNotices } from '../../packages/editor-core/copy-diagram-notices.mjs';
 import { cssInjectPlugin } from '../../packages/preview-ui/esbuild-css-inject.mjs';
 import { spreadsheetLifecyclePlugin } from '../../packages/preview-ui/esbuild-spreadsheet.mjs';
 
@@ -18,6 +19,7 @@ const production = process.argv.includes('--production');
 
 await rm(distDir, { recursive: true, force: true });
 await mkdir(rendererDir, { recursive: true });
+await copyDiagramNotices(workspaceDir, distDir);
 
 const common = {
   bundle: true,

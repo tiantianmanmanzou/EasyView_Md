@@ -13,6 +13,8 @@
     "./version-guard": "./src/version-guard/index.ts"
   },
   "dependencies": {
+    "@d2lang/d2": "0.2.0",
+    "@viz-js/viz": "3.31.0",
     "@easyview/contracts": "*",
     "@easyview/markdown-core": "*",
     "@benrbray/prosemirror-math": "^1.0.0",
@@ -40,7 +42,6 @@
     "mermaid": "^11.12.1",
     "pako": "^2.1.0",
     "pdfmake": "^0.3.4",
-    "plantuml-encoder": "^1.4.0",
     "prosemirror-commands": "^1.7.1",
     "prosemirror-dropcursor": "^1.8.2",
     "prosemirror-history": "^1.5.0",

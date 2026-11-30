@@ -1,4 +1,4 @@
-import * as plantumlEncoder from 'plantuml-encoder';
+import type { RenderLocalDiagram } from '../diagrams/LocalDiagrams';
 import last from 'lodash/last';
 import sortBy from 'lodash/sortBy';
 import { v4 as uuidv4 } from 'uuid';
@@ -17,26 +17,6 @@ type PlantUmlState = {
   editingId?: string;
 };
 
-const PLANTUML_SERVER = 'https://www.plantuml.com/plantuml/svg/';
-
-class Cache {
-  static get(key: string) {
-    return this.data.get(key);
-  }
-
-  static set(key: string, value: string) {
-    this.data.set(key, value);
-
-    if (this.data.size > this.maxSize) {
-      const oldest = this.data.keys().next().value;
-      if (oldest !== undefined) this.data.delete(oldest);
-    }
-  }
-
-  private static maxSize = 20;
-  private static data = new Map<string, string>();
-}
-
 class PlantUmlRenderer {
   readonly diagramId: string;
   readonly element: HTMLElement;
@@ -48,7 +28,10 @@ class PlantUmlRenderer {
   private viewport: HTMLDivElement | null = null;
   private imageContainer: HTMLDivElement | null = null;
 
-  constructor() {
+  private renderToken = 0;
+  private renderTimer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly renderLocalDiagram: RenderLocalDiagram) {
     this.diagramId = uuidv4();
     this.elementId = `plantuml-diagram-wrapper-${this.diagramId}`;
     this.element =
@@ -168,49 +151,37 @@ class PlantUmlRenderer {
   }
 
   render(block: { node: Node; pos: number }) {
-    const rawSource = normalizePlantUmlSource(block.node.textContent);
-
-    if (!rawSource.trim()) {
+    const token = ++this.renderToken;
+    clearTimeout(this.renderTimer);
+    const source = block.node.textContent.trim();
+    if (!source) {
       this.element.classList.add('empty');
       this.element.classList.remove('parse-error');
       this.element.textContent = tBlocks('plantuml.empty');
       return;
     }
 
-    const cachedUrl = Cache.get(rawSource);
-    const url = cachedUrl ?? `${PLANTUML_SERVER}${plantumlEncoder.encode(rawSource)}`;
-    if (!cachedUrl) {
-      Cache.set(rawSource, url);
-    }
-
-    this.element.classList.remove('empty', 'parse-error');
-    this.element.innerHTML = '';
-
-    const image = document.createElement('img');
-    image.src = url;
-    image.alt = tBlocks('plantuml.diagram');
-    image.decoding = 'async';
-    image.loading = 'lazy';
-    image.draggable = false;
-    image.className = 'plantuml-diagram-image';
-    image.addEventListener('error', () => {
-      this.element.classList.add('parse-error');
-      this.element.textContent = tBlocks('plantuml.failed');
-    }, { once: true });
-
-    this.element.appendChild(image);
-    this.resetZoomPan();
-    this.setupZoomPan(this.element);
+    this.renderTimer = setTimeout(() => {
+      void this.renderLocalDiagram('plantuml', source).then(dataUrl => {
+        if (token !== this.renderToken) return;
+        const image = document.createElement('img');
+        image.src = dataUrl;
+        image.alt = tBlocks('plantuml.diagram');
+        image.decoding = 'async';
+        image.draggable = false;
+        image.className = 'plantuml-diagram-image';
+        this.element.classList.remove('empty', 'parse-error');
+        this.element.replaceChildren(image);
+        this.resetZoomPan();
+        this.setupZoomPan(this.element);
+      }).catch(error => {
+        if (token !== this.renderToken) return;
+        this.element.classList.remove('empty');
+        this.element.classList.add('parse-error');
+        this.element.textContent = tBlocks('plantuml.failed', { error: error instanceof Error ? error.message : String(error) });
+      });
+    }, 150);
   }
-}
-
-function normalizePlantUmlSource(source: string): string {
-  const trimmed = source.trim();
-  if (!trimmed) return '';
-  if (/^@start[\w-]+/i.test(trimmed)) {
-    return trimmed;
-  }
-  return `@startuml\n${trimmed}\n@enduml`;
 }
 
 function overlap(start1: number, end1: number, start2: number, end2: number): number {
@@ -236,7 +207,7 @@ function findBestOverlapDecoration(
   );
 }
 
-function getNewState(doc: Node, pluginState: PlantUmlState): PlantUmlState {
+function getNewState(doc: Node, pluginState: PlantUmlState, renderLocalDiagram: RenderLocalDiagram): PlantUmlState {
   const decorations: Decoration[] = [];
   const allBlocks = findBlockNodes(doc, true);
   const blocks = allBlocks.filter((item) => isCode(item.node) && isPlantUml(item.node));
@@ -249,7 +220,7 @@ function getNewState(doc: Node, pluginState: PlantUmlState): PlantUmlState {
     );
     const bestDecoration = findBestOverlapDecoration(existingDecorations, block);
     const renderer: PlantUmlRenderer =
-      bestDecoration?.spec?.renderer ?? new PlantUmlRenderer();
+      bestDecoration?.spec?.renderer ?? new PlantUmlRenderer(renderLocalDiagram);
 
     const widgetDecoration = Decoration.widget(
       block.pos + block.node.nodeSize,
@@ -283,11 +254,11 @@ function getNewState(doc: Node, pluginState: PlantUmlState): PlantUmlState {
   };
 }
 
-export default function PlantUmlPlugin() {
+export default function PlantUmlPlugin(renderLocalDiagram: RenderLocalDiagram) {
   return new Plugin({
     key: pluginKey,
     state: {
-      init: (_, { doc }) => getNewState(doc, { decorationSet: DecorationSet.create(doc, []) }),
+      init: (_, { doc }) => getNewState(doc, { decorationSet: DecorationSet.create(doc, []) }, renderLocalDiagram),
       apply(transaction: Transaction, pluginState: PlantUmlState) {
         const plantumlMeta = transaction.getMeta(pluginKey);
         const nextState: PlantUmlState = {
@@ -322,7 +293,7 @@ export default function PlantUmlPlugin() {
         }
 
         if (transaction.docChanged || plantumlMeta) {
-          return getNewState(transaction.doc, nextState);
+          return getNewState(transaction.doc, nextState, renderLocalDiagram);
         }
 
         return nextState;

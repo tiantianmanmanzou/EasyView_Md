@@ -1,0 +1,18 @@
+This application bundles D2.js and Viz.js for local diagram rendering.
+
+D2.js 0.2.0 (Mozilla Public License 2.0)
+Source: https://github.com/d2lang/d2
+Package: https://www.npmjs.com/package/@d2lang/d2/v/0.2.0
+See D2-LICENSE.txt and D2-THIRD-PARTY-NOTICES.txt.
+
+Viz.js 3.31.0 (MIT)
+Source: https://github.com/mdaines/viz-js/tree/release-viz-3.31.0
+See Viz.js-LICENSE.txt.
+
+Viz.js bundles Graphviz 16.1.0 (Eclipse Public License 2.0)
+Source: https://gitlab.com/graphviz/graphviz/-/tree/16.1.0
+See Graphviz-LICENSE.txt.
+
+Viz.js bundles Expat 2.8.5 (MIT)
+Source: https://github.com/libexpat/libexpat/tree/R_2_8_5
+See Expat-LICENSE.txt.

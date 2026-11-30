@@ -5,6 +5,7 @@ export * from './ai/openai-chat-client';
 export * from './ai/office-tools';
 export * from './ai/xlsx-edit';
 export * from './conversion/document-conversion';
+export * from './diagrams/plantuml';
 export * from './export/docx-export';
 export * from './export/html-export';
 export * from './export/pdf-export';

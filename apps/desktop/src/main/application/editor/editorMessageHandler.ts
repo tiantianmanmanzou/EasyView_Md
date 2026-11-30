@@ -44,7 +44,7 @@ import {
   tabRegistry,
   getTerminalService as currentTerminalService,
 } from '../host/desktopRuntime';
-import { TerminalService } from '@easyview/node-runtime';
+import { renderPlantUmlLocally, TerminalService } from '@easyview/node-runtime';
 import { tEditor } from './editorMessageHandler.i18n';
 
 function isOptionalString(value: unknown): boolean {
@@ -103,6 +103,8 @@ export function validateEditorMessage(value: EditorToHostMessage): string | null
       return isOptionalPosition(message.pos) ? null : tEditor('invalid.imagePosition');
     case 'dropImages':
       return Array.isArray(message.paths) && message.paths.every((item) => typeof item === 'string') && isOptionalPosition(message.pos) ? null : tEditor('invalid.dropImages');
+    case 'renderPlantUml':
+      return isNonEmptyString(message.requestId) && isNonEmptyString(message.documentId) && typeof message.source === 'string' ? null : tEditor('invalid.plantUml');
     case 'pasteImage':
       return isNonEmptyString(message.requestId) && isNonEmptyString(message.documentId) && typeof message.dataUrl === 'string' && isOptionalString(message.name) ? null : tEditor('invalid.pasteImage');
     case 'exportPdfBase64':
@@ -419,6 +421,15 @@ export async function handleEditorMessage(message: EditorToHostMessage): Promise
         }
       }
       if (images.length > 0) sendEditorMessage({ type: 'imagesDropped', images, pos: message.pos });
+      return;
+    }
+    case 'renderPlantUml': {
+      const { requestId, documentId, source } = message;
+      const result = await renderPlantUmlLocally(source).then(
+        svg => ({ ok: true as const, svg }),
+        (error: Error) => ({ ok: false as const, message: error.message }),
+      );
+      sendEditorMessage({ type: 'plantUmlRendered', requestId, documentId, result });
       return;
     }
     case 'pasteImage': {

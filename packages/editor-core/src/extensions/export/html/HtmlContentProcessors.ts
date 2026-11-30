@@ -5,8 +5,8 @@
  */
 
 import katex from 'katex';
-import * as plantumlEncoder from 'plantuml-encoder';
-import { deflate } from 'pako';
+import type { LocalDiagramType, RenderLocalDiagram } from '../../blocks/diagrams/LocalDiagrams';
+import { isBpmnXml } from '../../../editor/lib/CodeDetection';
 import { tExport } from '../export.i18n';
 
 export interface TocEntry {
@@ -53,89 +53,36 @@ export function processMermaidBlocks(container: HTMLElement): boolean {
   return hasMermaid;
 }
 
-export function processPlantUmlBlocks(container: HTMLElement): boolean {
-  let hasPlantUml = false;
-
-  const preElements = container.querySelectorAll('pre');
-  preElements.forEach((pre) => {
+export async function processLocalDiagramBlocks(container: HTMLElement, render: RenderLocalDiagram): Promise<void> {
+  for (const pre of container.querySelectorAll('pre')) {
     const code = pre.querySelector('code');
     const className = `${code?.className || ''} ${pre.className || ''}`;
-    if (!className.includes('language-plantuml') && !className.includes('language-puml')) {
-      return;
+    const source = (code?.textContent || pre.textContent || '').trim();
+    const type = getLocalDiagramType(className, source);
+    if (!type || !source) continue;
+
+    try {
+      const dataUrl = await render(type, source);
+      const wrapper = document.createElement('div');
+      wrapper.className = 'plantuml-export-block';
+      const image = document.createElement('img');
+      image.className = 'plantuml-export-image';
+      image.alt = type === 'plantuml' ? tExport('placeholder.plantumlAlt') : `${type} diagram`;
+      image.src = dataUrl;
+      wrapper.appendChild(image);
+      pre.replaceWith(wrapper);
+    } catch {
+      // Preserve the original source block if a local renderer is unavailable or fails.
     }
-
-    const source = (code?.textContent || pre.textContent || '').trim();
-    if (!source) return;
-
-    const normalized = /^@start[\w-]+/i.test(source)
-      ? source
-      : `@startuml\n${source}\n@enduml`;
-
-    const wrapper = document.createElement('div');
-    wrapper.className = 'plantuml-export-block';
-
-    const image = document.createElement('img');
-    image.className = 'plantuml-export-image';
-    image.alt = tExport('placeholder.plantumlAlt');
-    image.src = `https://www.plantuml.com/plantuml/svg/${encodePlantUmlSource(normalized)}`;
-
-    wrapper.appendChild(image);
-    pre.replaceWith(wrapper);
-    hasPlantUml = true;
-  });
-
-  return hasPlantUml;
+  }
 }
 
-function encodePlantUmlSource(source: string): string {
-  return plantumlEncoder.encode(source);
-}
-
-type ExternalDiagramType = 'graphviz' | 'd2' | 'bpmn';
-
-export function processExternalDiagramBlocks(container: HTMLElement): boolean {
-  let hasExternalDiagram = false;
-
-  const preElements = container.querySelectorAll('pre');
-  preElements.forEach((pre) => {
-    const code = pre.querySelector('code');
-    const className = `${code?.className || ''} ${pre.className || ''}`;
-    const diagramType = getExternalDiagramTypeFromClassName(className);
-    if (!diagramType) return;
-
-    const source = (code?.textContent || pre.textContent || '').trim();
-    if (!source) return;
-
-    const wrapper = document.createElement('div');
-    wrapper.className = 'plantuml-export-block external-diagram-export-block';
-
-    const image = document.createElement('img');
-    image.className = 'plantuml-export-image external-diagram-export-image';
-    image.alt = `${diagramType} diagram`;
-    image.src = `https://kroki.io/${diagramType}/svg/${encodeKrokiSource(source)}`;
-
-    wrapper.appendChild(image);
-    pre.replaceWith(wrapper);
-    hasExternalDiagram = true;
-  });
-
-  return hasExternalDiagram;
-}
-
-function getExternalDiagramTypeFromClassName(className: string): ExternalDiagramType | null {
+function getLocalDiagramType(className: string, source: string): LocalDiagramType | null {
+  if (/\blanguage-(plantuml|puml)\b/.test(className)) return 'plantuml';
   if (/\blanguage-(dot|graphviz)\b/.test(className)) return 'graphviz';
   if (/\blanguage-d2\b/.test(className)) return 'd2';
-  if (/\blanguage-bpmn\b/.test(className)) return 'bpmn';
+  if (/\blanguage-bpmn\b/.test(className) || (/\blanguage-xml\b/.test(className) && isBpmnXml(source))) return 'bpmn';
   return null;
-}
-
-function encodeKrokiSource(source: string): string {
-  const compressed = deflate(new TextEncoder().encode(source), { level: 9 });
-  let binary = '';
-  for (let i = 0; i < compressed.length; i++) {
-    binary += String.fromCharCode(compressed[i]);
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 /**

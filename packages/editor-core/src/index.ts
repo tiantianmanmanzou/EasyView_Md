@@ -28,6 +28,7 @@ import { setFirstRowStickyDefault } from './extensions/blocks/table/TablePrefere
 import type { ImagePasteRequest, PastedImage } from './editor/ImagePaste';
 import { ImageExtension } from './extensions/inline/image/ImageExtension';
 import { MermaidExtension } from './extensions/blocks/mermaid/MermaidExtension';
+import { createLocalDiagramRenderer, requestLocalPlantUml } from './extensions/blocks/diagrams/LocalDiagrams';
 import { PlantUmlExtension } from './extensions/blocks/plantuml/PlantUmlExtension';
 import { ExternalDiagramExtension } from './extensions/blocks/external-diagram/ExternalDiagramExtension';
 import { FrontmatterExtension } from './extensions/blocks/frontmatter/FrontmatterExtension';
@@ -228,6 +229,11 @@ const notifyUiState = (): void => {
 };
 let canPostEditsToHost = false;
 let editorSync: EditorSyncAdapter | null = null;
+const renderLocalDiagram = createLocalDiagramRenderer(source => {
+  const documentId = editorSync?.documentId;
+  if (!documentId) return Promise.reject(new Error('No open document for local PlantUML rendering.'));
+  return requestLocalPlantUml(host, documentId, source);
+});
 let sourceEditor: ReturnType<typeof createSourceEditor> | null = null;
 let sourceModeController: SourceModeController | null = null;
 const toggleSourceMode = (): void => {
@@ -1395,8 +1401,8 @@ function initEditor() {
     new MermaidExtension(isDark, (href) => {
       host.postMessage({ type: 'openLink', href });
     }),
-    new PlantUmlExtension(),
-    new ExternalDiagramExtension(),
+    new PlantUmlExtension(renderLocalDiagram),
+    new ExternalDiagramExtension(renderLocalDiagram),
     new FrontmatterExtension(),
     new DetailsExtension(),
     new HtmlBlockExtension(),
@@ -2179,6 +2185,7 @@ function initEditor() {
   });
 
   const exportController = new LazyExportController({
+    renderLocalDiagram,
     editor,
     view,
     fileHeader,

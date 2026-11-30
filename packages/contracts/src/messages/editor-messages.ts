@@ -134,6 +134,7 @@ export type EditorToHostMessage =
   | { type: 'pickImage'; pos?: number }
   | { type: 'dropImages'; paths: string[]; pos?: number }
   | { type: 'pasteImage'; requestId: string; documentId: string; dataUrl: string; name?: string }
+  | { type: 'renderPlantUml'; requestId: string; documentId: string; source: string }
   | { type: 'exportPdfBase64'; data: string }
   | { type: 'exportDocx'; title: string; markdown: string; mermaidImages: Array<{ source: string; pngBase64: string; width: number; height: number }>; asciiImages: Array<{ source: string; pngBase64: string; width: number; height: number }> }
   | { type: 'exportXlsx'; payload: XlsxTablePayload; fileName: string }
@@ -177,6 +178,7 @@ export type HostToEditorMessage =
   | { type: 'requestExportHtml'; theme: 'light' | 'dark' }
   | { type: 'requestExportPdf'; theme: 'light' | 'dark' }
   | { type: 'requestExportDocx' }
+  | { type: 'plantUmlRendered'; requestId: string; documentId: string; result: { ok: true; svg: string } | { ok: false; message: string } }
   | { type: 'pasteImageResult'; requestId: string; documentId: string; result: { ok: true; src: string; originalSrc: string } | { ok: false; message: string } }
   | { type: 'imageSelected'; src: string; originalSrc: string; pos?: number }
   | { type: 'imagesDropped'; images: ImagePayload[]; pos?: number }
@@ -232,6 +234,7 @@ const EDITOR_MESSAGE_TYPES = new Set<EditorToHostMessage['type']>([
   'pickImage',
   'dropImages',
   'pasteImage',
+  'renderPlantUml',
   'exportPdfBase64',
   'exportDocx',
   'exportXlsx',

@@ -22,6 +22,7 @@ import { resolveHtmlPreviewRoot, startHtmlPreviewServer, type HtmlPreviewServer 
 import { getLocale } from '@easyview/contracts/i18n';
 import { tPreview } from './preview.i18n';
 import { FilePreviewDocument } from './filePreviewDocument';
+import { decideExternalPreviewReload } from './externalPreviewReload';
 
 const TEXT_READ_LIMIT = 4 * 1024 * 1024;
 const VIEW_TYPE = 'easyviewMd.filePreview';
@@ -248,7 +249,6 @@ export class FilePreviewProvider implements vscode.CustomEditorProvider<FilePrev
       );
     };
     render();
-    document.setReloader(render);
 
     const viewStateSub = webviewPanel.onDidChangeViewState(() => {
       if (KEEP_ALIVE_ROUTES.has(route.route)) return;
@@ -263,8 +263,27 @@ export class FilePreviewProvider implements vscode.CustomEditorProvider<FilePrev
 
     let pendingWrites = 0;
     let externalChangeTimer: NodeJS.Timeout | undefined;
+    let ignoredExternal: { size: number; mtime: number } | null = null;
+    let externalPrompt: Promise<void> | null = null;
+    const applyDiskStat = async (stat: vscode.FileStat) => {
+      const nextContentUrl = htmlServer
+        ? await htmlServer.contentUrlFor(document.uri)
+        : webviewPanel.webview.asWebviewUri(document.uri).with({ query: `v=${stat.mtime}` }).toString();
+      descriptor = { ...descriptor, sessionId: randomUUID(), size: stat.size, mtimeMs: stat.mtime, contentUrl: nextContentUrl };
+      if (!released) render();
+    };
+    document.setReloader(async () => {
+      try {
+        const stat = await vscode.workspace.fs.stat(document.uri);
+        ignoredExternal = null;
+        await applyDiskStat(stat);
+      } catch {
+        if (!released) render();
+      }
+    });
     const reloadIfChangedExternally = async () => {
       if (pendingWrites > 0) { scheduleExternalChangeCheck(); return; }
+      if (externalPrompt) return;
       let stat: vscode.FileStat;
       try {
         stat = await vscode.workspace.fs.stat(document.uri);
@@ -272,11 +291,40 @@ export class FilePreviewProvider implements vscode.CustomEditorProvider<FilePrev
         return;
       }
       if (stat.size === descriptor.size && stat.mtime === descriptor.mtimeMs) return;
-      const nextContentUrl = htmlServer
-        ? await htmlServer.contentUrlFor(document.uri)
-        : webviewPanel.webview.asWebviewUri(document.uri).with({ query: `v=${stat.mtime}` }).toString();
-      descriptor = { ...descriptor, sessionId: randomUUID(), size: stat.size, mtimeMs: stat.mtime, contentUrl: nextContentUrl };
-      if (!released) render();
+      const decision = decideExternalPreviewReload({
+        dirty: document.isDirty(),
+        size: stat.size,
+        mtime: stat.mtime,
+        ignored: ignoredExternal,
+      });
+      if (decision === 'ignore') return;
+      if (decision === 'reload') {
+        ignoredExternal = null;
+        await applyDiskStat(stat);
+        return;
+      }
+      const reloadLabel = tPreview('externalReload');
+      const keepLabel = tPreview('externalKeep');
+      externalPrompt = (async () => {
+        const choice = await vscode.window.showWarningMessage(
+          tPreview('externalChanged', { fileName: descriptor.fileName }),
+          { modal: true },
+          reloadLabel,
+          keepLabel,
+        );
+        if (choice !== reloadLabel) {
+          ignoredExternal = { size: stat.size, mtime: stat.mtime };
+          return;
+        }
+        ignoredExternal = null;
+        document.notifyDirty(false);
+        if (webviewPanel.active) {
+          await vscode.commands.executeCommand('workbench.action.files.revert');
+          return;
+        }
+        await applyDiskStat(stat);
+      })().finally(() => { externalPrompt = null; });
+      await externalPrompt;
     };
     const scheduleExternalChangeCheck = () => {
       if (externalChangeTimer) clearTimeout(externalChangeTimer);

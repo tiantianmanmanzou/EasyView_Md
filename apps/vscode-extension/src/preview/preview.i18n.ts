@@ -14,6 +14,9 @@ export const tPreview = defineMessages({
     'vscodeApiUnavailable': 'VS Code API 不可用',
     'extractFailed': '压缩包解压失败',
     'extractLocalOnly': '只能解压本地磁盘上的压缩包',
+    'externalChanged': '“{fileName}”已在磁盘上被其他程序修改。重新加载会丢弃未保存的编辑。',
+    'externalReload': '重新加载',
+    'externalKeep': '保留我的编辑',
   },
   en: {
     'unsupportedType': 'This file type is not supported by EasyView preview yet.',
@@ -28,5 +31,8 @@ export const tPreview = defineMessages({
     'vscodeApiUnavailable': 'VS Code API is unavailable',
     'extractFailed': 'Failed to extract the archive',
     'extractLocalOnly': 'Only archives on the local disk can be extracted',
+    'externalChanged': '“{fileName}” was changed on disk by another program. Reloading discards unsaved edits.',
+    'externalReload': 'Reload',
+    'externalKeep': 'Keep my edits',
   },
 });

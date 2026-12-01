@@ -46,6 +46,12 @@ import { tPreview } from '../preview.i18n';
 import { usePreviewAssets } from '../assets';
 import { usePreviewUnsaved } from './usePreviewUnsaved';
 import { openSpreadsheetWorker } from '../spreadsheet/spreadsheetWorker';
+import {
+  findSpreadsheetCells,
+  focusSpreadsheetCell,
+  SpreadsheetFindBar,
+  stepFindHit,
+} from '../spreadsheet/spreadsheetFind';
 
 /** x-data-spreadsheet hardcodes these when computing sheet viewHeight (data_proxy). */
 const XS_LIBRARY_TOOLBAR_HEIGHT_PX = 41;
@@ -116,7 +122,10 @@ export function reserveToolbarChrome(toolbar: HTMLElement, slot: HTMLElement): v
  */
 export function SpreadsheetViewer({ descriptor, host }: SpreadsheetViewerProps): React.ReactElement {
   if (!isEditableSpreadsheetFile(descriptor.fileName) || !host?.writeBytes) {
-    return h(UniversalFilePreview, { descriptor, loadingLabel: tPreview('spreadsheet.loadingViewer') });
+    return h('div', { className: 'preview-readonly-office' },
+      h('p', { className: 'preview-notice', role: 'status' }, tPreview('spreadsheet.readonlyNotice')),
+      h(UniversalFilePreview, { descriptor, loadingLabel: tPreview('spreadsheet.loadingViewer') }),
+    );
   }
   return h(SpreadsheetEditor, { descriptor, host });
 }
@@ -179,6 +188,10 @@ function SpreadsheetEditor({ descriptor, host }: { descriptor: ViewerProps['desc
   const zoomBySheet = React.useRef(new Map<number, number>());
   const metricsBySheet = React.useRef(new Map<number, { row?: number; col?: number }>());
   const [zoomPercent, setZoomPercent] = React.useState(100);
+  const [findOpen, setFindOpen] = React.useState(false);
+  const [findQuery, setFindQuery] = React.useState('');
+  const [findIndex, setFindIndex] = React.useState(0);
+  const [findTick, setFindTick] = React.useState(0);
 
   React.useEffect(() => {
     let disposed = false;
@@ -284,7 +297,11 @@ html, body, .preview-root, .preview-shell, .preview-content {
         spreadsheet.loadData(sheets);
         bindSpreadsheetZoom(spreadsheet, zoomRef.current);
         spreadsheet.change(() => {
-          if (!disposed && !switching.current) { revisionRef.current++; setDirty(true); }
+          if (!disposed && !switching.current) {
+            revisionRef.current += 1;
+            setDirty(true);
+            setFindTick((value) => value + 1);
+          }
         });
         applyXSpreadsheetTheme(spreadsheet, themeModeRef.current);
         detachWheel = attachSpreadsheetWheelNormalization(mountRef.current, {
@@ -391,7 +408,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
     setSaveMessage(null);
     try {
       const workbook = workbookRef.current;
-      if (!workbook) return;
+      if (!workbook) throw new Error(tPreview('spreadsheet.notReadyToSave'));
       workingSheets.current.set(activeSheet.current, spreadsheet.getData()[0]);
       const changes = [...workingSheets.current].map(([index, data]) => ({ index, data: structuredClone(data) }));
       const bytes = await workbook.save(changes);
@@ -425,7 +442,11 @@ html, body, .preview-root, .preview-shell, .preview-content {
       bindSpreadsheetZoom(spreadsheet, zoomRef.current);
       patchSpreadsheetFilterRender(spreadsheet);
       applyXSpreadsheetTheme(spreadsheet, themeModeRef.current);
-    } catch (reason) { if (generation === generationRef.current) setSaveMessage(String(reason)); }
+    } catch (reason) {
+      if (generation === generationRef.current) {
+        setSaveMessage(reason instanceof Error && reason.message ? reason.message : tPreview('spreadsheet.switchFailed'));
+      }
+    }
     finally { switching.current = false; if (generation === generationRef.current) setLoading(false); }
   };
 
@@ -444,6 +465,35 @@ html, body, .preview-root, .preview-shell, .preview-content {
     changeZoom(fitZoomPercent(spreadsheet, mount.clientWidth, zoomRef.current.scale));
   };
 
+  const findHits = React.useMemo(() => {
+    if (!findOpen) return [];
+    const data = sheetRef.current?.getData?.()?.[0];
+    if (!data) return [];
+    return findSpreadsheetCells(data, findQuery);
+  }, [findOpen, findQuery, selectedSheet, findTick]);
+
+  React.useEffect(() => {
+    if (!findOpen || findHits.length === 0 || !sheetRef.current) return;
+    const hit = findHits[Math.min(findIndex, findHits.length - 1)];
+    if (hit) focusSpreadsheetCell(sheetRef.current, mountRef.current, hit);
+  }, [findOpen, findHits, findIndex]);
+
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'f') return;
+      const root = mountRef.current?.closest('.preview-spreadsheet-editor');
+      if (!(event.target instanceof Node) || !root?.contains(event.target)) return;
+      event.preventDefault();
+      setFindOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const reportSaveFailure = (reason: unknown) => {
+    setSaveMessage(reason instanceof Error && reason.message ? reason.message : tPreview('common.saveFailed'));
+  };
+
   const toolbarChrome = chromeSlot
     ? createPortal(
         h(DocumentChromeActions, {
@@ -454,7 +504,18 @@ html, body, .preview-root, .preview-shell, .preview-content {
           dirty,
           saving,
           saveMessage,
-          onSave: () => { if (host.requestHostSave) host.requestHostSave(); else void save().catch(() => {}); },
+          onSave: () => { if (host.requestHostSave) host.requestHostSave(); else void save().catch(reportSaveFailure); },
+          documentActions: h('button', {
+            type: 'button',
+            className: 'preview-chrome-btn preview-spreadsheet-find-toggle',
+            'aria-pressed': findOpen,
+            title: tPreview('spreadsheet.find'),
+            'aria-label': tPreview('spreadsheet.find'),
+            onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+              event.stopPropagation();
+              setFindOpen((open) => !open);
+            },
+          }, tPreview('spreadsheet.find')),
         }),
         chromeSlot,
       )
@@ -472,6 +533,16 @@ html, body, .preview-root, .preview-shell, .preview-content {
     onTogglePinned: togglePinned,
     onCycleTheme: cycleTheme,
   },
+    findOpen
+      ? h(SpreadsheetFindBar, {
+          query: findQuery,
+          count: findHits.length,
+          index: Math.min(findIndex, Math.max(findHits.length - 1, 0)),
+          onQuery: (value) => { setFindQuery(value); setFindIndex(0); },
+          onStep: (direction) => setFindIndex((current) => stepFindHit(findHits.length, current, direction)),
+          onClose: () => setFindOpen(false),
+        })
+      : null,
     h('div', {
       className: 'preview-spreadsheet-mount',
       ref: mountRef,

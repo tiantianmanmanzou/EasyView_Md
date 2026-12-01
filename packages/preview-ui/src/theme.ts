@@ -71,10 +71,47 @@ const PREVIEW_CHROME_BY_THEME: Record<PreviewThemeMode, {
   },
 };
 
+const SYNTAX_BY_VIEWER_THEME: Record<'light' | 'dark', Record<string, string>> = {
+  light: {
+    '--easyview-syntax-keyword': '#af00db',
+    '--easyview-syntax-string': '#a31515',
+    '--easyview-syntax-comment': '#008000',
+    '--easyview-syntax-number': '#098658',
+    '--easyview-syntax-atom': '#0000ff',
+    '--easyview-syntax-property': '#001080',
+    '--easyview-syntax-variable': '#001080',
+    '--easyview-syntax-type': '#267f99',
+    '--easyview-syntax-function': '#795e26',
+    '--easyview-syntax-operator': '#24292f',
+    '--easyview-syntax-meta': '#6e6e6e',
+    '--easyview-syntax-tag': '#800000',
+    '--easyview-syntax-attribute': '#001080',
+    '--easyview-syntax-heading': '#000080',
+  },
+  dark: {
+    '--easyview-syntax-keyword': '#c586c0',
+    '--easyview-syntax-string': '#ce9178',
+    '--easyview-syntax-comment': '#6a9955',
+    '--easyview-syntax-number': '#b5cea8',
+    '--easyview-syntax-atom': '#569cd6',
+    '--easyview-syntax-property': '#9cdcfe',
+    '--easyview-syntax-variable': '#9cdcfe',
+    '--easyview-syntax-type': '#4ec9b0',
+    '--easyview-syntax-function': '#dcdcaa',
+    '--easyview-syntax-operator': '#d4d4d4',
+    '--easyview-syntax-meta': '#7f848e',
+    '--easyview-syntax-tag': '#569cd6',
+    '--easyview-syntax-attribute': '#9cdcfe',
+    '--easyview-syntax-heading': '#4fc1ff',
+  },
+};
+
 export function previewThemeCssVars(mode: PreviewThemeMode): Record<string, string> {
   const palette = EASYVIEW_THEME_PALETTE[mode];
   const chrome = PREVIEW_CHROME_BY_THEME[mode];
+  const syntax = SYNTAX_BY_VIEWER_THEME[easyViewThemeToViewerTheme(mode)];
   return {
+    ...syntax,
     '--vscode-editor-background': palette.background,
     '--vscode-editor-foreground': palette.textColor,
     '--vscode-editorWidget-background': palette.panelBackground,

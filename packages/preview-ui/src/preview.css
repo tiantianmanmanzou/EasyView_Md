@@ -3228,3 +3228,46 @@ body.easyview-desktop .preview-word-editor [data-testid='editor-toolbar'] {
   font-size: 12px;
   line-height: 1;
 }
+.preview-readonly-office {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.preview-readonly-office > .preview-universal-viewer,
+.preview-readonly-office > .preview-url-viewer {
+  flex: 1;
+  min-height: 0;
+}
+.preview-spreadsheet-find {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--easyview-preview-border, var(--vscode-panel-border));
+  background: var(--easyview-preview-panel-bg, var(--vscode-editorWidget-background));
+  color: var(--easyview-preview-text-color, inherit);
+}
+.preview-spreadsheet-find-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--easyview-preview-border, var(--vscode-panel-border));
+  background: var(--vscode-input-background, transparent);
+  color: inherit;
+}
+.preview-spreadsheet-find-count {
+  min-width: 4.5rem;
+  font-size: 12px;
+  color: var(--easyview-preview-muted, inherit);
+}
+.preview-spreadsheet-find button {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--easyview-preview-border, var(--vscode-panel-border));
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}

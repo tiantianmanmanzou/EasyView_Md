@@ -212,8 +212,16 @@ function colWidthsForCell(colWidths: number[], columnIndex: number, colspan: num
   return slice;
 }
 
+function countTableNodes(node: ProsemirrorNode): number {
+  let count = node.type.name === 'table' ? 1 : 0;
+  node.forEach((child) => { count += countTableNodes(child); });
+  return count;
+}
+
 export function applyEasyViewTableMeta(doc: ProsemirrorNode, meta: EasyViewTableMeta | null): ProsemirrorNode {
   if (!meta?.tables?.length) return doc;
+  // Positional metadata cannot be matched after a table is inserted or deleted.
+  if (countTableNodes(doc) !== meta.tables.length) return doc;
 
   const tableMeta = meta;
   let tableIndex = 0;

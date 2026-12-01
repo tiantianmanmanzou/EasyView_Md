@@ -20,7 +20,7 @@ describe('table header filter button mutations', () => {
         target: view.dom,
         addedNodes: [button] as unknown as NodeList,
         removedNodes: [] as unknown as NodeList,
-      } as MutationRecord),
+      } as unknown as MutationRecord),
     ).toBe(true);
 
     expect(
@@ -29,7 +29,7 @@ describe('table header filter button mutations', () => {
         target: view.dom,
         addedNodes: [] as unknown as NodeList,
         removedNodes: [button] as unknown as NodeList,
-      } as MutationRecord),
+      } as unknown as MutationRecord),
     ).toBe(true);
   });
 
@@ -42,7 +42,7 @@ describe('table header filter button mutations', () => {
         target: view.contentDOM,
         addedNodes: [stray] as unknown as NodeList,
         removedNodes: [] as unknown as NodeList,
-      } as MutationRecord),
+      } as unknown as MutationRecord),
     ).toBe(false);
   });
 });

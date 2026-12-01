@@ -292,3 +292,10 @@ export class SourceModeController {
     return true;
   }
 }
+
+export type SourceModeCapability = 'native' | 'embedded';
+
+/** Native hosts open the IDE document. Embedded hosts toggle the in-page source editor. */
+export function sourceModeShortcutTarget(capability: SourceModeCapability): 'native-document' | 'embedded-editor' {
+  return capability === 'native' ? 'native-document' : 'embedded-editor';
+}

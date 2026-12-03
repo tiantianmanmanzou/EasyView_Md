@@ -62,6 +62,7 @@ export type WorkspaceExplorerRequest =
   | { type: 'setShowDotEntries'; requestId: string; showDotEntries: boolean }
   | { type: 'setShowTimestampHover'; requestId: string; showTimestampHover: boolean }
   | { type: 'collapseAll' }
+  | { type: 'replaceExpanded'; relativePaths: string[] }
   | { type: 'refresh' }
   | { type: 'showError'; message: string };
 
@@ -99,7 +100,7 @@ export type WorkspaceExplorerEvent =
   | { type: 'rootChanged' }
   | { type: 'sortConfig'; sort: WorkspaceExplorerSortConfig }
   | { type: 'clipboardChanged'; hasClipboard: boolean }
-  | { type: 'contextCommand'; command: 'rename' | 'paste' | 'beginCreateFile' | 'beginCreateFolder' | 'toggleSortMenu' | 'toggleSearch' | 'refresh' | 'collapseAll'; relativePath?: string; extension?: string }
+  | { type: 'contextCommand'; command: 'rename' | 'paste' | 'beginCreateFile' | 'beginCreateFolder' | 'toggleSortMenu' | 'toggleSearch' | 'refresh' | 'collapseAll' | 'expandAll'; relativePath?: string; extension?: string }
   | {
       type: 'opResult';
       requestId: string;

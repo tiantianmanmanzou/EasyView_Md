@@ -33,7 +33,8 @@ import { installWordOutline, wordOutlineLabels, type WordOutlineController } fro
 import { createDocxPreviewOutlineSource, createMsdocOutlineSource, readDocxPackageHeadings } from './wordOutlineSources';
 import { installPreviewSidebarToggle } from '../previewSidebarToggle';
 import { installCompactToolbarSearch } from '../toolbarSearch';
-import { DocumentStatusBar, useDocumentPages } from './DocumentStatusBar';
+import { DocumentStatusBar, ZoomControls, useDocumentPages } from './DocumentStatusBar';
+import { clampZoom } from '../spreadsheet/spreadsheetZoom';
 import { readTwoPageView, TwoPageButton, twoPageFitScale, writeTwoPageView } from './twoPageView';
 
 export type { PreviewDescriptor };
@@ -405,6 +406,63 @@ function useRenderedElement(
   return element;
 }
 
+/**
+ * CSV/xls/ods footer: file-viewer draws tabs + summary inside `.excel-wrapper .toolbar`.
+ * Move summary into an end host and return a sibling zoom slot (React portal must not
+ * own the summary node, or it would wipe the row-count text on each render).
+ */
+function useExcelWrapperFooterZoomSlot(
+  rootRef: React.RefObject<HTMLElement | null>,
+  enabled: boolean,
+): HTMLElement | null {
+  const toolbar = useRenderedElement(rootRef, enabled ? '.excel-wrapper .toolbar' : null);
+  const [zoomSlot, setZoomSlot] = React.useState<HTMLElement | null>(null);
+
+  React.useEffect(() => {
+    if (!toolbar) {
+      setZoomSlot(null);
+      return;
+    }
+    const sync = (): void => {
+      let end = toolbar.querySelector<HTMLElement>(':scope > .preview-spreadsheet-footer-end');
+      if (!end) {
+        end = toolbar.ownerDocument.createElement('div');
+        end.className = 'preview-spreadsheet-footer-end';
+        toolbar.appendChild(end);
+      }
+      // file-viewer may recreate .summary after sheet load; keep it in the end host.
+      const summary = toolbar.querySelector<HTMLElement>(':scope > .summary, :scope > .preview-spreadsheet-footer-end > .summary');
+      if (summary && summary.parentElement !== end) {
+        end.insertBefore(summary, end.firstChild);
+      }
+      let slot = end.querySelector<HTMLElement>(':scope > .preview-spreadsheet-footer-zoom');
+      if (!slot) {
+        slot = toolbar.ownerDocument.createElement('div');
+        slot.className = 'preview-spreadsheet-footer-zoom';
+        end.appendChild(slot);
+      }
+      setZoomSlot((current) => (current === slot ? current : slot));
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(toolbar, { childList: true });
+    return () => {
+      observer.disconnect();
+    };
+  }, [toolbar]);
+
+  return zoomSlot;
+}
+
+/** File-viewer status copy → Excel 「总行数=N」 (keeps `{rows}` for their interpolator). */
+function spreadsheetStatusMessages(): Record<string, string> {
+  const template = tPreview('spreadsheet.stats.rows', { value: '{rows}' });
+  return {
+    'spreadsheet.state.rows': template,
+    'spreadsheet.state.rowsAndColumns': template,
+  };
+}
+
 /** Mounts the PPTX thumbnail rail on each rendered deck; theme reloads replace the deck DOM. */
 function usePptxThumbnails(
   rootRef: React.RefObject<HTMLDivElement | null>,
@@ -600,14 +658,26 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
   const appearance = appearanceFromThemeMode(themeMode);
   const pageSelector = DOCUMENT_PAGE_SELECTORS[descriptor.route] ?? null;
   const statusBar = pageSelector !== null;
+  /** CSV/xls/ods: same bottom zoom + 总行数 chrome as editable Excel (inside excel-wrapper). */
+  const spreadsheetChrome = descriptor.route === 'spreadsheet';
+  const trackViewerZoom = statusBar || spreadsheetChrome;
   const innerViewerRef = React.useRef<FileViewerHandle | null>(null);
   const viewerRef = outerViewerRef ?? innerViewerRef;
   const [zoomPercent, setZoomPercent] = React.useState(100);
   const setZoomPercentRef = React.useRef(setZoomPercent);
   setZoomPercentRef.current = setZoomPercent;
+  // Zoom the last two-page / fit-width scale; resize re-fits only while the user has not zoomed since.
+  const spreadScaleRef = React.useRef<number | null>(null);
+  const fitWidthScaleRef = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    fitWidthScaleRef.current = null;
+    spreadScaleRef.current = null;
+  }, [descriptor.contentUrl]);
   const onViewerState = React.useCallback((state: ViewerState) => {
     const scale = state.zoom?.scale;
     if (typeof scale !== 'number' || scale <= 0) return;
+    // Opening scale is usually fit-width for PDF/PPT; keep it so window grow can re-fit.
+    if (fitWidthScaleRef.current === null) fitWidthScaleRef.current = scale;
     const next = Math.round(scale * 100);
     setZoomPercentRef.current((current) => (current === next ? current : next));
   }, []);
@@ -616,8 +686,6 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
   const pages = useDocumentPages(rootRef, Viewer && (!needsPptxWorker || pptxWorkerUrl) ? pageSelector : null);
   const [twoPageOn, setTwoPageOn] = React.useState(readTwoPageView);
   const spread = twoPage && statusBar && twoPageOn;
-  // Zoom the last two-page fit settled on; a resize refits only while the user has not zoomed since.
-  const spreadScaleRef = React.useRef<number | null>(null);
   const fitSpread = React.useCallback(() => {
     const root = rootRef.current, handle = viewerRef.current;
     const scale = handle?.getZoomState()?.scale;
@@ -633,13 +701,30 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
   }, [spread, hasPages, fitSpread]);
   React.useEffect(() => {
     const root = rootRef.current;
-    if (!spread || !root) return;
+    if (!root) return;
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const scale = viewerRef.current?.getZoomState()?.scale;
-        if (scale && spreadScaleRef.current && Math.abs(scale - spreadScaleRef.current) < 0.01) fitSpread();
+        const handle = viewerRef.current;
+        const scale = handle?.getZoomState()?.scale;
+        if (!handle || !scale) return;
+        // Two-page: keep the spread fitting while the user has not zoomed since the last fit.
+        if (spread) {
+          if (spreadScaleRef.current && Math.abs(scale - spreadScaleRef.current) < 0.01) fitSpread();
+          return;
+        }
+        // Single-page PDF/PPT/Word: re-fit width when still at the last fit-width scale so
+        // growing the window does not leave a dead strip beside the page.
+        if (
+          (descriptor.route === 'pdf' || descriptor.route === 'powerpoint' || descriptor.route === 'word')
+          && fitWidthScaleRef.current
+          && Math.abs(scale - fitWidthScaleRef.current) < 0.01
+        ) {
+          void handle.fitToView('width').then(() => {
+            fitWidthScaleRef.current = handle.getZoomState()?.scale ?? fitWidthScaleRef.current;
+          });
+        }
       });
     });
     observer.observe(root);
@@ -647,7 +732,7 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [spread, fitSpread, viewerRef]);
+  }, [spread, fitSpread, viewerRef, descriptor.route]);
   const toggleTwoPage = React.useCallback(() => {
     const next = !twoPageOn;
     writeTwoPageView(next);
@@ -659,6 +744,7 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
   }, [descriptor.route, twoPageOn, viewerRef]);
   const toolbarChrome = useFileViewerToolbarChromeSlot(rootRef, !!Viewer, !!assets.compactToolbars);
   const overlayHost = useRenderedElement(rootRef, Viewer && overlay ? overlay.target : null);
+  const excelFooterZoomSlot = useExcelWrapperFooterZoomSlot(rootRef, spreadsheetChrome && !!Viewer);
   useLiftPreviewThemeSurface(themeMode);
   usePptxThumbnails(rootRef, needsPptxWorker && !!Viewer && !!pptxWorkerUrl, descriptor.contentUrl, descriptor.fileName);
   usePdfOutlineFirst(rootRef, descriptor.route === 'pdf' && !!Viewer);
@@ -768,7 +854,9 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
     locale: getLocale() === 'en' ? 'en-US' : 'zh-CN',
     styleIsolation: 'none',
     // Keep toolbar mounted; .is-toolbar-collapsed animates it upward (do not destroy).
-    toolbar: { theme: false, position: 'top', ...(statusBar ? { zoom: false } : {}) },
+    // Document routes + CSV/xls hide top zoom; zoom lives on the bottom status strip.
+    toolbar: { theme: false, position: 'top', ...(trackViewerZoom ? { zoom: false } : {}) },
+    ...(spreadsheetChrome ? { messages: spreadsheetStatusMessages() } : {}),
     pdf: { toolbar: false, thumbnails: true },
     ui: {
       density: 'compact',
@@ -845,21 +933,58 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
       filename: descriptor.fileName,
       options,
       style,
-      ...(statusBar ? { onStateChange: onViewerState } : {}),
+      ...(trackViewerZoom ? { onStateChange: onViewerState } : {}),
     }),
     statusBar ? h(DocumentStatusBar, {
       pages,
       percent: zoomPercent,
       onPercent: (percent) => {
+        fitWidthScaleRef.current = null;
         setZoomPercent(percent);
         void viewerRef.current?.applyViewState({ scale: percent / 100 });
       },
       onStep: (direction) => {
+        fitWidthScaleRef.current = null;
         void (direction < 0 ? viewerRef.current?.zoomOut() : viewerRef.current?.zoomIn());
       },
-      onReset: () => { void viewerRef.current?.resetZoom(); },
-      onFit: () => { if (spread) fitSpread(); else void viewerRef.current?.fitToView('width'); },
+      onReset: () => {
+        fitWidthScaleRef.current = null;
+        void viewerRef.current?.resetZoom();
+      },
+      onFit: () => {
+        if (spread) {
+          fitSpread();
+          return;
+        }
+        void viewerRef.current?.fitToView('width').then(() => {
+          fitWidthScaleRef.current = viewerRef.current?.getZoomState()?.scale ?? null;
+        });
+      },
     }) : null,
+    excelFooterZoomSlot
+      ? createPortal(
+          h(ZoomControls, {
+            percent: clampZoom(zoomPercent),
+            onPercent: (percent) => {
+              setZoomPercent(percent);
+              void viewerRef.current?.applyViewState({ scale: percent / 100 });
+            },
+            onStep: (direction) => {
+              void (direction < 0 ? viewerRef.current?.zoomOut() : viewerRef.current?.zoomIn());
+            },
+            onReset: () => {
+              void viewerRef.current?.resetZoom();
+            },
+            onFit: () => {
+              void viewerRef.current?.fitToView('width').then(() => {
+                const scale = viewerRef.current?.getZoomState()?.scale;
+                if (typeof scale === 'number' && scale > 0) setZoomPercent(Math.round(scale * 100));
+              });
+            },
+          }),
+          excelFooterZoomSlot,
+        )
+      : null,
     chromePortal,
     overlayHost && overlay ? createPortal(overlay.content, overlayHost) : null,
     pinnedOpen || assets.compactToolbars

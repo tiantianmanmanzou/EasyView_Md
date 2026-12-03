@@ -196,6 +196,7 @@ export * from './workspace-tree-menu-icons';
 export * from './workspace-tree-drop';
 export * from './workspace-tree-view';
 export * from './workspace-new-file';
+export * from './workspaceExpandAll';
 
 /** Human-readable file content size using binary units. */
 export function formatWorkspaceSize(bytes: number): string {

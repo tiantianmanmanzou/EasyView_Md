@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'none';" />
+    <style>
+      html, body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: #ccc;
+        user-select: none;
+      }
+      #list {
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
+        overflow: auto;
+        border-radius: 8px;
+        border: 1px solid rgba(128, 128, 128, 0.45);
+        background: #252526;
+        color: #cccccc;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        grid-template-rows: auto auto;
+        gap: 0 10px;
+        width: 100%;
+        padding: 8px 10px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+        font: inherit;
+      }
+      .row.is-selected,
+      .row:hover {
+        background: rgba(55, 148, 255, 0.28);
+      }
+      .title {
+        grid-column: 1;
+        grid-row: 1;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .url {
+        grid-column: 1;
+        grid-row: 2;
+        font-size: 11px;
+        opacity: 0.72;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .source {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        align-self: center;
+        font-size: 10px;
+        opacity: 0.55;
+        text-transform: uppercase;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="list" role="listbox"></div>
+    <script>
+      const list = document.getElementById('list');
+      let items = [];
+      let selectedIndex = -1;
+
+      function render() {
+        list.replaceChildren();
+        items.forEach((item, index) => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'row' + (index === selectedIndex ? ' is-selected' : '');
+          row.setAttribute('role', 'option');
+          const title = document.createElement('span');
+          title.className = 'title';
+          title.textContent = item.title || item.url;
+          const url = document.createElement('span');
+          url.className = 'url';
+          url.textContent = item.url;
+          const source = document.createElement('span');
+          source.className = 'source';
+          source.textContent = item.source === 'bookmark' ? 'bookmark' : item.source;
+          row.append(title, url, source);
+          const pick = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            window.easyviewBrowserOmnibox?.pick(item.url);
+          };
+          // mousedown: fire before the address input's blur restore runs.
+          // click: fallback if the view only delivers click.
+          row.addEventListener('mousedown', pick);
+          row.addEventListener('click', pick);
+          list.append(row);
+        });
+        const selected = list.querySelector('.is-selected');
+        selected?.scrollIntoView({ block: 'nearest' });
+      }
+
+      window.easyviewBrowserOmnibox?.onState((state) => {
+        items = Array.isArray(state.items) ? state.items : [];
+        selectedIndex = typeof state.selectedIndex === 'number' ? state.selectedIndex : -1;
+        render();
+      });
+      window.easyviewBrowserOmnibox?.ready();
+    </script>
+  </body>
+</html>

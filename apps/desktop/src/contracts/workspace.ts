@@ -16,7 +16,11 @@ export type WorkspaceCreateRequest = SharedWorkspaceCreateRequest;
 export type WorkspaceRenameRequest = SharedWorkspaceRenameRequest;
 export type WorkspaceMoveRequest = SharedWorkspaceMoveRequest;
 export type WorkspaceTreeSortMode = SharedWorkspaceTreeSortMode;
-export type WorkspaceDeleteRequest = Pick<SharedWorkspaceDeleteRequest, 'relativePath'> & {
+export type WorkspaceDeleteRequest = {
+  /** Single-entry delete. Ignored when `relativePaths` is non-empty. */
+  relativePath?: string;
+  /** Batch delete; takes precedence over `relativePath`. */
+  relativePaths?: string[];
   options?: SharedWorkspaceDeleteRequest['options'];
 };
 
@@ -25,6 +29,13 @@ export interface WorkspaceReorderRequest {
   movedName: string;
   siblingNames: string[];
   beforeName?: string;
+}
+
+/** Per file/page IndexArea / Version Guard / AI visibility (`.easyview/tab-panel-visibility.json`). */
+export interface TabPanelVisibility {
+  explorerVisible: boolean;
+  versionGuardVisible: boolean;
+  aiChatVisible: boolean;
 }
 
 export interface WorkspaceSnapshot {
@@ -119,6 +130,18 @@ export type DesktopEditorGroupLayout =
 
 export type DesktopSplitDirection = 'up' | 'down' | 'left' | 'right';
 
+/** Drag-move target: join an existing group, split beside an anchor, or tear off into a new window. */
+export type DesktopTabMoveTarget =
+  | {
+    kind: 'group';
+    groupId: string;
+    beforeTabId?: string | null;
+    /** Drop onto the pinned strip → pin; onto the regular strip → unpin (VS Code). */
+    pinned?: boolean;
+  }
+  | { kind: 'split'; direction: DesktopSplitDirection; anchorGroupId: string }
+  | { kind: 'newWindow' };
+
 /**
  * Window -> editor-groups -> tabs snapshot. `tabs` and `activeTabId` mirror the
  * active group so the current single-surface renderer remains source-compatible.
@@ -155,6 +178,13 @@ export interface DesktopWorkspaceState {
   versionGuardVisible?: boolean;
   aiChatVisible?: boolean;
   versionGuardWidth?: number;
+  /**
+   * VS Code-style auxiliary / tear-off window: one (or few) editors only —
+   * no IndexArea / AI / Version Guard chrome. Dragging a tab back into a
+   * workbench window clears this on the destination; empty editor-only
+   * windows close themselves.
+   */
+  editorOnly?: boolean;
 }
 
 export type DesktopDockSide = 'left' | 'right';
@@ -275,7 +305,8 @@ export type WorkspaceContextCommand =
   | 'delete'
   | 'beginCreateFile'
   | 'beginCreateFolder'
-  | 'customizeIcon';
+  | 'customizeIcon'
+  | 'expandNextLevel';
 
 export type DesktopTabContextCommand =
   | 'close'
@@ -290,4 +321,5 @@ export type DesktopTabContextCommand =
   | 'splitDown'
   | 'splitLeft'
   | 'splitRight'
-  | 'moveNewWindow';
+  | 'moveNewWindow'
+  | 'copyNewWindow';

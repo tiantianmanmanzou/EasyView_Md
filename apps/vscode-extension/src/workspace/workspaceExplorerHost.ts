@@ -64,6 +64,9 @@ export function registerWorkspaceExplorer(context: vscode.ExtensionContext): vsc
     vscode.commands.registerCommand('easyviewMd.workspace.refresh', () => {
       provider.postContextCommand('refresh');
     }),
+    vscode.commands.registerCommand('easyviewMd.workspace.expandAll', () => {
+      provider.postContextCommand('expandAll');
+    }),
     vscode.commands.registerCommand('easyviewMd.workspace.collapseAll', () => {
       provider.postContextCommand('collapseAll');
     }),
@@ -485,10 +488,19 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
     return this.context.workspaceState.get<Record<string, string[]>>(EXPANDED_STATE_KEY) ?? {};
   }
 
+  private syncHasExpandedContext(): void {
+    void vscode.commands.executeCommand(
+      'setContext',
+      'easyviewMd.workspace.hasExpanded',
+      this.expandedRelativePaths.size > 0,
+    );
+  }
+
   private saveExpanded(): void {
     const root = this.rootFolder?.uri.toString(true);
     if (!root) return;
     void this.context.workspaceState.update(EXPANDED_STATE_KEY, { ...this.savedExpandedByRoot(), [root]: [...this.expandedRelativePaths] });
+    this.syncHasExpandedContext();
   }
 
   private updateRoot(options: { bootstrap: boolean; announceRootChanged?: boolean }): boolean {
@@ -512,6 +524,7 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
     if (changed) {
       this.expandedRelativePaths.clear();
       for (const relativePath of (next ? this.savedExpandedByRoot()[next] : undefined) ?? []) this.expandedRelativePaths.add(relativePath);
+      this.syncHasExpandedContext();
       this.entryKindByPath.clear();
       this.selectedRelativePaths = [];
       this.primarySelectedRelativePath = null;
@@ -787,6 +800,11 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
         this.expandedRelativePaths.clear();
         this.saveExpanded();
         // Webview already collapsed locally when echoing after contextCommand; no-op reply.
+        return;
+      case 'replaceExpanded':
+        this.expandedRelativePaths.clear();
+        for (const relativePath of message.relativePaths) this.expandedRelativePaths.add(relativePath);
+        this.saveExpanded();
         return;
       case 'refresh': {
         const root = this.rootFolder?.uri;

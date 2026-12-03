@@ -9,6 +9,10 @@ import {
 } from './cellPopupEditor';
 import { tTable } from './table.i18n';
 
+/** Dispatched on window while a cell popup exists; the main floating toolbar stays hidden in between. */
+export const TABLE_CELL_POPUP_OPEN_EVENT = 'easyview-table-cell-popup-open';
+export const TABLE_CELL_POPUP_CLOSE_EVENT = 'easyview-table-cell-popup-close';
+
 let activePopup: HTMLDivElement | null = null;
 let activeCell: HTMLTableCellElement | null = null;
 let activeRuntimeContext: EditorRuntimeContext | null = null;
@@ -39,6 +43,7 @@ function closeActivePopup(): void {
   }
   outsidePointerHandler = null;
   escapeHandler = null;
+  window.dispatchEvent(new Event(TABLE_CELL_POPUP_CLOSE_EVENT));
 }
 
 function ensureStyles(): void {
@@ -50,8 +55,20 @@ function ensureStyles(): void {
        the same way webview.scss does for its floating layers, so the popup is fully
        opaque and never shows the table/cell behind it. z-index sits above every
        webview layer (max elsewhere: 10050). */
-    .easyview-table-cell-popup { position:fixed; z-index:100000; box-sizing:border-box; max-width:calc(100vw - 20px); overflow:auto; padding:16px 20px; border:1px solid var(--vscode-editorWidget-border, rgba(128,128,128,.3)); border-radius:8px; background:linear-gradient(var(--vscode-editorWidget-background, #252526), var(--vscode-editorWidget-background, #252526)), var(--vscode-editor-background, #1e1e1e); color:var(--vscode-editor-foreground, #1f2328); box-shadow:0 10px 28px rgba(0,0,0,.22); font:inherit; line-height:inherit; white-space:normal; overflow-wrap:anywhere; cursor:text; text-align:left; }
+    .easyview-table-cell-popup { position:fixed; z-index:100000; box-sizing:border-box; max-width:calc(100vw - 20px); overflow:auto; padding:16px 32px 16px 20px; border:1px solid var(--vscode-editorWidget-border, rgba(128,128,128,.3)); border-radius:8px; background:linear-gradient(var(--vscode-editorWidget-background, #252526), var(--vscode-editorWidget-background, #252526)), var(--vscode-editor-background, #1e1e1e); color:var(--vscode-editor-foreground, #1f2328); box-shadow:0 10px 28px rgba(0,0,0,.22); font:inherit; line-height:inherit; white-space:normal; overflow-wrap:anywhere; cursor:text; text-align:left; }
     .easyview-table-cell-popup:focus, .easyview-table-cell-popup .ProseMirror { outline:none; }
+    /* #editor-scroll-area sets scrollbar-color, which is inherited and makes Chromium draw the
+       15px standard scrollbar and ignore ::-webkit-scrollbar. Reset it so the vertical bar can
+       be 20% of that width (3px). */
+    .easyview-table-cell-popup { scrollbar-color:auto; }
+    /* Two classes: must outrank the desktop shell's body.easyview-desktop ::-webkit-scrollbar. */
+    .easyview-table-cell-popup.ProseMirror::-webkit-scrollbar { width:3px; }
+    /* Zero-height sticky row: keeps the close button pinned to the popup's top-right while the content scrolls. */
+    .easyview-table-cell-popup-actions { position:sticky; top:0; z-index:3; height:0; display:flex; justify-content:flex-end; }
+    .easyview-table-cell-popup-close { position:relative; top:-12px; right:-28px; display:inline-flex; align-items:center; justify-content:center; flex:none; width:22px; height:22px; padding:0; border:0; border-radius:4px; background:transparent; color:var(--vscode-icon-foreground, currentColor); opacity:.7; cursor:pointer; }
+    .easyview-table-cell-popup-close:hover { opacity:1; background:var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2)); }
+    .easyview-table-cell-popup-close:focus-visible { opacity:1; outline:1px solid var(--vscode-focusBorder, #4080d0); outline-offset:-1px; }
+    .easyview-table-cell-popup-close svg { display:block; width:12px; height:12px; }
     .easyview-table-cell-popup--small { width:min(42vw, 480px); max-height:min(38vh, 320px); }
     .easyview-table-cell-popup--medium { width:min(62vw, 760px); max-height:min(52vh, 520px); }
     .easyview-table-cell-popup--large { width:min(72vw, 1080px); max-height:min(64vh, 680px); }
@@ -76,6 +93,21 @@ function ensureStyles(): void {
   document.head.appendChild(style);
 }
 
+function createCloseActions(): HTMLDivElement {
+  const actions = document.createElement('div');
+  actions.className = 'easyview-table-cell-popup-actions';
+  actions.contentEditable = 'false';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'easyview-table-cell-popup-close';
+  close.title = tTable('cellPopup.close');
+  close.setAttribute('aria-label', tTable('cellPopup.close'));
+  close.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>';
+  close.addEventListener('click', closeActivePopup);
+  actions.appendChild(close);
+  return actions;
+}
+
 function getPopupSize(node: ProsemirrorNode): 'small' | 'medium' | 'large' {
   const textLength = node.textContent?.trim().length ?? 0;
   let hasComplexBlock = false;
@@ -94,7 +126,6 @@ function getPopupSize(node: ProsemirrorNode): 'small' | 'medium' | 'large' {
 
 export function showTableCellContentPopup(cell: HTMLTableCellElement, runtime: EditorRuntimeContext): void {
   closeActivePopup();
-  window.dispatchEvent(new Event('easyview-table-cell-popup-open'));
   ensureStyles();
 
   const view = runtime.getEditorView();
@@ -110,8 +141,10 @@ export function showTableCellContentPopup(cell: HTMLTableCellElement, runtime: E
   popup.setAttribute('aria-label', tTable('cellPopup.label'));
   const popupEditor = createCellPopupEditor(located.node, popup);
   if (!popupEditor) return;
+  popup.prepend(createCloseActions());
   view.dom.parentElement!.appendChild(popup);
   activePopup = popup;
+  window.dispatchEvent(new Event(TABLE_CELL_POPUP_OPEN_EVENT));
   activeCell = cell;
   activeRuntimeContext = runtime;
 

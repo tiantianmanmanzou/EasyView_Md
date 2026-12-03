@@ -43,6 +43,7 @@ export class TableView extends ProsemirrorTableView {
   private stickyHeaderGrip: HTMLDivElement | null = null;
   private stickyHeaderFrame: number | null = null;
   private stickyHeaderObserver: MutationObserver | null = null;
+  private editorScrollArea: HTMLElement | null = null;
   private toolbarRequest: {
     type: 'row' | 'column' | 'table';
     index: number;
@@ -434,7 +435,6 @@ export class TableView extends ProsemirrorTableView {
     this.scrollable.appendChild(this.table);
     this.scrollable.style.overflowAnchor = 'none';
     this.scrollable.addEventListener('scroll', this.handleScrollableScroll, { passive: true });
-    document.getElementById('editor-scroll-area')?.addEventListener('scroll', this.handleEditorScrollForStickyHeader, { passive: true });
 
     // Row controls live inside the same scrollport as the table so the left
     // border markers follow horizontal scroll on both nested and outer tables.
@@ -812,6 +812,7 @@ export class TableView extends ProsemirrorTableView {
    * The original cells remain editable; the clone never receives pointer input.
    */
   private syncStickyHeader(node: ProsemirrorNode): void {
+    this.bindEditorScrollArea();
     const firstRow = node.firstChild;
     const shouldStick = firstRow?.attrs.sticky === true;
     if (!shouldStick) {
@@ -953,6 +954,20 @@ export class TableView extends ProsemirrorTableView {
     });
   }
 
+  /**
+   * Desktop keeps one editor session per tab, so the page can hold several
+   * #editor-scroll-area elements. Follow the one that actually contains this
+   * table (it is only attached after the node view is constructed).
+   */
+  private bindEditorScrollArea(): HTMLElement | null {
+    const scrollArea = this.dom.closest<HTMLElement>('#editor-scroll-area');
+    if (scrollArea === this.editorScrollArea) return scrollArea;
+    this.editorScrollArea?.removeEventListener('scroll', this.handleEditorScrollForStickyHeader);
+    scrollArea?.addEventListener('scroll', this.handleEditorScrollForStickyHeader, { passive: true });
+    this.editorScrollArea = scrollArea;
+    return scrollArea;
+  }
+
   private scheduleStickyHeaderLayout(refreshClone = false): void {
     if (this.stickyHeaderFrame !== null) return;
     this.stickyHeaderFrame = requestAnimationFrame(() => {
@@ -964,7 +979,7 @@ export class TableView extends ProsemirrorTableView {
 
   private layoutStickyHeader(): void {
     const overlay = this.stickyHeaderOverlay;
-    const scrollArea = document.getElementById('editor-scroll-area');
+    const scrollArea = this.bindEditorScrollArea();
     const firstRow = this.getDirectRows()[0];
     if (!overlay || !scrollArea || !firstRow) return;
 
@@ -1580,13 +1595,12 @@ export class TableView extends ProsemirrorTableView {
         const viewportHeight = this.getExplicitCellViewportHeight(tableNode, rowIndex, cell, rowHeight);
         const computed = getComputedStyle(cell);
         const top = this.cssPixels(computed.paddingTop);
-        const right = this.cssPixels(computed.paddingRight);
         const bottom = this.cssPixels(computed.paddingBottom);
         const left = this.cssPixels(computed.paddingLeft);
         const cellSelector = `${rowSelector} > :is(td,th):nth-child(${cellIndex + 1})`;
         const contentSelector = `${cellSelector} > .easyview-table-cell-content`;
         rules.push(`${cellSelector}{position:relative!important;height:${viewportHeight}px!important;min-height:0!important;max-height:${viewportHeight}px!important;overflow:hidden!important;box-sizing:border-box!important}`);
-        rules.push(`${contentSelector}{position:absolute!important;top:${top}px!important;right:${right}px!important;bottom:${bottom}px!important;left:${left}px!important;height:auto!important;min-height:0!important;max-height:none!important;overflow-y:auto!important;overflow-x:auto!important}`);
+        rules.push(`${contentSelector}{position:absolute!important;top:${top}px!important;right:0!important;bottom:${bottom}px!important;left:${left}px!important;height:auto!important;min-height:0!important;max-height:none!important;overflow-y:auto!important;overflow-x:auto!important}`);
       });
     }
     this.rowViewportStyle.textContent = rules.join('\n');
@@ -1697,7 +1711,7 @@ export class TableView extends ProsemirrorTableView {
       // makes the persisted row height authoritative and scrolls overflow.
       content.style.position = 'absolute';
       content.style.top = `${this.cssPixels(style.paddingTop)}px`;
-      content.style.right = `${this.cssPixels(style.paddingRight)}px`;
+      content.style.right = '0px';
       content.style.bottom = `${this.cssPixels(style.paddingBottom)}px`;
       content.style.left = `${this.cssPixels(style.paddingLeft)}px`;
       content.style.height = 'auto';
@@ -2631,7 +2645,8 @@ export class TableView extends ProsemirrorTableView {
     this.dom.removeEventListener('mouseup', this.handleTableMouseUpCapture, true);
     window.removeEventListener('mouseup', this.handleTableMouseUpCapture, true);
     this.dom.removeEventListener('wheel', this.handleTableWheel, true);
-    document.getElementById('editor-scroll-area')?.removeEventListener('scroll', this.handleEditorScrollForStickyHeader);
+    this.editorScrollArea?.removeEventListener('scroll', this.handleEditorScrollForStickyHeader);
+    this.editorScrollArea = null;
     this.removeStickyHeader();
     if (this.scrollable) {
       this.scrollable.removeEventListener('scroll', this.handleScrollableScroll);

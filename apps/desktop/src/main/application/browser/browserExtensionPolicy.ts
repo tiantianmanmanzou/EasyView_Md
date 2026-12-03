@@ -10,8 +10,13 @@ export interface BrowserExtensionManifestInfo {
   iconPath?: string;
   /** Lit/active toolbar icon (e.g. EasyClick visbug-active-32.png), if present. */
   activeIconPath?: string;
-  /** Relative script paths useful for simulating an action click (e.g. toolbar/inject.js). */
+  /**
+   * Relative scripts used only for toolbar-click simulation (e.g. EasyClick).
+   * Must not fall back to content_scripts — those run on navigation, not on icon click.
+   */
   actionInjectScripts: string[];
+  /** Relative popup HTML from action.default_popup / browser_action.default_popup. */
+  actionPopup?: string;
   hasAction: boolean;
 }
 
@@ -53,25 +58,19 @@ function pickIconRelative(icons: unknown): string | undefined {
   return undefined;
 }
 
-/** Prefer a dedicated toolbar inject script; otherwise the first content_scripts entry. */
-function collectActionInjectScripts(root: string, raw: Record<string, unknown>): string[] {
-  for (const relative of ['toolbar/inject.js', 'inject.js', 'content.js', 'content_script.js']) {
+/** Toolbar-click inject only — never treat content_scripts as an action click. */
+function collectActionInjectScripts(root: string): string[] {
+  for (const relative of ['toolbar/inject.js', 'toolbar/bundle.js']) {
     if (existsSync(path.join(root, relative))) return [relative];
   }
-  const contentScripts = raw.content_scripts;
-  if (Array.isArray(contentScripts)) {
-    for (const entry of contentScripts) {
-      if (!entry || typeof entry !== 'object') continue;
-      const js = (entry as { js?: unknown }).js;
-      if (!Array.isArray(js)) continue;
-      for (const file of js) {
-        if (typeof file === 'string' && file.trim() && existsSync(path.join(root, file))) {
-          return [file.trim()];
-        }
-      }
-    }
-  }
   return [];
+}
+
+function readActionPopup(root: string, action: Record<string, unknown> | undefined): string | undefined {
+  const popup = action?.default_popup;
+  if (typeof popup !== 'string' || !popup.trim()) return undefined;
+  const relative = popup.trim().replace(/^\//, '');
+  return existsSync(path.join(root, relative)) ? relative : undefined;
 }
 
 export function readExtensionManifest(root: string): BrowserExtensionManifestInfo | null {
@@ -92,6 +91,8 @@ export function readExtensionManifest(root: string): BrowserExtensionManifestInf
     const iconPath = iconRelative && existsSync(path.join(resolved, iconRelative))
       ? path.join(resolved, iconRelative)
       : undefined;
+    const actionPopup = readActionPopup(resolved, action) ?? readActionPopup(resolved, browserAction);
+    const actionInjectScripts = collectActionInjectScripts(resolved);
     return {
       root: resolved,
       name: raw.name.trim(),
@@ -99,8 +100,9 @@ export function readExtensionManifest(root: string): BrowserExtensionManifestInf
       manifestVersion: raw.manifest_version,
       iconPath,
       activeIconPath: resolveActiveIconPath(iconPath),
-      actionInjectScripts: collectActionInjectScripts(resolved, raw),
-      hasAction: !!(action || browserAction),
+      actionInjectScripts,
+      actionPopup,
+      hasAction: !!(action || browserAction) || actionInjectScripts.length > 0 || !!actionPopup,
     };
   } catch {
     return null;

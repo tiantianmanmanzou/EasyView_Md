@@ -25,7 +25,7 @@ describe('AppStateStore', () => {
       path.join(userDataPath, 'desktop-state.json'),
       JSON.stringify({
         recentFiles: ['/a.md', 1, '/b.md', null],
-        windowBounds: { x: 12, y: 24, width: 1200, height: 800 },
+        windowBounds: { x: 12, y: 24, width: 1200, height: 800, maximized: true, fullScreen: true },
       }),
     );
 
@@ -33,7 +33,24 @@ describe('AppStateStore', () => {
     await store.load();
 
     expect(store.getRecentFiles()).toEqual(['/a.md', '/b.md']);
-    expect(store.getWindowBounds()).toEqual({ x: 12, y: 24, width: 1200, height: 800 });
+    expect(store.getWindowBounds()).toEqual({
+      x: 12,
+      y: 24,
+      width: 1200,
+      height: 800,
+      maximized: true,
+      fullScreen: true,
+    });
+    store.dispose();
+  });
+
+  it('flushes pending window bounds immediately', async () => {
+    const userDataPath = await createTemporaryUserDataPath();
+    const store = createAppStateStore(userDataPath, { saveDelayMs: 60_000 });
+    store.setWindowBounds({ x: 40, y: 50, width: 1100, height: 700, maximized: true });
+    await store.flush();
+    const saved = JSON.parse(await fs.readFile(path.join(userDataPath, 'desktop-state.json'), 'utf8'));
+    expect(saved.windowBounds).toEqual({ x: 40, y: 50, width: 1100, height: 700, maximized: true });
     store.dispose();
   });
 

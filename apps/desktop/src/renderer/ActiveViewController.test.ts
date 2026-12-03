@@ -57,12 +57,16 @@ describe('ActiveViewController split panes', () => {
     document.body.append(splitRoot);
     nodes.push(splitRoot);
     const activate = vi.fn();
+    const executeContextCommand = vi.fn();
+    const move = vi.fn();
     const controller = new ActiveViewController({
       api: {
         tabs: {
           activate,
           close: vi.fn(),
           showContextMenu: vi.fn(),
+          executeContextCommand,
+          move,
         },
       } as never,
       splitRoot,
@@ -71,7 +75,7 @@ describe('ActiveViewController split panes', () => {
       tabBar,
       onViewChanged: vi.fn(),
     });
-    return { controller, splitRoot, activate };
+    return { controller, splitRoot, activate, executeContextCommand };
   }
 
   it('renders two editor groups side by side and keeps both mounts available', async () => {
@@ -83,6 +87,27 @@ describe('ActiveViewController split panes', () => {
     expect([...controller.editorMounts().values()].every((mount) => !mount.hidden)).toBe(true);
     expect(splitRoot.querySelectorAll('.desktop-tab')).toHaveLength(2);
     expect(controller.getState()).toMatchObject({ kind: 'editor', tabId: 'b' });
+  });
+
+  it('lets the sash drag update pane flex ratios and keeps them across tab-only refreshes', async () => {
+    const { controller, splitRoot } = createController();
+    await controller.showSnapshot(snapshot());
+    const split = splitRoot.querySelector<HTMLElement>('.desktop-split')!;
+    const sash = split.querySelector<HTMLElement>('.desktop-split-sash')!;
+    const [first, , second] = [...split.children] as HTMLElement[];
+    Object.defineProperty(split, 'getBoundingClientRect', { value: () => ({ width: 800, height: 400, top: 0, left: 0, right: 800, bottom: 400, x: 0, y: 0, toJSON() {} }) });
+    Object.defineProperty(sash, 'getBoundingClientRect', { value: () => ({ width: 6, height: 400, top: 0, left: 397, right: 403, bottom: 400, x: 397, y: 0, toJSON() {} }) });
+    Object.defineProperty(first, 'getBoundingClientRect', { value: () => ({ width: 397, height: 400, top: 0, left: 0, right: 397, bottom: 400, x: 0, y: 0, toJSON() {} }) });
+    sash.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 400, clientY: 200, pointerId: 1, bubbles: true }));
+    sash.dispatchEvent(new PointerEvent('pointermove', { clientX: 250, clientY: 200, pointerId: 1, bubbles: true }));
+    sash.dispatchEvent(new PointerEvent('pointerup', { clientX: 250, clientY: 200, pointerId: 1, bubbles: true }));
+    expect(first.style.flex.startsWith('0.')).toBe(true);
+    expect(second.style.flex).not.toBe(first.style.flex);
+    const keptFirst = first.style.flex;
+    const dirty = snapshot();
+    Object.assign(dirty.groups[1].tabs[0], { dirty: true });
+    await controller.showSnapshot(dirty);
+    expect(splitRoot.querySelector<HTMLElement>('.desktop-split-pane')!.style.flex).toBe(keptFirst);
   });
 
   it('activates the other pane when it is clicked', async () => {

@@ -520,7 +520,9 @@ function errorHtml(message: string): string {
 
 function getStableResourceVersion(context: vscode.ExtensionContext): string {
   const version = context.extension.packageJSON?.version;
-  return typeof version === 'string' && version.length > 0 ? version : 'dev';
+  const base = typeof version === 'string' && version.length > 0 ? version : 'dev';
+  // Bust webview script cache on every editor resolve (Cursor/VS Code can keep chunk graphs).
+  return `${base}-${Date.now().toString(36)}`;
 }
 
 function withResourceVersion(uri: vscode.Uri, version: string): vscode.Uri {

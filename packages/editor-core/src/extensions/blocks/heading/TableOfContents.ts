@@ -117,6 +117,9 @@ export class TableOfContents {
   private throttleTimer: ReturnType<typeof setTimeout> | null = null;
   private clickedPos: number | null = null;
   private programmaticScroll = false;
+  /** While typing, prefer selection over scroll so TOC does not flash the first chapter. */
+  private selectionActiveUntil = 0;
+  private static readonly SELECTION_ACTIVE_HOLD_MS = 500;
   private draggedHeadingPos: number | null = null;
   private dragOverHeadingPos: number | null = null;
   private dragPlacement: TocDropPlacement | null = null;
@@ -1230,7 +1233,11 @@ export class TableOfContents {
       this.tocList!.appendChild(item);
     });
 
-    this.highlightActiveHeading();
+    // Rebuild wipes `.active`. Prefer the cursor chapter while editing so a
+    // mid-reflow scroll sample cannot flash the first heading.
+    if (!this.syncActiveHeadingFromSelection()) {
+      this.highlightActiveHeading();
+    }
   }
 
   private setOutlineSource(source: 'headings' | 'table'): void {
@@ -1557,14 +1564,25 @@ export class TableOfContents {
       const activePos = this.clickedPos;
       if (activePos === this.activeIndex) return;
       this.activeIndex = activePos;
-      this.applyActiveClass(activePos);
+      this.applyActiveClass(activePos, { smooth: true });
+      return;
+    }
+
+    // Typing / focused editing: stay on the cursor chapter. Scroll-based
+    // samples during caret scroll-into-view or layout reflow briefly resolve
+    // to the first heading and cause first↔cursor flicker.
+    if (this.shouldPreferSelectionActive()) {
+      this.syncActiveHeadingFromSelection();
       return;
     }
 
     const resolvedPos = this.resolveActiveHeadingPos();
     if (resolvedPos === null) return;
+    // Keep the previous highlight when scroll cannot resolve a heading
+    // (transient layout). Falling through with -1 clears / jumps wrongly.
+    if (resolvedPos < 0) return;
     const activePos = this.findVisibleAncestorPos(resolvedPos);
-    if (activePos === this.activeIndex) return;
+    if (activePos < 0 || activePos === this.activeIndex) return;
     this.activeIndex = activePos;
     this.applyActiveClass(activePos);
   }
@@ -1820,7 +1838,7 @@ export class TableOfContents {
     });
   }
 
-  private applyActiveClass(activePos: number): void {
+  private applyActiveClass(activePos: number, options?: { smooth?: boolean }): void {
     if (!this.tocList) return;
 
     // Update active class on TOC items (match by data-pos)
@@ -1833,14 +1851,54 @@ export class TableOfContents {
       if (isActive) activeItem = item as HTMLElement;
     });
 
-    // Auto-scroll active item into view within TOC sidebar (Outline does this)
+    // Keep the active row visible, but never smooth-scroll during edit sync —
+    // smooth animation between first↔cursor chapter is the visible "jump".
     const activeElement = activeItem as HTMLElement | null;
     if (activeElement && typeof activeElement.scrollIntoView === 'function') {
-      activeElement.scrollIntoView({
-        block: 'nearest',
-        behavior: 'smooth',
-      });
+      const list = this.tocList;
+      const listRect = list.getBoundingClientRect();
+      const itemRect = activeElement.getBoundingClientRect();
+      const fullyVisible = itemRect.top >= listRect.top && itemRect.bottom <= listRect.bottom;
+      if (!fullyVisible) {
+        activeElement.scrollIntoView({
+          block: 'nearest',
+          behavior: options?.smooth ? 'smooth' : 'auto',
+        });
+      }
     }
+  }
+
+  private markSelectionActiveDriving(): void {
+    this.selectionActiveUntil = Date.now() + TableOfContents.SELECTION_ACTIVE_HOLD_MS;
+  }
+
+  private shouldPreferSelectionActive(): boolean {
+    if (this.clickedPos !== null) return false;
+    if (Date.now() < this.selectionActiveUntil) return true;
+    try {
+      return this.view.hasFocus();
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Highlight the heading that owns the current cursor. Returns false when no
+   * heading maps to the selection (caller may fall back to scroll detection).
+   */
+  private syncActiveHeadingFromSelection(forceApply = false): boolean {
+    if (!this.tocList || this.headings.length === 0) return false;
+    const activePos = this.findActiveHeadingPosBySelectionPos(this.view.state.selection.from);
+    if (activePos < 0) return false;
+    this.markSelectionActiveDriving();
+    if (!forceApply && activePos === this.activeIndex) {
+      // After renderList the DOM was rebuilt without `.active` — re-apply.
+      this.applyActiveClass(activePos);
+      return true;
+    }
+    this.activeIndex = activePos;
+    this.applyActiveClass(activePos);
+    return true;
   }
 
   private findActiveHeadingPosBySelectionPos(selectionPos: number): number {
@@ -1866,7 +1924,7 @@ export class TableOfContents {
     this.programmaticScroll = true;
     setTimeout(() => { this.programmaticScroll = false; }, 600);
     this.activeIndex = heading.pos;
-    this.applyActiveClass(heading.pos);
+    this.applyActiveClass(heading.pos, { smooth: true });
     navigationHandler({ level: heading.level, text: heading.text });
   }
 
@@ -1881,7 +1939,7 @@ export class TableOfContents {
 
     // Immediately show clicked heading as active
     this.activeIndex = pos;
-    this.applyActiveClass(pos);
+    this.applyActiveClass(pos, { smooth: true });
 
     try {
       const resolvedPos = this.view.state.doc.resolve(pos + 1);
@@ -2006,18 +2064,18 @@ export class TableOfContents {
     }
 
     if (headingsDirty) {
+      // renderList already syncs from selection when possible.
       this.renderList();
+      if (transaction?.selectionSet || transaction?.docChanged) {
+        this.syncActiveHeadingFromSelection(true);
+      }
       return;
     }
 
     // Fast path for large documents: when only cursor/selection moves,
     // compute active heading from the cached heading index instead of scanning.
     if (transaction?.selectionSet || transaction?.docChanged) {
-      const activePos = this.findActiveHeadingPosBySelectionPos(view.state.selection.from);
-      if (activePos !== this.activeIndex) {
-        this.activeIndex = activePos;
-        this.applyActiveClass(activePos);
-      }
+      this.syncActiveHeadingFromSelection(true);
     } else {
       this.highlightActiveHeading();
     }

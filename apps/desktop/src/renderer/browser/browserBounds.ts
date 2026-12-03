@@ -19,8 +19,10 @@ export function installBrowserBounds(options: {
         views.push({ tabId, bounds: null });
         continue;
       }
+      // Omnibox floats in a WebContentsView above the guest — do not inset/push the page.
       const rect = slot.getBoundingClientRect();
-      views.push({ tabId, bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } });
+      const bounds = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      views.push({ tabId, bounds });
     }
     const payload = { obscured, views };
     const encoded = JSON.stringify(payload);

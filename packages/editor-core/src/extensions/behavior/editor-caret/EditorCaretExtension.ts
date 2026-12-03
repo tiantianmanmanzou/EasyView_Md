@@ -63,6 +63,24 @@ function caretCoords(view: EditorView, pos: number): CaretCoords | null {
   }
 }
 
+/**
+ * True when the caret lies outside the visible area of a scroll container
+ * (e.g. a table cell scrolled to another line) between the caret and the
+ * editor root. The overlay is not a child of those containers, so it would
+ * otherwise stay painted while the text is clipped.
+ */
+function isCaretClipped(view: EditorView, pos: number, coords: CaretCoords): boolean {
+  const start = view.domAtPos(pos).node;
+  let el: HTMLElement | null = start instanceof HTMLElement ? start : start.parentElement;
+  for (; el && el !== view.dom; el = el.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(el);
+    if (overflowX === 'visible' && overflowY === 'visible') continue;
+    const rect = el.getBoundingClientRect();
+    if (coords.top < rect.top || coords.bottom > rect.bottom || coords.left < rect.left || coords.left > rect.right) return true;
+  }
+  return false;
+}
+
 class EditorCaretView {
   private readonly container: HTMLElement;
   private element: HTMLElement | null = null;
@@ -126,6 +144,12 @@ class EditorCaretView {
       return;
     }
 
+    view.dom.classList.add(ACTIVE_CLASS);
+    if (isCaretClipped(view, pos, coords)) {
+      this.removeOverlay();
+      return;
+    }
+
     const containerRect = this.container.getBoundingClientRect();
     const left = coords.left - containerRect.left + this.container.scrollLeft;
     const top = coords.top - containerRect.top + this.container.scrollTop;
@@ -135,7 +159,6 @@ class EditorCaretView {
       this.element = this.container.appendChild(document.createElement('div'));
       this.element.className = 'editor-caret';
     }
-    view.dom.classList.add(ACTIVE_CLASS);
     const element = this.element;
     element.style.left = `${Math.round(left)}px`;
     element.style.top = `${top}px`;
@@ -153,6 +176,10 @@ class EditorCaretView {
 
   private hide() {
     this.view.dom.classList.remove(ACTIVE_CLASS);
+    this.removeOverlay();
+  }
+
+  private removeOverlay() {
     this.element?.remove();
     this.element = null;
     this.lastKey = '';

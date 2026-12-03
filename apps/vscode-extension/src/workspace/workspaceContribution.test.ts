@@ -7,7 +7,7 @@ const extensionRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
 const manifest = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'package.json'), 'utf8')) as {
   activationEvents?: string[];
   contributes: {
-    commands?: Array<{ command: string }>;
+    commands?: Array<{ command: string; icon?: string | { light: string; dark: string } }>;
     configuration?: {
       properties?: Record<string, { type?: string; default?: unknown }>;
     };
@@ -48,6 +48,7 @@ describe('workspace explorer contribution', () => {
       'easyviewMd.workspace.copyRelativePath',
       'easyviewMd.workspace.rename',
       'easyviewMd.workspace.delete',
+      'easyviewMd.workspace.expandAll',
       'easyviewMd.workspace.collapseAll',
     ]) {
       expect(commandIds.has(command)).toBe(true);
@@ -69,10 +70,15 @@ describe('workspace explorer contribution', () => {
       'easyviewMd.workspace.newFile',
       'easyviewMd.workspace.newFolder',
       'easyviewMd.workspace.refresh',
+      'easyviewMd.workspace.expandAll',
       'easyviewMd.workspace.collapseAll',
       'easyviewMd.workspace.configureSort',
     ]);
     expect(titleMenus.every(({ when }) => when?.includes('view == easyviewMd.workspaceFiles'))).toBe(true);
+    expect(titleMenus.find(({ command }) => command === 'easyviewMd.workspace.expandAll')?.when)
+      .toContain('!easyviewMd.workspace.hasExpanded');
+    expect(titleMenus.find(({ command }) => command === 'easyviewMd.workspace.collapseAll')?.when)
+      .toContain('easyviewMd.workspace.hasExpanded');
 
     const deleteBindings = manifest.contributes.keybindings?.filter(
       ({ command }) => command === 'easyviewMd.workspace.delete',
@@ -90,6 +96,24 @@ describe('workspace explorer contribution', () => {
     expect(renameBindings.every(({ when }) => when?.includes('!inputFocus'))).toBe(true);
     expect(renameBindings.every(({ when }) => when?.includes('!easyviewMd.workspaceFiles.inputFocus'))).toBe(true);
     expect(deleteBindings.every(({ when }) => when?.includes('!easyviewMd.workspaceFiles.inputFocus'))).toBe(true);
+  });
+
+  it('gives expand, collapse and settings buttons custom icons whose light and dark files exist', () => {
+    const expected = {
+      'easyviewMd.workspace.expandAll': 'workspace-expand-all',
+      'easyviewMd.workspace.collapseAll': 'workspace-collapse-all',
+      'easyviewMd.workspace.configureSort': 'workspace-settings',
+    } as const;
+    for (const [command, name] of Object.entries(expected)) {
+      const icon = manifest.contributes.commands?.find((item) => item.command === command)?.icon;
+      expect(icon).toEqual({
+        light: `resources/icons/${name}-light.svg`,
+        dark: `resources/icons/${name}-dark.svg`,
+      });
+      if (typeof icon === 'string' || !icon) continue;
+      expect(fs.existsSync(path.join(extensionRoot, icon.light))).toBe(true);
+      expect(fs.existsSync(path.join(extensionRoot, icon.dark))).toBe(true);
+    }
   });
 
   it('drops TreeView item context menus; file actions live in the webview context menu', () => {

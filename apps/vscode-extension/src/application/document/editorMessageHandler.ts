@@ -31,7 +31,7 @@ import {
   stageFileContent as stageGitFileContent,
 } from '@easyview/node-runtime';
 import { isEasyViewThemeMode, isMarkdownFilePath } from '@easyview/contracts';
-import { isDiskBackedMarkdownUri } from './markdownUri';
+import { isDiskBackedMarkdownUri, sameMarkdownResource, toDiskFileUri } from './markdownUri';
 import { resolveMarkdownDiskUri } from './openMarkdownEditor';
 import { renameMarkdownResource } from './renameMarkdownResource';
 import { broadcastProductTheme, readProductTheme, writeProductTheme } from '../../theme/productThemeBridge';
@@ -527,17 +527,24 @@ export async function handleVscodeEditorHostAction(
         tocVisible: request.tocVisible,
         tableWrap: request.tableWrap,
       });
-      await ensureNativeMarkdownEditorFont(document);
+      if (document.isDirty && !(await document.save())) throw new Error(tDocument('sourceMode.saveFailed'));
 
-      const targetLine = Math.min(request.line, Math.max(0, document.lineCount - 1));
-      const targetCharacter = Math.min(request.character, document.lineAt(targetLine).text.length);
-      const position = new vscode.Position(targetLine, targetCharacter);
-      const editor = await vscode.window.showTextDocument(document, {
+      // Open the disk-backed built-in text editor, not the easyview-md custom
+      // document, so Cursor Tab and other native editor features apply.
+      const diskUri = toDiskFileUri(document.uri);
+      await vscode.commands.executeCommand('vscode.openWith', diskUri, 'default', {
         viewColumn: webviewPanel.viewColumn,
         preserveFocus: false,
         preview: false,
       });
+      const editor = vscode.window.activeTextEditor;
+      if (!editor || !sameMarkdownResource(editor.document.uri, diskUri)) return;
+      await ensureNativeMarkdownEditorFont(editor.document);
       await suppressConflictingMarkdownInlineDecorations(editor);
+
+      const targetLine = Math.min(request.line, Math.max(0, editor.document.lineCount - 1));
+      const targetCharacter = Math.min(request.character, editor.document.lineAt(targetLine).text.length);
+      const position = new vscode.Position(targetLine, targetCharacter);
       editor.selection = new vscode.Selection(position, position);
       editor.revealRange(
         new vscode.Range(position, position),

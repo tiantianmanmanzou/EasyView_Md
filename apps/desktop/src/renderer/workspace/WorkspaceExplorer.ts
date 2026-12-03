@@ -8,6 +8,8 @@ import {
   type WorkspaceSettingsValues,
 } from '@easyview/editor-core/workspace';
 import {
+  collectWorkspaceExpandAllPaths,
+  collectWorkspaceExpandNextLevelPaths,
   getCustomFolderIcon,
   setCustomFolderIcon,
   getFolderIconDefinition,
@@ -49,10 +51,16 @@ import {
 } from '@easyview/contracts';
 import { tExplorer } from './workspaceExplorer.i18n';
 
-const WORKSPACE_SETTINGS_ICON_SVG = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.13 1.13M11.47 11.47l1.13 1.13M3.4 12.6l1.13-1.13M11.47 4.53l1.13-1.13"/><circle cx="8" cy="8" r="4.6"/></svg>';
+const WORKSPACE_SETTINGS_ICON_SVG = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h6M11 4.5h3M2 8h2M7 8h7M2 11.5h7M12 11.5h2"/><circle cx="9.5" cy="4.5" r="1.5"/><circle cx="5.5" cy="8" r="1.5"/><circle cx="10.5" cy="11.5" r="1.5"/></svg>';
 const WORKSPACE_NEW_FILE_ICON_SVG = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>';
 const WORKSPACE_NEW_FOLDER_ICON_SVG = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.75 4.25a1 1 0 0 1 1-1h3.1l1.4 1.5h5.98a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z"/><path d="M8 7.4v3.7M6.15 9.25h3.7"/></svg>';
 const WORKSPACE_REFRESH_ICON_SVG = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.46-3.54"/><path d="M11.8 1.8v2.9H8.9"/></svg>';
+const WORKSPACE_COLLAPSE_ALL_ICON_SVG = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5l4-4 4 4M4 12.5l4-4 4 4"/></svg>';
+const WORKSPACE_EXPAND_ALL_ICON_SVG = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5l4 4 4-4M4 8.5l4 4 4-4"/></svg>';
+/** Scheme G: location pin (copy absolute path). */
+const WORKSPACE_COPY_PATH_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8a3.6 3.6 0 0 1 3.6 3.6c0 2.7-3.6 7.4-3.6 7.4S4.4 8.1 4.4 5.4A3.6 3.6 0 0 1 8 1.8z"/><circle cx="8" cy="5.3" r="1.25"/></svg>';
+/** Scheme G: origin + arrow (copy relative path). */
+const WORKSPACE_COPY_RELATIVE_PATH_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4" cy="12" r="1.35" fill="currentColor" stroke="none"/><path d="M5.3 10.8 12.2 3.9"/><path d="M8.6 3.6h4v4"/></svg>';
 
 const FONT_SIZE_OFFSET_KEY = 'easyview.workspace.fontSizeOffset';
 /** Must match the base `--workspace-font-size` in desktop.css. */
@@ -119,6 +127,9 @@ export class WorkspaceExplorer {
   private dropIndicator: HTMLElement | null = null;
   private dropHoverExpandTimer: number | undefined;
   private dropIntent: { targetRelativePath: string; target: WorkspaceTreeDropTarget } | null = null;
+  /** Deferred single-click toggle so a double-click is not ruined by an immediate re-render. */
+  private directoryClickTimer: ReturnType<typeof setTimeout> | null = null;
+  private directoryClickPath: string | null = null;
 
   constructor(private readonly options: WorkspaceExplorerOptions) {}
 
@@ -155,6 +166,10 @@ export class WorkspaceExplorer {
       }
       if (command === 'customizeIcon') {
         this.openIconPicker(relativePath);
+        return;
+      }
+      if (command === 'expandNextLevel') {
+        void this.expandNextLevel(relativePath);
         return;
       }
       if (command === 'paste') {
@@ -199,6 +214,15 @@ export class WorkspaceExplorer {
     this.updateState({ explorerVisible: !this.state.explorerVisible });
   }
 
+  isExplorerVisible(): boolean {
+    return this.state?.explorerVisible === true;
+  }
+
+  setExplorerVisible(visible: boolean): void {
+    if (!this.state || this.state.explorerVisible === visible) return;
+    this.updateState({ explorerVisible: visible });
+  }
+
   async openFolder(): Promise<boolean> {
     const result = await this.options.api.workspace.openFolder();
     if (!result.ok || !result.value) return false;
@@ -217,7 +241,16 @@ export class WorkspaceExplorer {
   /** Both the IPC reply and the `rootChanged` broadcast land here; only the first one reloads. */
   private async applyOpenedRoot(next: DesktopWorkspaceState): Promise<void> {
     if (this.state?.rootPath === next.rootPath) {
-      if (this.state.explorerVisible !== next.explorerVisible) this.updateState({ explorerVisible: next.explorerVisible });
+      // Tear-off chrome (editorOnly / sidebars) can change without a root change.
+      const patch: Partial<DesktopWorkspaceState> = {};
+      if (this.state.explorerVisible !== next.explorerVisible) patch.explorerVisible = next.explorerVisible;
+      if (this.state.outlineVisible !== next.outlineVisible) patch.outlineVisible = next.outlineVisible;
+      if ((this.state.aiChatVisible === true) !== (next.aiChatVisible === true)) patch.aiChatVisible = next.aiChatVisible;
+      if ((this.state.versionGuardVisible === true) !== (next.versionGuardVisible === true)) {
+        patch.versionGuardVisible = next.versionGuardVisible;
+      }
+      if ((this.state.editorOnly === true) !== (next.editorOnly === true)) patch.editorOnly = next.editorOnly;
+      if (Object.keys(patch).length > 0) this.updateState(patch);
       return;
     }
     this.state = next;
@@ -272,20 +305,31 @@ export class WorkspaceExplorer {
     if (relativePath && this.displayMode === 'icons') {
       void this.showInIconDirectory(relativePath);
     } else if (relativePath) {
-      this.select(relativePath);
+      this.selectedRelativePaths = new Set([relativePath]);
+      this.selectionAnchorRelativePath = relativePath;
+      this.selectedRelativePath = relativePath;
       const expanded = new Set(this.state.expandedRelativePaths);
       const segments = relativePath.split('/');
       segments.pop();
+      let expandedChanged = false;
       for (let index = 1; index <= segments.length; index += 1) {
-        expanded.add(segments.slice(0, index).join('/'));
+        const parent = segments.slice(0, index).join('/');
+        if (expanded.has(parent)) continue;
+        expanded.add(parent);
+        expandedChanged = true;
       }
-      this.updateState({ expandedRelativePaths: [...expanded] });
-      void this.refreshChanged([...expanded, '']);
+      // Only rebuild the tree when parents must expand; otherwise paint selection/active.
+      if (expandedChanged) {
+        this.updateState({ expandedRelativePaths: [...expanded] });
+        void this.refreshChanged([...expanded, '']);
+      } else {
+        this.paintSelection();
+      }
     } else {
       this.selectedRelativePath = null;
       this.selectedRelativePaths.clear();
       this.selectionAnchorRelativePath = null;
-      this.render();
+      this.paintSelection();
     }
   }
 
@@ -348,7 +392,11 @@ export class WorkspaceExplorer {
   };
 
   private async copySelectionPaths(field: 'absolutePath' | 'relativePath'): Promise<void> {
-    const results = await Promise.all(this.orderedSelection().map((relativePath) => this.options.api.workspace.getResourcePaths(relativePath)));
+    await this.copyEntryPaths(this.orderedSelection(), field);
+  }
+
+  private async copyEntryPaths(relativePaths: string[], field: 'absolutePath' | 'relativePath'): Promise<void> {
+    const results = await Promise.all(relativePaths.map((relativePath) => this.options.api.workspace.getResourcePaths(relativePath)));
     const paths = results.flatMap((result) => (result.ok ? [result.value[field]] : []));
     if (paths.length > 0) await this.options.api.clipboard.writeText(paths.join('\n'));
   }
@@ -404,6 +452,79 @@ export class WorkspaceExplorer {
     if (expanded.has(relativePath)) void this.loadDirectory(relativePath);
   }
 
+  private clearPendingDirectoryClick(): void {
+    if (this.directoryClickTimer !== null) {
+      clearTimeout(this.directoryClickTimer);
+      this.directoryClickTimer = null;
+    }
+    this.directoryClickPath = null;
+  }
+
+  /** Single-click toggle is deferred so double-click can cancel it before the tree re-renders. */
+  private scheduleDirectoryToggle(relativePath: string): void {
+    this.clearPendingDirectoryClick();
+    this.directoryClickPath = relativePath;
+    this.directoryClickTimer = setTimeout(() => {
+      const path = this.directoryClickPath;
+      this.directoryClickTimer = null;
+      this.directoryClickPath = null;
+      if (path) this.toggleDirectory(path);
+    }, 280);
+  }
+
+  /** Double-click / context menu: expand this folder to show only 下一级 (collapse deeper). */
+  private async expandNextLevel(relativePath: string): Promise<void> {
+    if (!this.state?.rootPath) return;
+    this.clearPendingDirectoryClick();
+    const listChildren = async (path: string) => {
+      if (!this.entriesByDirectory.has(path)) {
+        const result = await this.options.api.workspace.readDirectory(path);
+        if (!result.ok) return [];
+        for (const entry of result.value) this.sizeRequests.delete(entry.relativePath);
+        this.entriesByDirectory.set(path, result.value);
+      }
+      return filterWorkspaceEntriesByDotVisibility(
+        this.entriesByDirectory.get(path) ?? [],
+        this.showDotEntries,
+      );
+    };
+    const expanded = await collectWorkspaceExpandNextLevelPaths({
+      parentRelativePath: relativePath,
+      alreadyExpanded: this.state.expandedRelativePaths,
+      listChildren,
+    });
+    this.updateState({ expandedRelativePaths: expanded });
+  }
+
+  /** Toggle: any open folder → collapse all; fully collapsed → expand every loaded directory. */
+  private async toggleExpandCollapse(): Promise<void> {
+    if (!this.state) return;
+    if (this.state.expandedRelativePaths.length > 0) {
+      this.updateState({ expandedRelativePaths: [] });
+      return;
+    }
+    await this.expandAllDirectories();
+  }
+
+  private async expandAllDirectories(): Promise<void> {
+    if (!this.state?.rootPath) return;
+    const expanded = await collectWorkspaceExpandAllPaths({
+      listChildren: async (relativePath) => {
+        if (!this.entriesByDirectory.has(relativePath)) {
+          const result = await this.options.api.workspace.readDirectory(relativePath);
+          if (!result.ok) return [];
+          for (const entry of result.value) this.sizeRequests.delete(entry.relativePath);
+          this.entriesByDirectory.set(relativePath, result.value);
+        }
+        return filterWorkspaceEntriesByDotVisibility(
+          this.entriesByDirectory.get(relativePath) ?? [],
+          this.showDotEntries,
+        );
+      },
+    });
+    this.updateState({ expandedRelativePaths: expanded });
+  }
+
   private select(
     relativePath: string,
     options?: { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean },
@@ -421,7 +542,35 @@ export class WorkspaceExplorer {
     this.selectionAnchorRelativePath = next.anchor;
     this.selectedRelativePath = relativePath;
     this.options.container.focus({ preventScroll: true });
-    this.render();
+    // Selection-only: paint classes in place. Full replaceChildren() on every click
+    // freezes large trees and makes the whole renderer feel laggy.
+    this.paintSelection();
+  }
+
+  /** Update selected/active classes without rebuilding the tree DOM. */
+  private paintSelection(): void {
+    const selected = this.selectedRelativePaths;
+    const active = this.activeRelativePath;
+    for (const row of this.options.container.querySelectorAll<HTMLElement>('[data-relative-path]')) {
+      const path = row.dataset.relativePath;
+      if (path === undefined) continue;
+      const isSelected = selected.has(path);
+      row.classList.toggle('selected', isSelected);
+      if (row.getAttribute('role') === 'treeitem' || row.hasAttribute('aria-selected')) {
+        row.setAttribute('aria-selected', String(isSelected));
+      }
+      row.classList.toggle('active', path === active);
+    }
+    this.emitSelectionChanged();
+  }
+
+  private emitSelectionChanged(): void {
+    const relative = this.selectedRelativePath;
+    const entry = this.entriesByDirectory.get(relative ? parentRelativePath(relative) : '')?.find((item) => item.relativePath === relative);
+    this.options.onSelectionChanged?.(
+      this.state?.rootPath && relative && entry?.kind !== 'directory' ? `${this.state.rootPath}/${relative}` : null,
+      this.state?.explorerVisible ?? false,
+    );
   }
 
   private visibleRelativePaths(): string[] {
@@ -454,9 +603,7 @@ export class WorkspaceExplorer {
     if (this.options.footer) this.options.container.append(this.options.footer);
     const tree = this.options.container.querySelector<HTMLElement>('.workspace-tree');
     if (tree) { tree.scrollTop = scrollTop; tree.scrollLeft = scrollLeft; }
-    const relative = this.selectedRelativePath;
-    const entry = this.entriesByDirectory.get(relative ? parentRelativePath(relative) : '')?.find((entry) => entry.relativePath === relative);
-    this.options.onSelectionChanged?.(this.state?.rootPath && relative && entry?.kind !== 'directory' ? `${this.state.rootPath}/${relative}` : null, this.state?.explorerVisible ?? false);
+    this.emitSelectionChanged();
   }
 
   private renderTree(): void {
@@ -551,6 +698,18 @@ export class WorkspaceExplorer {
       });
       header.appendChild(button);
     }
+    const hasExpanded = (this.state?.expandedRelativePaths.length ?? 0) > 0;
+    const expandToggle = document.createElement('button');
+    expandToggle.type = 'button';
+    expandToggle.className = 'workspace-action';
+    expandToggle.innerHTML = hasExpanded ? WORKSPACE_COLLAPSE_ALL_ICON_SVG : WORKSPACE_EXPAND_ALL_ICON_SVG;
+    expandToggle.title = tExplorer(hasExpanded ? 'collapseAll' : 'expandAll');
+    expandToggle.setAttribute('aria-label', expandToggle.title);
+    expandToggle.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void this.toggleExpandCollapse();
+    });
+    header.appendChild(expandToggle);
     header.appendChild(settingsButton);
     container.appendChild(header);
 
@@ -570,7 +729,11 @@ export class WorkspaceExplorer {
       tree.appendChild(this.renderIconDirectory());
     } else {
       tree.setAttribute('role', 'tree');
-      tree.appendChild(this.renderDirectory('', 0));
+      // Shared-width row shell: grows with the widest name, keeps every hover/selection fill full-bleed.
+      const rows = document.createElement('div');
+      rows.className = 'workspace-tree-rows';
+      rows.appendChild(this.renderDirectory('', 0));
+      tree.appendChild(rows);
     }
     tree.addEventListener('click', (event) => {
       if (event.target instanceof Element
@@ -581,7 +744,7 @@ export class WorkspaceExplorer {
       this.selectedRelativePath = null;
       this.selectedRelativePaths.clear();
       this.selectionAnchorRelativePath = null;
-      this.render();
+      this.paintSelection();
     });
     tree.addEventListener('contextmenu', (event) => {
       if (event.target instanceof Element
@@ -988,7 +1151,10 @@ export class WorkspaceExplorer {
       else {
         const label = document.createElement('span'); label.textContent = entry.name; name.appendChild(label);
       }
-      name.addEventListener('click', (event) => {
+      // Hit the whole row (indent, blank tail, timestamps), not only the label text.
+      row.addEventListener('click', (event) => {
+        if (event.target instanceof Element
+          && event.target.closest('.workspace-entry-actions, .workspace-rename-input')) return;
         this.selectionFollowsActive = false;
         this.select(entry.relativePath, {
           shiftKey: event.shiftKey,
@@ -996,15 +1162,25 @@ export class WorkspaceExplorer {
           ctrlKey: event.ctrlKey,
         });
         if (event.shiftKey || event.metaKey || event.ctrlKey) return;
-        if (entry.kind === 'directory') this.toggleDirectory(entry.relativePath);
-        else {
-          void this.options.onOpenFile(entry.relativePath).then((opened) => {
-            if (!opened) return;
-            // Opening from the tree should lock selection to that file again.
-            this.selectionFollowsActive = true;
-            this.setActiveRelativePath(entry.relativePath);
-          });
+        if (entry.kind === 'directory') {
+          // Defer toggle: an immediate expand/collapse re-renders and breaks dblclick.
+          if (event.detail > 1) return;
+          this.scheduleDirectoryToggle(entry.relativePath);
+          return;
         }
+        void this.options.onOpenFile(entry.relativePath).then((opened) => {
+          if (!opened) return;
+          // Opening from the tree should lock selection to that file again.
+          this.selectionFollowsActive = true;
+          this.setActiveRelativePath(entry.relativePath);
+        });
+      });
+      row.addEventListener('dblclick', (event) => {
+        if (event.target instanceof Element
+          && event.target.closest('.workspace-entry-actions, .workspace-rename-input')) return;
+        if (entry.kind !== 'directory') return;
+        event.preventDefault();
+        void this.expandNextLevel(entry.relativePath);
       });
       row.addEventListener('contextmenu', (event) => {
         event.preventDefault();
@@ -1017,17 +1193,7 @@ export class WorkspaceExplorer {
       if (this.renameRelativePath !== entry.relativePath) this.attachHoverInfo(row, entry, name);
       this.appendEntryTimestamps(row, entry);
       this.appendEntrySize(row, entry);
-      if (entry.kind === 'directory') {
-        const create = document.createElement('button');
-        create.type = 'button'; create.className = 'workspace-entry-create'; create.textContent = '＋'; create.title = tExplorer('newFile');
-        create.setAttribute('aria-haspopup', 'menu');
-        create.addEventListener('click', (event) => { event.stopPropagation(); this.popupNewFileTypes(entry.relativePath, create); });
-        row.appendChild(create);
-      } else if (this.showCreatedAt || this.showUpdatedAt || this.showSize) {
-        const spacer = document.createElement('span');
-        spacer.className = 'workspace-entry-create-spacer';
-        row.appendChild(spacer);
-      }
+      this.appendEntryHoverActions(row, entry);
       fragment.appendChild(row);
       if (entry.kind === 'directory' && expanded) fragment.appendChild(this.renderDirectory(entry.relativePath, depth + 1));
     }
@@ -1065,6 +1231,66 @@ export class WorkspaceExplorer {
     void request.then((size) => {
       if (this.sizeRequests.get(entry.relativePath) === request && size !== undefined) value.textContent = formatWorkspaceSize(size);
     });
+  }
+
+  /** Brief accent flash so the user sees the hover icon registered the click. */
+  private flashEntryAction(button: HTMLElement): void {
+    button.classList.remove('is-activated');
+    // Force reflow so re-clicking the same icon retriggers the transition.
+    void button.offsetWidth;
+    button.classList.add('is-activated');
+    window.setTimeout(() => button.classList.remove('is-activated'), 420);
+  }
+
+  /** Hover strip: copy path / relative path (+ new-file for directories), same as context menu. */
+  private appendEntryHoverActions(row: HTMLElement, entry: WorkspaceEntry): void {
+    const actions = document.createElement('div');
+    actions.className = 'workspace-entry-actions';
+    if (entry.kind === 'directory') row.classList.add('has-hover-create');
+
+    const copyPath = document.createElement('button');
+    copyPath.type = 'button';
+    copyPath.className = 'workspace-entry-action';
+    copyPath.title = tExplorer('copyPath');
+    copyPath.setAttribute('aria-label', tExplorer('copyPath'));
+    copyPath.innerHTML = WORKSPACE_COPY_PATH_ICON_SVG;
+    copyPath.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.flashEntryAction(copyPath);
+      void this.copyEntryPaths([entry.relativePath], 'absolutePath');
+    });
+
+    const copyRelative = document.createElement('button');
+    copyRelative.type = 'button';
+    copyRelative.className = 'workspace-entry-action';
+    copyRelative.title = tExplorer('copyRelativePath');
+    copyRelative.setAttribute('aria-label', tExplorer('copyRelativePath'));
+    copyRelative.innerHTML = WORKSPACE_COPY_RELATIVE_PATH_ICON_SVG;
+    copyRelative.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.flashEntryAction(copyRelative);
+      void this.copyEntryPaths([entry.relativePath], 'relativePath');
+    });
+
+    // Relative first (left), absolute second (right).
+    actions.append(copyRelative, copyPath);
+
+    if (entry.kind === 'directory') {
+      const create = document.createElement('button');
+      create.type = 'button';
+      create.className = 'workspace-entry-create';
+      create.textContent = '＋';
+      create.title = tExplorer('newFile');
+      create.setAttribute('aria-haspopup', 'menu');
+      create.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.flashEntryAction(create);
+        this.popupNewFileTypes(entry.relativePath, create);
+      });
+      actions.appendChild(create);
+    }
+
+    row.appendChild(actions);
   }
 
   private appendEntryTimestamps(row: HTMLElement, entry: WorkspaceEntry): void {
@@ -1244,10 +1470,11 @@ export class WorkspaceExplorer {
 
   private async deleteEntries(relativePaths: string[]): Promise<void> {
     const unique = [...new Set(relativePaths.filter(Boolean))];
-    for (const relativePath of unique) {
-      const result = await this.options.api.workspace.delete({ relativePath });
-      if (!result.ok && result.code !== 'CANCELLED') window.alert(result.message);
-      if (result.ok) {
+    if (unique.length === 0) return;
+    const result = await this.options.api.workspace.delete({ relativePaths: unique });
+    if (!result.ok && result.code !== 'CANCELLED') window.alert(result.message);
+    if (result.ok) {
+      for (const relativePath of unique) {
         this.selectedRelativePaths.delete(relativePath);
         if (this.selectedRelativePath === relativePath) this.selectedRelativePath = null;
         if (this.selectionAnchorRelativePath === relativePath) this.selectionAnchorRelativePath = null;
@@ -1378,10 +1605,21 @@ export class WorkspaceExplorer {
     const maxWidth = maxPanelWidth(this.options.container, 220);
     const direction = this.options.container.dataset.dockSide === 'right' ? -1 : 1;
     const onMove = (moveEvent: PointerEvent) => {
-      if (!this.resizing) return;
-      this.updateState({ explorerWidth: Math.max(220, Math.min(maxWidth, Math.round(startWidth + direction * (moveEvent.clientX - startX)))) });
+      if (!this.resizing || !this.state) return;
+      const explorerWidth = Math.max(220, Math.min(maxWidth, Math.round(startWidth + direction * (moveEvent.clientX - startX))));
+      // Apply width locally while dragging — updateState would rebuild the tree + IPC every move.
+      this.state = { ...this.state, explorerWidth };
+      this.options.container.style.width = `${explorerWidth}px`;
     };
-    const onEnd = () => { this.resizing = false; this.options.container.classList.remove('resizing'); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onEnd); };
+    const onEnd = () => {
+      this.resizing = false;
+      this.options.container.classList.remove('resizing');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      if (!this.state) return;
+      this.options.onStateChange(this.state);
+      void this.options.api.workspace.setState(this.state);
+    };
     window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onEnd);
   }
 

@@ -2,7 +2,7 @@
   "name": "easyview-md",
   "displayName": "EasyView_Md",
   "description": "%extension.description%",
-  "version": "2.2.94",
+  "version": "2.2.163",
   "publisher": "zhangxy",
   "license": "MIT",
   "private": true,
@@ -681,7 +681,10 @@
         "command": "easyviewMd.workspace.configureSort",
         "title": "%command.workspace.configureSort.title%",
         "category": "EasyView_Md",
-        "icon": "$(sort-precedence)"
+        "icon": {
+          "light": "resources/icons/workspace-settings-light.svg",
+          "dark": "resources/icons/workspace-settings-dark.svg"
+        }
       },
       {
         "command": "easyviewMd.workspace.search",
@@ -768,10 +771,22 @@
         "category": "EasyView_Md"
       },
       {
+        "command": "easyviewMd.workspace.expandAll",
+        "title": "%command.workspace.expandAll.title%",
+        "category": "EasyView_Md",
+        "icon": {
+          "light": "resources/icons/workspace-expand-all-light.svg",
+          "dark": "resources/icons/workspace-expand-all-dark.svg"
+        }
+      },
+      {
         "command": "easyviewMd.workspace.collapseAll",
         "title": "%command.workspace.collapseAll.title%",
         "category": "EasyView_Md",
-        "icon": "$(collapse-all)"
+        "icon": {
+          "light": "resources/icons/workspace-collapse-all-light.svg",
+          "dark": "resources/icons/workspace-collapse-all-dark.svg"
+        }
       }
     ],
     "menus": {
@@ -872,8 +887,13 @@
           "group": "navigation@2"
         },
         {
+          "command": "easyviewMd.workspace.expandAll",
+          "when": "view == easyviewMd.workspaceFiles && !easyviewMd.workspace.hasExpanded",
+          "group": "navigation@4"
+        },
+        {
           "command": "easyviewMd.workspace.collapseAll",
-          "when": "view == easyviewMd.workspaceFiles",
+          "when": "view == easyviewMd.workspaceFiles && easyviewMd.workspace.hasExpanded",
           "group": "navigation@4"
         }
       ]

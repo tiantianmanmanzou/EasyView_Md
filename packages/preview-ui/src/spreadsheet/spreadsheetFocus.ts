@@ -5,9 +5,15 @@
  */
 import { isTextField } from './spreadsheetPaste';
 
+function isProtectedSpreadsheetFocusTarget(active: Element | null, mount: HTMLElement): boolean {
+  if (!active || active === mount) return false;
+  if (active.closest('.preview-spreadsheet-find, .preview-spreadsheet-find-host, .docx-find-replace-dialog')) return true;
+  return isTextField(active) && !mount.contains(active);
+}
+
 /**
- * Keep the sheet's hidden inputs from taking focus away from a text field outside `mount`, or from
- * another webview / window while the sheet's page is in the background.
+ * Keep the sheet's hidden inputs from taking focus away from a text field outside `mount`
+ * (rename box, find bar, …), or from another webview / window while the sheet is backgrounded.
  */
 export function guardSpreadsheetFocus(mount: HTMLElement): void {
   for (const input of mount.querySelectorAll<HTMLInputElement>('.hide-input input')) {
@@ -16,7 +22,7 @@ export function guardSpreadsheetFocus(mount: HTMLElement): void {
       const ownerDocument = input.ownerDocument;
       const active = ownerDocument.activeElement;
       if (!ownerDocument.hasFocus()) return;
-      if (active !== input && isTextField(active) && !mount.contains(active)) return;
+      if (active !== input && isProtectedSpreadsheetFocusTarget(active, mount)) return;
       focus(options);
     };
   }

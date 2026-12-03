@@ -6,7 +6,9 @@ import { createAppStateStore } from '../../application/document/appState';
 import { createDesktopAiChatHost } from '../../application/ai/createDesktopAiChatHost';
 import { initRecentFolderStore } from '../../application/workspace/recentFolders';
 import { initExplorerExpansionStore } from '../../application/workspace/explorerExpansion';
+import { initBrowserExtensionActiveStore } from '../../application/browser/browserExtensionActiveStore';
 import { initBrowserExtensionStore } from '../../application/browser/browserExtensionStore';
+import '../../application/browser/browserChromeExtensions';
 import { ensureBrowserExtensionsLoaded } from '../../application/browser/browserExtensions';
 import { initBrowserUrlHistoryStore } from '../../application/browser/browserUrlHistoryStore';
 import { refreshLocalBrowserHistory } from '../../application/browser/browserUrlHistory';
@@ -21,16 +23,20 @@ import {
   showOperationError,
 } from '../../application/document/documentWorkflow';
 import {
+  getAppStateStore,
   getMainWindow,
   getPendingOpenPath,
+  getPrimaryWindowContext,
   isMarkdownPath,
   previewProtocolSessions,
   sendToWindow,
+  setActiveWindowContext,
   setAiChatHost,
   setAppStateStore,
   setPendingOpenPath,
 } from '../../application/host/desktopRuntime';
 import {
+  armSessionWindowRestoreAfterWelcome,
   argvRequestsNewWindow,
   argvRequestsRestart,
   backgroundTestRun,
@@ -40,6 +46,10 @@ import {
   openFolderFromShell,
   findMarkdownArgument,
   markOpenedFileAtLaunch,
+  persistOpenWindowBounds,
+  persistOpenWindowSessionForQuit,
+  prepareWindowSessionRestore,
+  restoreSessionWindows,
   restartApp,
 } from '../../application/window/windowService';
 import { registerDesktopIpc } from './registerDesktopIpc';
@@ -57,6 +67,7 @@ let reopening: Promise<void> | undefined;
 let resolveDesktopStarted: () => void = () => {};
 /** Resolves once the stores are loaded and the first window exists; menu refreshes before that would fail. */
 export const desktopStarted = new Promise<void>((resolve) => { resolveDesktopStarted = resolve; });
+let appStateStoreRef: ReturnType<typeof createAppStateStore> | undefined;
 
 function hasOpenWindow(): boolean {
   return BrowserWindow.getAllWindows().some((window) => !window.isDestroyed());
@@ -69,13 +80,29 @@ function focusMainWindow(): void {
   if (!backgroundTestRun) window.focus();
 }
 
-/** Builds the main window from saved state, opening `filePath` on top of the restored tabs. */
+function primaryOpenTabCount(): number {
+  const workspace = getAppStateStore().getWorkspace();
+  if (workspace.editorGroups && workspace.editorGroups.length > 0) {
+    return workspace.editorGroups.reduce((count, group) => count + group.openTabs.length, 0);
+  }
+  return workspace.openTabs.length;
+}
+
+/** Builds the primary workbench window from its own store, opening `filePath` on top of restored tabs. */
 async function openMainWindow(filePath?: string): Promise<void> {
+  prepareWindowSessionRestore();
+  const primary = getPrimaryWindowContext();
+  setActiveWindowContext(primary);
   await restoreWorkspace();
   createMenu();
   const result = filePath ? await readDocument(filePath) : undefined;
   if (result?.ok) markOpenedFileAtLaunch();
-  createWindow();
+  createWindow(primary);
+  // Primary startup welcome covers the workspace: hold tear-offs until「继续上次的工作」.
+  // No welcome → restore aux immediately (same as a clean VS Code reload without get-started).
+  const gateAuxBehindWelcome = !result?.ok && primaryOpenTabCount() > 0;
+  if (gateAuxBehindWelcome) armSessionWindowRestoreAfterWelcome();
+  else await restoreSessionWindows();
   if (result && !result.ok) {
     console.error('[EasyView_Md] Failed to open startup file:', result.message);
     void showOperationError(result);
@@ -153,15 +180,18 @@ if (!hasSingleInstanceLock) {
         console.warn('[EasyView_Md] Failed to save app state:', error);
       },
     });
+    appStateStoreRef = appStateStore;
     setAppStateStore(appStateStore);
     await appStateStore.load();
     await initRecentFolderStore(app.getPath('userData')).load();
     await initExplorerExpansionStore(app.getPath('userData')).load();
     await initBrowserExtensionStore(app.getPath('userData')).load();
+    await initBrowserExtensionActiveStore(app.getPath('userData')).load();
     await initBrowserUrlHistoryStore(app.getPath('userData')).load();
     await initBrowserBookmarkStore(app.getPath('userData')).load();
     initBrowserBookmarkSources(app.getPath('userData'));
-    void ensureBrowserExtensionsLoaded();
+    // Load extensions before any browser tab so content scripts / chrome.storage apply on first paint.
+    await ensureBrowserExtensionsLoaded();
     void refreshLocalBrowserHistory();
     void refreshLocalBrowserBookmarks();
     setAiChatHost(createDesktopAiChatHost());
@@ -189,7 +219,29 @@ if (!hasSingleInstanceLock) {
     });
   });
 
-  app.on('will-quit', disposeDesktopHistory);
+  let quitFlushStarted = false;
+  app.on('before-quit', (event) => {
+    if (quitFlushStarted || backgroundTestRun) return;
+    // Wait until every window store + the auxiliary roster are on disk, otherwise
+    // tear-off tabs vanish from the primary store and never reopen.
+    event.preventDefault();
+    quitFlushStarted = true;
+    void (async () => {
+      try {
+        try { persistOpenWindowBounds(appStateStoreRef); } catch { /* store may already be disposed */ }
+        await persistOpenWindowSessionForQuit();
+        await appStateStoreRef?.flush().catch(() => { /* best-effort */ });
+      } finally {
+        app.quit();
+      }
+    })();
+  });
+  app.on('will-quit', () => {
+    disposeDesktopHistory();
+    void import('../../application/window/tabTearOffPreview').then(({ disposeTabTearOffPreview }) => {
+      disposeTabTearOffPreview();
+    });
+  });
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

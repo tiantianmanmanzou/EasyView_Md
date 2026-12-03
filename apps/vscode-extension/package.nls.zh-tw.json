@@ -35,6 +35,7 @@
   "command.workspace.copyRelativePath.title": "复制相对路径",
   "command.workspace.rename.title": "重命名",
   "command.workspace.delete.title": "删除",
+  "command.workspace.expandAll.title": "全部展開",
   "command.workspace.collapseAll.title": "全部折叠",
   "config.csvDelimiter.description": "导出表格时使用的 CSV 分隔符",
   "config.csvDelimiter.enumDescriptions.0": "逗号（美国、英国等）",

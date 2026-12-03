@@ -345,7 +345,10 @@ export async function showBrowserPageMenu(
         accelerator: 'CmdOrCtrl+F',
         click: () => {
           markAction();
-          finish(success({ action: 'find' }));
+          void import('./browserFindOverlay').then(({ openBrowserFindOverlay }) => {
+            openBrowserFindOverlay(tabId);
+            finish(success({ action: 'none' }));
+          });
         },
       },
       { type: 'separator' },

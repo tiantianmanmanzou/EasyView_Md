@@ -4,22 +4,103 @@ import { resolveWorkspaceTreeIcon } from '@easyview/contracts';
 import type { DesktopTab } from '../contracts';
 import { renderDesktopTabBar } from './renderDesktopTabBar';
 
-it('uses the workspace tree icon for every tab kind', () => {
+it('uses file icons for editor/preview tabs and a globe for browser tabs', () => {
   const tabs = [
     { id: 'a', kind: 'editor', filePath: '/w/notes.md', fileName: 'notes.md', dirty: false, documentKey: 'a' },
     { id: 'b', kind: 'preview', relativePath: 'deck.pptx', fileName: 'deck.pptx' },
     { id: 'c', kind: 'preview', relativePath: 'photo.png', fileName: 'photo.png' },
+    {
+      id: 'd',
+      kind: 'browser',
+      url: 'https://sensara.example/',
+      title: 'Sensara',
+      fileName: 'Sensara',
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+    },
   ] as unknown as DesktopTab[];
   const container = document.createElement('div');
   renderDesktopTabBar(container, tabs, 'a', { onActivate: vi.fn(), onClose: vi.fn(), onContextMenu: vi.fn(), onUnpin: vi.fn() });
 
   const icons = [...container.querySelectorAll<HTMLElement>('.desktop-tab-icon')];
-  expect(icons.map((icon) => icon.dataset.icon)).toEqual(['seti:markdown', 'seti:powerpoint', 'seti:image']);
-  icons.forEach((icon, index) => {
+  expect(icons.map((icon) => icon.dataset.icon)).toEqual(['seti:markdown', 'seti:powerpoint', 'seti:image', 'browser']);
+  icons.slice(0, 3).forEach((icon, index) => {
     const expected = document.createElement('span');
     expected.innerHTML = resolveWorkspaceTreeIcon({ kind: 'file', name: tabs[index].fileName }).svg;
     expect(icon.innerHTML).toBe(expected.innerHTML);
   });
+  expect(icons[3]?.innerHTML).toContain('circle');
+});
+
+it('activates a tab on click when move-drag is enabled but the pointer did not drag', () => {
+  const tabs = [
+    { id: 'a', kind: 'preview', relativePath: 'a.md', fileName: 'a.md' },
+    { id: 'b', kind: 'preview', relativePath: 'b.md', fileName: 'b.md' },
+  ] as unknown as DesktopTab[];
+  const onMove = vi.fn();
+  const onActivate = vi.fn();
+  const handlers = { onActivate, onClose: vi.fn(), onContextMenu: vi.fn(), onUnpin: vi.fn(), onMove };
+  const group = document.createElement('section');
+  group.className = 'desktop-editor-group';
+  group.dataset.groupId = 'group-1';
+  const container = document.createElement('div');
+  container.className = 'desktop-tab-bar';
+  group.append(container);
+  document.body.append(group);
+  renderDesktopTabBar(container, tabs, 'a', handlers);
+
+  const tab = container.querySelector<HTMLElement>('.desktop-tab[data-tab-id="b"]')!;
+  const activate = tab.querySelector<HTMLButtonElement>('.desktop-tab-activate')!;
+  tab.dispatchEvent(new PointerEvent('pointerdown', {
+    button: 0, clientX: 80, clientY: 20, pointerId: 1, bubbles: true,
+  }));
+  window.dispatchEvent(new PointerEvent('pointerup', {
+    clientX: 81, clientY: 20, pointerId: 1, bubbles: true,
+  }));
+  activate.click();
+
+  expect(onActivate).toHaveBeenCalledWith('b');
+  expect(onMove).not.toHaveBeenCalled();
+  expect(document.querySelector('.tab-split-overlay')).toBeNull();
+  group.remove();
+});
+
+it('starts a move drag from the tab and reports a split target', () => {
+  const tabs = [
+    { id: 'a', kind: 'preview', relativePath: 'a.md', fileName: 'a.md' },
+    { id: 'b', kind: 'preview', relativePath: 'b.md', fileName: 'b.md' },
+  ] as unknown as DesktopTab[];
+  const onMove = vi.fn();
+  const handlers = { onActivate: vi.fn(), onClose: vi.fn(), onContextMenu: vi.fn(), onUnpin: vi.fn(), onMove };
+  const group = document.createElement('section');
+  group.className = 'desktop-editor-group';
+  group.dataset.groupId = 'group-1';
+  const content = document.createElement('div');
+  content.className = 'desktop-group-content';
+  Object.defineProperty(group, 'getBoundingClientRect', {
+    value: () => ({ left: 0, top: 0, right: 600, bottom: 440, width: 600, height: 440, x: 0, y: 0, toJSON() {} }),
+  });
+  Object.defineProperty(content, 'getBoundingClientRect', {
+    value: () => ({ left: 0, top: 40, right: 600, bottom: 440, width: 600, height: 400, x: 0, y: 40, toJSON() {} }),
+  });
+  const container = document.createElement('div');
+  container.className = 'desktop-tab-bar';
+  Object.defineProperty(container, 'getBoundingClientRect', {
+    value: () => ({ left: 0, top: 0, right: 600, bottom: 40, width: 600, height: 40, x: 0, y: 0, toJSON() {} }),
+  });
+  group.append(container, content);
+  document.body.append(group);
+  renderDesktopTabBar(container, tabs, 'a', handlers);
+
+  const tab = container.querySelector<HTMLElement>('.desktop-tab[data-tab-id="b"]')!;
+  tab.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 80, clientY: 20, bubbles: true }));
+  window.dispatchEvent(new PointerEvent('pointermove', { clientX: 120, clientY: 20, bubbles: true }));
+  expect(document.querySelector('.tab-split-overlay')).toBeTruthy();
+  window.dispatchEvent(new PointerEvent('pointermove', { clientX: 560, clientY: 200, bubbles: true }));
+  window.dispatchEvent(new PointerEvent('pointerup', { clientX: 560, clientY: 200, bubbles: true }));
+  expect(onMove).toHaveBeenCalledWith('b', { kind: 'split', direction: 'right', anchorGroupId: 'group-1' });
+  group.remove();
 });
 
 it('shows a pin button on pinned tabs that unpins instead of closing', () => {

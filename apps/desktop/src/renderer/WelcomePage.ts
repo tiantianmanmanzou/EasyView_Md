@@ -20,7 +20,10 @@ export interface WelcomePageOptions {
   container: HTMLElement;
   onOpenFolder(): void;
   onOpenRecentFolder(folderPath: string): void;
+  /** Continue last workspace — restores deferred tear-offs with the primary. */
   onResume(): void;
+  /** Leave startup welcome without restoring tear-offs (opened another file). */
+  onLeaveWithoutResume(): void;
   onShowWelcome(): void;
 }
 
@@ -112,7 +115,9 @@ export class WelcomePage {
     actions.append(
       this.actionCard(ICONS.folder, tDesktop('welcome.openFolder'), shortcut('O', true), () => this.options.onOpenFolder(), 'open-folder'),
       this.actionCard(ICONS.file, tDesktop('welcome.openFile'), shortcut('O'), () => {
-        void this.options.api.document.open().then((result) => { if (result.ok && result.value) this.options.onResume(); });
+        void this.options.api.document.open().then((result) => {
+          if (result.ok && result.value) this.options.onLeaveWithoutResume();
+        });
       }, 'open-file'),
       this.actionCard(ICONS.window, tDesktop('welcome.newWindow'), '', () => { void this.options.api.app.newWindow(); }, 'new-window'),
     );

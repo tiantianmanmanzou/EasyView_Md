@@ -22,6 +22,7 @@ import type {
   WorkspaceReorderRequest,
   WorkspaceContextCommand,
   DesktopTabContextCommand,
+  DesktopTabMoveTarget,
   DesktopWorkspaceState,
   RecentFolder,
   WorkspaceEntry,
@@ -30,7 +31,11 @@ import type {
 } from '../contracts';
 import type { EasyViewDesktopApi } from './desktopApi';
 import { DEFAULT_LOCALE, normalizeLocale, setLocale, type Locale } from '@easyview/contracts/i18n';
-import { DESKTOP_LOCALE_ARGUMENT_PREFIX, DESKTOP_OPENED_FILE_AT_LAUNCH_ARGUMENT } from '../contracts/desktop';
+import {
+  DESKTOP_EDITOR_ONLY_WINDOW_ARGUMENT,
+  DESKTOP_LOCALE_ARGUMENT_PREFIX,
+  DESKTOP_OPENED_FILE_AT_LAUNCH_ARGUMENT,
+} from '../contracts/desktop';
 import { tPreload } from './preload.i18n';
 
 function assertString(value: unknown, name: string): asserts value is string {
@@ -120,6 +125,8 @@ const api: EasyViewDesktopApi = {
   app: {
     getTheme: () => ipcRenderer.invoke('app.getTheme') as Promise<OperationResult<DesktopThemeMode>>,
     newWindow: () => ipcRenderer.invoke('app.newWindow') as Promise<OperationResult<boolean>>,
+    restoreSessionWindows: () => ipcRenderer.invoke('app.restoreSessionWindows') as Promise<OperationResult<boolean>>,
+    discardSessionWindowRestore: () => ipcRenderer.invoke('app.discardSessionWindowRestore') as Promise<OperationResult<boolean>>,
     getZoomFactor: () => webFrame.getZoomFactor(),
     onZoomChanged: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, zoomFactor: unknown) => {
@@ -130,6 +137,7 @@ const api: EasyViewDesktopApi = {
     },
     locale,
     openedFileAtLaunch: process.argv.includes(DESKTOP_OPENED_FILE_AT_LAUNCH_ARGUMENT),
+    editorOnlyWindow: process.argv.includes(DESKTOP_EDITOR_ONLY_WINDOW_ARGUMENT),
     onThemeChanged: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, theme: DesktopThemeMode) => listener(theme);
       ipcRenderer.on('app.themeChanged', handler);
@@ -208,6 +216,15 @@ const api: EasyViewDesktopApi = {
       if (typeof showTimestampHover !== 'boolean') throw new TypeError(tPreload('invalidArgument', { name: 'showTimestampHover' }));
       return ipcRenderer.invoke('workspace.setShowTimestampHover', showTimestampHover) as Promise<OperationResult<boolean>>;
     },
+    getTabPanelVisibility: (key: string) => {
+      assertString(key, 'key');
+      return ipcRenderer.invoke('workspace.getTabPanelVisibility', key) as Promise<OperationResult<import('../contracts').TabPanelVisibility | null>>;
+    },
+    setTabPanelVisibility: (key: string, visibility: import('../contracts').TabPanelVisibility) => {
+      assertString(key, 'key');
+      if (!visibility || typeof visibility !== 'object') throw new TypeError(tPreload('invalidArgument', { name: 'visibility' }));
+      return ipcRenderer.invoke('workspace.setTabPanelVisibility', { key, visibility }) as Promise<OperationResult<import('../contracts').TabPanelVisibility>>;
+    },
     create: (request: WorkspaceCreateRequest) => {
       assertRelativePath(request?.parentRelativePath);
       if (!request || (request.kind !== 'file' && request.kind !== 'directory')) throw new TypeError(tPreload('invalidCreate'));
@@ -231,8 +248,15 @@ const api: EasyViewDesktopApi = {
       return ipcRenderer.invoke('workspace.reorder', request) as Promise<OperationResult<boolean>>;
     },
     delete: (request: WorkspaceDeleteRequest) => {
-      assertRelativePath(request?.relativePath);
-      return ipcRenderer.invoke('workspace.delete', request) as Promise<OperationResult<boolean>>;
+      const relativePaths = Array.isArray(request?.relativePaths) && request.relativePaths.length > 0
+        ? request.relativePaths
+        : typeof request?.relativePath === 'string' ? [request.relativePath] : [];
+      if (relativePaths.length === 0) throw new TypeError(tPreload('invalidArgument', { name: 'relativePath' }));
+      relativePaths.forEach(assertRelativePath);
+      return ipcRenderer.invoke('workspace.delete', {
+        ...request,
+        relativePaths,
+      }) as Promise<OperationResult<boolean>>;
     },
     copyClipboard: (relativePaths: string[]) => {
       relativePaths.forEach(assertRelativePath);
@@ -312,6 +336,17 @@ const api: EasyViewDesktopApi = {
       assertString(tabId, 'tabId');
       assertString(command, 'command');
       return ipcRenderer.invoke('tabs.executeContextCommand', { tabId, command });
+    },
+    move: (tabId: string, target: DesktopTabMoveTarget) => {
+      assertString(tabId, 'tabId');
+      return ipcRenderer.invoke('tabs.move', { tabId, target });
+    },
+    showTearOffPreview: (label: string) => {
+      assertString(label, 'label');
+      ipcRenderer.send('tabs.tearOffPreview.show', label);
+    },
+    hideTearOffPreview: () => {
+      ipcRenderer.send('tabs.tearOffPreview.hide');
     },
     onChanged: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, state: import('../contracts').DesktopTabSnapshot) => listener(state);
@@ -441,10 +476,27 @@ const api: EasyViewDesktopApi = {
       if (typeof delta !== 'number' || !Number.isFinite(delta)) throw new Error('delta must be a finite number');
       return ipcRenderer.invoke('browser.zoom', tabId, delta);
     },
-    findInPage: (tabId, query) => {
+    findInPage: (tabId, query, options) => {
       assertString(tabId, 'tabId');
       assertString(query, 'query');
-      return ipcRenderer.invoke('browser.findInPage', tabId, query);
+      if (options !== undefined) {
+        if (!options || typeof options !== 'object') throw new TypeError('options must be an object');
+        if (options.forward !== undefined && typeof options.forward !== 'boolean') {
+          throw new TypeError('options.forward must be a boolean');
+        }
+        if (options.findNext !== undefined && typeof options.findNext !== 'boolean') {
+          throw new TypeError('options.findNext must be a boolean');
+        }
+      }
+      return ipcRenderer.invoke('browser.findInPage', tabId, query, options);
+    },
+    onFoundInPage: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        result: { tabId: string; activeMatchOrdinal: number; matches: number; finalUpdate: boolean },
+      ) => listener(result);
+      ipcRenderer.on('browser.foundInPage', handler);
+      return subscription(() => ipcRenderer.removeListener('browser.foundInPage', handler));
     },
     showPageMenu: (tabId, page, anchor?: { x: number; y: number }) => {
       assertString(tabId, 'tabId');
@@ -490,10 +542,14 @@ const api: EasyViewDesktopApi = {
       }
       return ipcRenderer.invoke('browser.extensions.menu', anchor);
     },
-    activateExtension: (tabId, extensionId) => {
+    activateExtension: (tabId, extensionId, anchor?: { x: number; y: number }) => {
       assertString(tabId, 'tabId');
       assertString(extensionId, 'extensionId');
-      return ipcRenderer.invoke('browser.extensions.activate', tabId, extensionId);
+      if (anchor !== undefined) {
+        if (typeof anchor !== 'object' || anchor === null) throw new Error('anchor must be an object');
+        if (typeof anchor.x !== 'number' || typeof anchor.y !== 'number') throw new Error('anchor.x/y must be numbers');
+      }
+      return ipcRenderer.invoke('browser.extensions.activate', tabId, extensionId, anchor);
     },
     showExtensionIconMenu: (tabId, extensionId, anchor?: { x: number; y: number }) => {
       assertString(tabId, 'tabId');
@@ -507,6 +563,24 @@ const api: EasyViewDesktopApi = {
     suggestHistory: (query?: string) => {
       if (query !== undefined && typeof query !== 'string') throw new TypeError('query must be a string');
       return ipcRenderer.invoke('browser.history.suggest', query ?? '');
+    },
+    showOmniboxSuggestions: (request) => {
+      assertString(request.tabId, 'tabId');
+      if (!request.rect || typeof request.rect !== 'object') throw new TypeError('rect required');
+      for (const key of ['x', 'y', 'width', 'height'] as const) {
+        if (typeof request.rect[key] !== 'number') throw new TypeError(`rect.${key} must be a number`);
+      }
+      if (!Array.isArray(request.items)) throw new TypeError('items must be an array');
+      if (typeof request.selectedIndex !== 'number') throw new TypeError('selectedIndex must be a number');
+      ipcRenderer.send('browser.omnibox.show', request);
+    },
+    hideOmniboxSuggestions: () => {
+      ipcRenderer.send('browser.omnibox.hide');
+    },
+    onOmniboxPicked: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: { tabId: string; url: string }) => listener(payload);
+      ipcRenderer.on('browser.omnibox.picked', handler);
+      return subscription(() => ipcRenderer.removeListener('browser.omnibox.picked', handler));
     },
     refreshLocalHistory: () => ipcRenderer.invoke('browser.history.refreshLocal'),
     listBookmarks: () => ipcRenderer.invoke('browser.bookmarks.list'),

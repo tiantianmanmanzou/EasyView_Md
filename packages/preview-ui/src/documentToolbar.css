@@ -249,6 +249,11 @@ body.easyview-desktop .file-viewer-web-toolbar .file-viewer-web-zoom-meter {
 }
 body.easyview-desktop .file-viewer-web-search .preview-search-toggle { display: inline-flex; align-items: center; justify-content: center; width: var(--document-toolbar-control); }
 body.easyview-desktop .file-viewer-web-search.preview-search-compact input[type='search'] { width: clamp(120px, 18vw, 240px); min-width: 0 !important; }
+/* Excel find uses Word's FindReplaceDialog (fixed top-right); no desktop offset tweak. */
+/* CSV/xls via excel-wrapper: host must not scroll; e-virt-table owns the edge track (desktop). */
+body.easyview-desktop .preview-universal-viewer .file-viewer-web-content:has(.excel-wrapper) {
+  overflow: hidden !important;
+}
 
 /* Word + Excel EasyView chrome: one divider on the embedded chrome (slot is a portal mount). */
 body.easyview-desktop .preview-file-viewer-chrome-slot,

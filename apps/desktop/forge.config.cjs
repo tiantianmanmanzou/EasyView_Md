@@ -48,7 +48,9 @@ module.exports = {
     asar: { unpack: '**/node_modules/node-pty/**/*' },
     prune: false,
     ignore: shouldIgnore,
-    extraResource: [path.resolve(appDir, 'resources/java-decompiler')],
+    extraResource: [
+      path.resolve(appDir, 'resources/java-decompiler'),
+    ],
     name: 'EasyView_Md',
     appBundleId: 'com.easyview.md',
     icon: path.resolve(appDir, 'assets/icon'),

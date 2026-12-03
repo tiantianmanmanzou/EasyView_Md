@@ -2,17 +2,19 @@ import { copyFilesToSystemClipboard, extractArchive, migrateRenamedHistory } fro
 import { DESKTOP_TAB_CLOSE_SHORTCUT } from '../../../contracts';
 import { captureDesktopHistoryPath, desktopHistory } from '../document/desktopHistory';
 import { extractableArchiveSuffix, isMarkdownFilePath, WORKSPACE_CREATABLE_FILE_TYPES, type WorkspaceCreatableFileTypeId } from '@easyview/contracts';
-import { Menu, clipboard, dialog, shell } from 'electron';
+import { Menu, clipboard, dialog, screen, shell } from 'electron';
+import { once } from 'node:events';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isLocalHtmlPath } from '../browser/browserPolicy';
-import { openBrowserTab, retargetBrowserFile } from '../browser/browserWorkflow';
+import { getBrowserWebContents, openBrowserTab, retargetBrowserFile } from '../browser/browserWorkflow';
 import { normalizeWorkspaceRelativePath } from '@easyview/node-runtime';
 import type { OperationResult } from '@easyview/contracts';
 import type {
   DesktopTab,
   DesktopTabContextCommand,
+  DesktopTabMoveTarget,
   DesktopTabSnapshot,
   DesktopWorkspaceState,
   WorkspaceContextCommand,
@@ -28,6 +30,8 @@ import { WorkspaceWatcher } from './WorkspaceWatcher';
 import { recentFolderStore } from './recentFolders';
 import { explorerExpansionStore } from './explorerExpansion';
 import { tWorkspace } from './workspace.i18n';
+import { pruneNestedWorkspaceRelativePaths, resolveWorkspaceDeleteRelativePaths } from './workspaceDeletePaths';
+export { pruneNestedWorkspaceRelativePaths, resolveWorkspaceDeleteRelativePaths } from './workspaceDeletePaths';
 import { resolvePreviewRoute } from '../../../contracts';
 import {
   documentSessions,
@@ -46,6 +50,7 @@ import {
   sendToWindow,
   setWorkspaceFileClipboard,
   setWorkspaceState,
+  getWorkspaceState,
   showMessageBoxFor,
   success,
   syncTabState,
@@ -53,8 +58,10 @@ import {
   tabSnapshot,
   workspaceCore,
   workspaceRoot,
+  setClosing,
   setWorkspaceWatcher,
   runInWindowContext,
+  windowSessions,
 } from '../host/desktopRuntime';
 import {
   closeAllTabResources,
@@ -63,12 +70,306 @@ import {
   closeTab,
   closeTabIds,
   confirmCloseAll,
+  forceDetachTab,
+  loadEditorTab,
   openWorkspaceEntryTab,
   registerPreviewTab,
+  releasePreviewTabs,
   resolveWorkspaceFilePath,
   stopWatcher,
   watchDocumentSession,
 } from '../document/documentWorkflow';
+import type { DesktopWindowContext } from '../host/windowContext';
+
+type TabNewWindowSeed =
+  | { kind: 'editor'; filePath: string; content: string; rawContent: string; dirty: boolean; pinned?: boolean }
+  | { kind: 'preview'; relativePath: string; pinned?: boolean }
+  | { kind: 'browser'; url: string; relativePath?: string; pinned?: boolean };
+
+function captureTabNewWindowSeed(tab: DesktopTab): TabNewWindowSeed | null {
+  if (tab.kind === 'editor') {
+    const session = documentSessions.get(tab.id);
+    if (!session) return null;
+    return {
+      kind: 'editor',
+      filePath: tab.filePath,
+      content: session.content,
+      rawContent: session.rawContent,
+      dirty: session.dirty,
+      pinned: tab.pinned,
+    };
+  }
+  if (tab.kind === 'preview') {
+    return { kind: 'preview', relativePath: tab.relativePath, pinned: tab.pinned };
+  }
+  if (tab.kind === 'browser') {
+    // Prefer the live guest URL — registry can still say about:blank while the page has navigated.
+    const contents = getBrowserWebContents(tab.id);
+    const live = contents && !contents.isDestroyed() ? contents.getURL() : '';
+    const url = live && live !== 'about:blank' ? live : tab.url;
+    return { kind: 'browser', url, relativePath: tab.relativePath, pinned: tab.pinned };
+  }
+  return null;
+}
+
+async function openSeededTabInCurrentWindow(seed: TabNewWindowSeed): Promise<OperationResult<DesktopTabSnapshot>> {
+  if (seed.kind === 'editor') {
+    const opened = await loadEditorTab(seed.filePath);
+    if (!opened.ok) return opened;
+    const tab = tabRegistry.active();
+    if (tab?.kind !== 'editor') return failure('UNKNOWN', tWorkspace('tabs.moveToNewWindowFailed'));
+    if (seed.pinned) tabRegistry.setPinned(tab.id, true);
+    if (seed.dirty) {
+      const session = documentSessions.get(tab.id);
+      if (session) {
+        session.rawContent = seed.rawContent;
+        session.content = seed.content;
+        session.sync.applySnapshot(session.content, session.sync.snapshot.revision + 1);
+        session.dirty = session.content !== session.diskContent;
+        tabRegistry.setEditorDirty(tab.id, session.dirty);
+        notifyActiveDocument('initial');
+      }
+    }
+    syncTabState();
+    return success(tabSnapshot());
+  }
+  if (seed.kind === 'preview') {
+    const snapshot = await registerPreviewTab(seed.relativePath);
+    if (seed.pinned) {
+      const tab = tabRegistry.active();
+      if (tab?.kind === 'preview') tabRegistry.setPinned(tab.id, true);
+      syncTabState();
+    }
+    return success(snapshot);
+  }
+  const opened = await openBrowserTab({
+    url: seed.url,
+    relativePath: seed.relativePath,
+  });
+  if (!opened.ok) return opened;
+  if (seed.pinned) {
+    const tab = tabRegistry.active();
+    if (tab?.kind === 'browser') tabRegistry.setPinned(tab.id, true);
+    syncTabState();
+  }
+  return opened;
+}
+
+async function bindWorkspaceRootForEditorOnlyWindow(rootPath: string): Promise<OperationResult<DesktopWorkspaceState>> {
+  try {
+    const bound = await workspaceCore.bindRoot(rootPath);
+    const next = setWorkspaceState({
+      rootPath: bound,
+      openTabs: [],
+      activeTabId: null,
+      explorerIconDirectory: '',
+      explorerVisible: false,
+      outlineVisible: false,
+      aiChatVisible: false,
+      versionGuardVisible: false,
+      editorOnly: true,
+      expandedRelativePaths: [],
+    });
+    getWindowContext().editorOnly = true;
+    startWorkspaceWatcher(bound);
+    syncTabState();
+    sendToWindow('workspace.rootChanged', next);
+    return success(next);
+  } catch (error) {
+    return failure('INVALID_ARGUMENT', desktopWorkspaceErrorMessage(error));
+  }
+}
+
+function publishEditorOnlyChrome(): DesktopWorkspaceState {
+  const context = getWindowContext();
+  context.editorOnly = true;
+  const next = setWorkspaceState({
+    explorerVisible: false,
+    outlineVisible: false,
+    aiChatVisible: false,
+    versionGuardVisible: false,
+    editorOnly: true,
+  });
+  sendToWindow('workspace.rootChanged', next);
+  return next;
+}
+
+function clearEditorOnlyChrome(): void {
+  const context = getWindowContext();
+  if (!context.editorOnly && !getWorkspaceState().editorOnly) return;
+  context.editorOnly = false;
+  const next = setWorkspaceState({ editorOnly: false });
+  sendToWindow('workspace.rootChanged', next);
+}
+
+/** Close a tear-off window once its last tab has been moved elsewhere. */
+function maybeCloseEmptyEditorOnlyWindow(): void {
+  const context = getWindowContext();
+  if (!context.editorOnly) return;
+  const hasTabs = tabSnapshot().groups.some((group) => group.tabs.length > 0);
+  if (hasTabs) return;
+  const window = context.window;
+  if (!window || window.isDestroyed()) return;
+  setClosing(true);
+  window.close();
+}
+
+async function openSeedInWindowContext(
+  context: DesktopWindowContext,
+  seed: TabNewWindowSeed,
+  rootPath: string | null,
+  editorOnly: boolean,
+): Promise<OperationResult<DesktopTabSnapshot>> {
+  return runInWindowContext(context, async () => {
+    if (editorOnly) {
+      if (rootPath) {
+        const bound = await bindWorkspaceRootForEditorOnlyWindow(rootPath);
+        if (!bound.ok) return bound;
+      } else {
+        publishEditorOnlyChrome();
+      }
+    } else if (rootPath && workspaceRoot() !== rootPath) {
+      const folder = await openWorkspaceFolder(rootPath);
+      if (!folder.ok) return folder;
+    } else {
+      clearEditorOnlyChrome();
+    }
+    return openSeededTabInCurrentWindow(seed);
+  });
+}
+
+/**
+ * VS Code Move / Copy into New Window, and drag tear-off / merge-back:
+ * - Drag drop over another EasyView window → move/copy the tab into that window.
+ * - Drag drop back on the source window → cancel (no-op).
+ * - Drag drop on the desktop / menu command → open an editor-only auxiliary window.
+ */
+export async function moveOrCopyTabToNewWindow(
+  tabId: string,
+  mode: 'move' | 'copy',
+  options?: { allowMerge?: boolean },
+): Promise<OperationResult<DesktopTabSnapshot>> {
+  const allowMerge = options?.allowMerge !== false;
+  const sourceContext = getWindowContext();
+  const tab = tabRegistry.get(tabId);
+  if (!tab) return failure('NOT_FOUND', tWorkspace('tabs.notFound'));
+  if (tab.kind === 'history') return failure('INVALID_ARGUMENT', tWorkspace('tabs.historyNewWindowUnsupported'));
+
+  if (mode === 'move' && tab.kind === 'preview' && tab.dirty) {
+    if (!(await releasePreviewTabs([tabId]))) {
+      return failure('CANCELLED', tWorkspace('tabs.closeCancelled'));
+    }
+  }
+
+  const seed = captureTabNewWindowSeed(tab);
+  if (!seed) return failure('NOT_FOUND', tWorkspace('tabs.moveToNewWindowFailed'));
+  const rootPath = workspaceRoot();
+  const sourceWindow = sourceContext.window ?? null;
+
+  const { createNewWindow, findBrowserWindowAtScreenPoint } = await import('../window/windowService');
+  const { windowBoundsContainPoint } = await import('../window/windowHitTest');
+  if (allowMerge) {
+    const point = screen.getCursorScreenPoint();
+    const dropWindow = findBrowserWindowAtScreenPoint(point, sourceWindow);
+    if (dropWindow) {
+      const destination = windowSessions.fromWebContents(dropWindow.webContents);
+      if (!destination) return failure('UNKNOWN', tWorkspace('tabs.moveToNewWindowFailed'));
+      const opened = await openSeedInWindowContext(
+        destination.context,
+        seed,
+        rootPath,
+        destination.context.editorOnly,
+      );
+      if (!opened.ok) return opened;
+      if (mode === 'move') {
+        await runInWindowContext(sourceContext, async () => {
+          await forceDetachTab(tabId);
+          maybeCloseEmptyEditorOnlyWindow();
+        });
+      }
+      if (!dropWindow.isDestroyed()) {
+        dropWindow.show();
+        dropWindow.focus();
+      }
+      return runInWindowContext(sourceContext, () => success(tabSnapshot()));
+    }
+    // Released back over the source window without a drop target → cancel tear-off.
+    if (sourceWindow && !sourceWindow.isDestroyed() && windowBoundsContainPoint(sourceWindow.getBounds(), point)) {
+      return success(tabSnapshot());
+    }
+  }
+
+  // Fresh window id (no workspaceRoot) so two windows of the same folder do not share state files.
+  const window = await createNewWindow({ editorOnly: true });
+  const destination = windowSessions.fromWebContents(window.webContents);
+  if (!destination) return failure('UNKNOWN', tWorkspace('tabs.moveToNewWindowFailed'));
+  if (window.webContents.isLoading()) await once(window.webContents, 'did-finish-load');
+  // Wait until createWindow's ready-to-show has finished so our placement is not overwritten.
+  await new Promise<void>((resolve) => {
+    if (window.isDestroyed() || window.isVisible()) {
+      resolve();
+      return;
+    }
+    const done = (): void => {
+      window.removeListener('ready-to-show', done);
+      window.removeListener('show', done);
+      resolve();
+    };
+    window.once('ready-to-show', done);
+    window.once('show', done);
+    queueMicrotask(() => { if (window.isDestroyed() || window.isVisible()) done(); });
+  });
+
+  if (!window.isDestroyed()) {
+    const { hideTabTearOffPreview } = await import('../window/tabTearOffPreview');
+    hideTabTearOffPreview();
+    const bounds = sourceWindow && !sourceWindow.isDestroyed()
+      ? sourceWindow.getBounds()
+      : { width: 1200, height: 800 };
+    const width = Math.max(720, Math.round(bounds.width * 0.72));
+    const height = Math.max(520, Math.round(bounds.height * 0.78));
+    // Drop where the cursor stayed (VS Code): clamp into the nearest display work area.
+    const point = screen.getCursorScreenPoint();
+    const { workArea } = screen.getDisplayNearestPoint(point);
+    const x = Math.min(
+      Math.max(point.x - 48, workArea.x),
+      workArea.x + Math.max(0, workArea.width - width),
+    );
+    const y = Math.min(
+      Math.max(point.y - 24, workArea.y),
+      workArea.y + Math.max(0, workArea.height - height),
+    );
+    const { clampWindowBoundsToDisplays, persistWindowBoundsForContext } = await import('../window/windowService');
+    const placed = clampWindowBoundsToDisplays({ x, y, width, height });
+    window.setBounds({
+      x: placed.x ?? x,
+      y: placed.y ?? y,
+      width: placed.width,
+      height: placed.height,
+    });
+    persistWindowBoundsForContext(destination.context, window);
+    void destination.context.appStateStore?.flush().catch(() => { /* best-effort */ });
+  }
+
+  const opened = await openSeedInWindowContext(destination.context, seed, rootPath, true);
+  if (!opened.ok) {
+    if (!window.isDestroyed()) window.close();
+    return opened;
+  }
+
+  if (mode === 'move') {
+    await runInWindowContext(sourceContext, async () => {
+      await forceDetachTab(tabId);
+      maybeCloseEmptyEditorOnlyWindow();
+    });
+  }
+
+  if (!window.isDestroyed()) {
+    window.show();
+    window.focus();
+  }
+  return runInWindowContext(sourceContext, () => success(tabSnapshot()));
+}
 
 export function stopWorkspaceWatcher(): void {
   getWorkspaceWatcher()?.stop();
@@ -129,8 +430,11 @@ export async function openWorkspaceFolder(folderPath?: string): Promise<Operatio
       setWorkspaceFileClipboard(null);
     }
     const rootPath = await workspaceCore.bindRoot(candidateRoot);
+    // Opening a folder always promotes an auxiliary tear-off into a full workbench window.
+    getWindowContext().editorOnly = false;
     const next = setWorkspaceState({
       rootPath, openTabs: [], activeTabId: null, explorerIconDirectory: '', explorerVisible: true,
+      editorOnly: false,
       expandedRelativePaths: await explorerExpansionStore().get(rootPath),
     });
     startWorkspaceWatcher(rootPath);
@@ -235,7 +539,29 @@ export async function executeTabContextCommand(tabId: string, command: DesktopTa
     if (created?.kind === 'editor') notifyActiveDocument('initial');
     return success(tabSnapshot());
   }
-  return failure('DEPENDENCY_MISSING', tWorkspace('tabs.moveToNewWindowUnsupported'));
+  if (command === 'moveNewWindow') return moveOrCopyTabToNewWindow(tabId, 'move', { allowMerge: false });
+  if (command === 'copyNewWindow') return moveOrCopyTabToNewWindow(tabId, 'copy', { allowMerge: false });
+  return failure('INVALID_ARGUMENT', tWorkspace('tabs.notFound'));
+}
+
+/** VS Code drag-move: relocate a tab into another group, a new split, or a new window. */
+export async function moveTab(tabId: string, target: DesktopTabMoveTarget): Promise<OperationResult<DesktopTabSnapshot>> {
+  if (!tabRegistry.get(tabId)) return failure('NOT_FOUND', tWorkspace('tabs.moveFailed'));
+  if (target.kind === 'newWindow') return moveOrCopyTabToNewWindow(tabId, 'move', { allowMerge: true });
+  if (!tabSnapshot().splitRenderingAvailable) return failure('INVALID_ARGUMENT', tWorkspace('tabs.splitFailed'));
+
+  if (target.kind === 'group') {
+    if (!tabRegistry.moveToGroup(tabId, target.groupId, target.beforeTabId, target.pinned)) {
+      return failure('NOT_FOUND', tWorkspace('tabs.moveFailed'));
+    }
+  } else if (!tabRegistry.moveSplit(tabId, target.direction, target.anchorGroupId)) {
+    return failure('NOT_FOUND', tWorkspace('tabs.moveFailed'));
+  }
+
+  syncTabState();
+  const active = tabRegistry.active();
+  if (active?.kind === 'editor') notifyActiveDocument('initial');
+  return success(tabSnapshot());
 }
 
 export async function renameWorkspaceEntry(request: WorkspaceRenameRequest): Promise<OperationResult<WorkspaceEntry>> {
@@ -265,35 +591,55 @@ export async function renameWorkspaceEntry(request: WorkspaceRenameRequest): Pro
 }
 
 export async function deleteWorkspaceEntry(request: WorkspaceDeleteRequest, owner = getMainWindow() ?? null): Promise<OperationResult<boolean>> {
+  return deleteWorkspaceEntries(resolveWorkspaceDeleteRelativePaths(request), owner);
+}
+
+export async function deleteWorkspaceEntries(
+  relativePaths: readonly string[],
+  owner = getMainWindow() ?? null,
+): Promise<OperationResult<boolean>> {
   const rootPath = workspaceRoot();
   if (!rootPath) return failure('INVALID_ARGUMENT', tWorkspace('notOpen'));
+  const targets = pruneNestedWorkspaceRelativePaths(relativePaths);
+  if (targets.length === 0) return failure('INVALID_ARGUMENT', tWorkspace('notOpen'));
   try {
-    const paths = workspaceCore.resourcePaths(request.relativePath);
-    const stat = await fs.lstat(paths.absolutePath);
+    const resolved = await Promise.all(targets.map(async (relativePath) => {
+      const paths = workspaceCore.resourcePaths(relativePath);
+      const stat = await fs.lstat(paths.absolutePath);
+      return { relativePath, paths, isDirectory: stat.isDirectory() };
+    }));
     const confirmation = await showMessageBoxFor(owner, {
       type: 'warning',
       buttons: [tWorkspace('delete.moveToTrash'), tWorkspace('delete.cancel')],
       defaultId: 0,
       cancelId: 1,
-      message: tWorkspace('delete.message', { name: path.basename(paths.absolutePath) }),
-      detail: tWorkspace('delete.detail'),
+      message: resolved.length === 1
+        ? tWorkspace('delete.message', { name: path.basename(resolved[0].paths.absolutePath) })
+        : tWorkspace('delete.messageMany', { count: resolved.length }),
+      detail: resolved.length === 1 ? tWorkspace('delete.detail') : tWorkspace('delete.detailMany'),
     });
     if (confirmation.response !== 0) return failure('CANCELLED', tWorkspace('delete.cancelled'));
 
     const affectedTabs = tabSnapshot().groups.flatMap((group) => group.tabs).filter((tab) => {
-      if (tab.kind === 'editor') {
-        const key = filePathKey(tab.filePath);
-        const targetKey = filePathKey(paths.absolutePath);
-        return key === targetKey || (stat.isDirectory() && key.startsWith(`${targetKey}${path.sep}`));
-      }
-      const relative = tab.kind === 'browser' ? tab.relativePath : tab.relativePath;
-      if (!relative) return false;
-      const normalized = relative.replace(/\\/g, '/');
-      return normalized === request.relativePath || (stat.isDirectory() && normalized.startsWith(`${request.relativePath}/`));
+      return resolved.some(({ relativePath, paths, isDirectory }) => {
+        if (tab.kind === 'editor') {
+          const key = filePathKey(tab.filePath);
+          const targetKey = filePathKey(paths.absolutePath);
+          return key === targetKey || (isDirectory && key.startsWith(`${targetKey}${path.sep}`));
+        }
+        const relative = tab.relativePath;
+        if (!relative) return false;
+        const normalized = relative.replace(/\\/g, '/');
+        return normalized === relativePath || (isDirectory && normalized.startsWith(`${relativePath}/`));
+      });
     });
-    if (!(await closeTabIds([...new Set(affectedTabs.map((tab) => tab.id))]))) return failure('CANCELLED', tWorkspace('delete.cancelled'));
-    await workspaceCore.delete({ relativePath: request.relativePath, options: { useTrash: true, recursive: true } });
-    sendToWindow('workspace.changed', [workspaceCore.parentRelativePath(request.relativePath)]);
+    if (!(await closeTabIds([...new Set(affectedTabs.map((tab) => tab.id))]))) {
+      return failure('CANCELLED', tWorkspace('delete.cancelled'));
+    }
+    for (const { relativePath } of resolved) {
+      await workspaceCore.delete({ relativePath, options: { useTrash: true, recursive: true } });
+    }
+    sendToWindow('workspace.changed', [...new Set(resolved.map(({ relativePath }) => workspaceCore.parentRelativePath(relativePath)))]);
     return success(true);
   } catch (error) {
     return failure('UNKNOWN', desktopWorkspaceErrorMessage(error));
@@ -525,13 +871,17 @@ export function showWorkspaceContextMenu(
       return;
     }
     if (command === 'delete') {
-      void deleteWorkspaceEntry({ relativePath }, owner).then((result) => {
+      void deleteWorkspaceEntries(targets, owner).then((result) => {
         if (!result.ok && result.code !== 'CANCELLED') void showMessageBoxFor(owner, { type: 'error', message: result.message });
       });
       return;
     }
     if (command === 'customizeIcon') {
       sender.send('workspace.contextCommand', 'customizeIcon', relativePath);
+      return;
+    }
+    if (command === 'expandNextLevel') {
+      sender.send('workspace.contextCommand', 'expandNextLevel', relativePath);
       return;
     }
     if (command === 'openPreview') { void openWorkspacePreview(relativePath); return; }
@@ -578,8 +928,15 @@ export function showWorkspaceContextMenu(
     },
     { type: 'separator' },
   ] : [];
-  const customizeIconItems: Electron.MenuItemConstructorOptions[] = isDirectory && !isRoot ? [
-    { label: tWorkspace('menu.customizeIcon'), click: () => run('customizeIcon') },
+  const directoryActionItems: Electron.MenuItemConstructorOptions[] = isDirectory ? [
+    {
+      label: tWorkspace('menu.expandNextLevel'),
+      // Display-only hint (not a real accelerator).
+      accelerator: tWorkspace('menu.expandNextLevelHint'),
+      registerAccelerator: false,
+      click: () => run('expandNextLevel'),
+    },
+    ...(isRoot ? [] : [{ label: tWorkspace('menu.customizeIcon'), click: () => run('customizeIcon') }]),
     { type: 'separator' },
   ] : [];
   const template: Electron.MenuItemConstructorOptions[] = [
@@ -590,7 +947,7 @@ export function showWorkspaceContextMenu(
     ...(isFile && extractableArchiveSuffix(relativePath) ? [{ label: tWorkspace('menu.extractArchive'), click: () => run('extractArchive') }] : []),
     { label: tWorkspace(process.platform === 'darwin' ? 'menu.revealInFinder' : 'menu.revealInFileExplorer'), click: () => run('reveal') },
     { type: 'separator' },
-    ...customizeIconItems,
+    ...directoryActionItems,
     { label: tWorkspace('menu.copy'), accelerator: 'CmdOrCtrl+C', enabled: !isRoot, click: () => run('copy') },
     { label: tWorkspace('menu.copyFile'), enabled: !isRoot, click: () => run('copyFile') },
     { label: tWorkspace('menu.paste'), accelerator: 'CmdOrCtrl+V', enabled: canPaste, click: () => run('paste') },
@@ -634,7 +991,8 @@ export function showTabContextMenu(sender: Electron.WebContents, tabId: string):
       { label: tWorkspace('tabMenu.splitLeft'), enabled: splitEnabled, click: () => run('splitLeft') },
       { label: tWorkspace('tabMenu.splitRight'), enabled: splitEnabled, click: () => run('splitRight') },
       { type: 'separator' },
-      { label: tWorkspace('tabMenu.moveNewWindow'), enabled: splitEnabled, click: () => run('moveNewWindow') },
+      { label: tWorkspace('tabMenu.moveNewWindow'), enabled: tab.kind !== 'history', click: () => run('moveNewWindow') },
+      { label: tWorkspace('tabMenu.copyNewWindow'), enabled: tab.kind !== 'history', click: () => run('copyNewWindow') },
     ] },
   ], { window: rendererWindow(sender) ?? undefined });
 }

@@ -39,7 +39,12 @@ import {
   showOperationError,
 } from '../../application/document/documentWorkflow';
 import { handleEditorMessage } from '../../application/editor/editorMessageHandler';
-import { createMenu, createNewWindow } from '../../application/window/windowService';
+import {
+  createMenu,
+  createNewWindow,
+  discardPendingSessionWindowRestore,
+  restoreSessionWindowsAfterWelcome,
+} from '../../application/window/windowService';
 import {
   activeEditorTab,
   archivePreviewService,
@@ -50,6 +55,7 @@ import {
   isRecord,
   javaDecompileService,
   getMainWindow,
+  getWindowContext,
   getWindowContextForSender,
   previewFailure,
   previewSessions,
@@ -68,9 +74,11 @@ import {
 import { desktopWorkspaceErrorMessage } from '../../application/workspace/DesktopWorkspaceCore';
 import {
   copyWorkspaceEntryToClipboard,
-  deleteWorkspaceEntry,
+  deleteWorkspaceEntries,
   importExternalWorkspaceEntries,
+  resolveWorkspaceDeleteRelativePaths,
   executeTabContextCommand,
+  moveTab,
   extractArchiveFile,
   openWorkspaceFolder,
   openWorkspacePreview,
@@ -299,6 +307,20 @@ export function registerDesktopIpc(): void {
     return success(true);
   });
 
+  registerHandle('app.restoreSessionWindows', async (event) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    await restoreSessionWindowsAfterWelcome();
+    return success(true);
+  });
+
+  registerHandle('app.discardSessionWindowRestore', async (event) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    discardPendingSessionWindowRestore();
+    return success(true);
+  });
+
   registerHandle('tabs.getState', (event) => {
     const denied = assertTrustedRenderer(event);
     if (denied) return denied;
@@ -386,12 +408,19 @@ export function registerDesktopIpc(): void {
     return zoomBrowserPage(tabId, delta);
   });
 
-  registerHandle('browser.findInPage', (event, tabId: unknown, query: unknown) => {
+  registerHandle('browser.findInPage', (event, tabId: unknown, query: unknown, options: unknown) => {
     const denied = assertTrustedRenderer(event);
     if (denied) return denied;
     if (typeof tabId !== 'string') return failure('INVALID_ARGUMENT', tIpc('tabs.invalidId'));
     if (typeof query !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
-    return findInBrowserPage(tabId, query);
+    let forward: boolean | undefined;
+    let findNext: boolean | undefined;
+    if (options != null && typeof options === 'object' && !Array.isArray(options)) {
+      const record = options as { forward?: unknown; findNext?: unknown };
+      if (typeof record.forward === 'boolean') forward = record.forward;
+      if (typeof record.findNext === 'boolean') findNext = record.findNext;
+    }
+    return findInBrowserPage(tabId, query, { forward, findNext });
   });
 
   registerHandle('browser.menu.page', async (event, tabId: unknown, page: unknown, anchor: unknown) => {
@@ -455,12 +484,17 @@ export function registerDesktopIpc(): void {
     return showBrowserExtensionsMenu(point);
   });
 
-  registerHandle('browser.extensions.activate', async (event, tabId: unknown, extensionId: unknown) => {
+  registerHandle('browser.extensions.activate', async (event, tabId: unknown, extensionId: unknown, anchor: unknown) => {
     const denied = assertTrustedRenderer(event);
     if (denied) return denied;
     if (typeof tabId !== 'string' || !tabId) return failure('INVALID_ARGUMENT', tBrowser('notFound'));
     if (typeof extensionId !== 'string' || !extensionId) return failure('INVALID_ARGUMENT', tBrowser('extensions.empty'));
-    return activateBrowserExtension(getBrowserWebContents(tabId), extensionId);
+    let point: { x: number; y: number } | undefined;
+    if (anchor && typeof anchor === 'object') {
+      const record = anchor as { x?: unknown; y?: unknown };
+      if (typeof record.x === 'number' && typeof record.y === 'number') point = { x: record.x, y: record.y };
+    }
+    return activateBrowserExtension(getBrowserWebContents(tabId), extensionId, point);
   });
 
   registerHandle('browser.extensions.iconMenu', async (event, tabId: unknown, extensionId: unknown, anchor: unknown) => {
@@ -481,6 +515,47 @@ export function registerDesktopIpc(): void {
     if (denied) return denied;
     if (query !== undefined && typeof query !== 'string') return failure('INVALID_ARGUMENT', tBrowser('invalidAddress'));
     return suggestBrowserUrls(typeof query === 'string' ? query : '');
+  });
+
+  registerEvent('browser.omnibox.show', (_event, request: unknown) => {
+    if (!isRecord(request) || typeof request.tabId !== 'string' || !isRecord(request.rect) || !Array.isArray(request.items)) {
+      return;
+    }
+    const rect = request.rect;
+    if (
+      typeof rect.x !== 'number'
+      || typeof rect.y !== 'number'
+      || typeof rect.width !== 'number'
+      || typeof rect.height !== 'number'
+    ) {
+      return;
+    }
+    const items = request.items
+      .filter((item): item is Record<string, unknown> => isRecord(item) && typeof item.url === 'string')
+      .map((item) => ({
+        url: item.url as string,
+        title: typeof item.title === 'string' ? item.title : '',
+        source: typeof item.source === 'string' ? item.source : 'easyview',
+      }));
+    void import('../../application/browser/browserOmniboxOverlay').then(({ showBrowserOmniboxOverlay }) => {
+      showBrowserOmniboxOverlay({
+        tabId: request.tabId as string,
+        rect: {
+          x: rect.x as number,
+          y: rect.y as number,
+          width: rect.width as number,
+          height: rect.height as number,
+        },
+        items,
+        selectedIndex: typeof request.selectedIndex === 'number' ? request.selectedIndex : 0,
+      });
+    });
+  });
+
+  registerEvent('browser.omnibox.hide', () => {
+    void import('../../application/browser/browserOmniboxOverlay').then(({ hideBrowserOmniboxOverlay }) => {
+      hideBrowserOmniboxOverlay();
+    });
   });
 
   registerHandle('browser.history.refreshLocal', async (event) => {
@@ -625,6 +700,51 @@ export function registerDesktopIpc(): void {
       return failure('INVALID_ARGUMENT', tIpc('tabs.invalidContextCommand'));
     }
     return executeTabContextCommand(request.tabId, request.command as DesktopTabContextCommand);
+  });
+
+  registerHandle('tabs.move', async (event, request: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (!isRecord(request) || typeof request.tabId !== 'string' || !isRecord(request.target)) {
+      return failure('INVALID_ARGUMENT', tIpc('tabs.invalidContextCommand'));
+    }
+    const target = request.target;
+    if (target.kind === 'group' && typeof target.groupId === 'string') {
+      return moveTab(request.tabId, {
+        kind: 'group',
+        groupId: target.groupId,
+        beforeTabId: typeof target.beforeTabId === 'string' ? target.beforeTabId : null,
+        ...(typeof target.pinned === 'boolean' ? { pinned: target.pinned } : {}),
+      });
+    }
+    if (
+      target.kind === 'split'
+      && typeof target.anchorGroupId === 'string'
+      && (target.direction === 'up' || target.direction === 'down' || target.direction === 'left' || target.direction === 'right')
+    ) {
+      return moveTab(request.tabId, {
+        kind: 'split',
+        direction: target.direction,
+        anchorGroupId: target.anchorGroupId,
+      });
+    }
+    if (target.kind === 'newWindow') {
+      return moveTab(request.tabId, { kind: 'newWindow' });
+    }
+    return failure('INVALID_ARGUMENT', tIpc('tabs.invalidContextCommand'));
+  });
+
+  registerEvent('tabs.tearOffPreview.show', (_event, label: unknown) => {
+    const text = typeof label === 'string' ? label : '';
+    void import('../../application/window/tabTearOffPreview').then(({ showTabTearOffPreview }) => {
+      showTabTearOffPreview(text);
+    });
+  });
+
+  registerEvent('tabs.tearOffPreview.hide', () => {
+    void import('../../application/window/tabTearOffPreview').then(({ hideTabTearOffPreview }) => {
+      hideTabTearOffPreview();
+    });
   });
 
   registerHandle('preview.open', async (event, request: unknown) => {
@@ -847,6 +967,10 @@ export function registerDesktopIpc(): void {
     const denied = assertTrustedRenderer(event);
     if (denied) return denied;
     if (!isRecord(value)) return failure('INVALID_ARGUMENT', tIpc('workspace.invalidState'));
+    const explorerVisible = typeof value.explorerVisible === 'boolean' ? value.explorerVisible : getWorkspaceState().explorerVisible;
+    // Showing IndexArea in a tear-off window promotes it back to a full workbench.
+    const promoteWorkbench = explorerVisible && getWorkspaceState().editorOnly === true;
+    if (promoteWorkbench) getWindowContext().editorOnly = false;
     const next = setWorkspaceState({
       expandedRelativePaths: Array.isArray(value.expandedRelativePaths)
         ? value.expandedRelativePaths.filter((item): item is string => typeof item === 'string')
@@ -856,11 +980,12 @@ export function registerDesktopIpc(): void {
       versionGuardVisible: typeof value.versionGuardVisible === 'boolean' ? value.versionGuardVisible : getWorkspaceState().versionGuardVisible,
       aiChatVisible: typeof value.aiChatVisible === 'boolean' ? value.aiChatVisible : getWorkspaceState().aiChatVisible,
       versionGuardWidth: typeof value.versionGuardWidth === 'number' ? Math.max(280, Math.min(8000, value.versionGuardWidth)) : getWorkspaceState().versionGuardWidth,
-      explorerVisible: typeof value.explorerVisible === 'boolean' ? value.explorerVisible : getWorkspaceState().explorerVisible,
+      explorerVisible,
       outlineVisible: typeof value.outlineVisible === 'boolean' ? value.outlineVisible : getWorkspaceState().outlineVisible,
       explorerWidth: typeof value.explorerWidth === 'number' ? value.explorerWidth : getWorkspaceState().explorerWidth,
       outlineWidth: typeof value.outlineWidth === 'number' ? value.outlineWidth : getWorkspaceState().outlineWidth,
       ...(value.panelLayout !== undefined ? { panelLayout: normalizeDesktopPanelLayout(value.panelLayout) } : {}),
+      ...(promoteWorkbench ? { editorOnly: false } : {}),
     });
     if (next.rootPath) {
       void explorerExpansionStore().remember(next.rootPath, next.expandedRelativePaths)
@@ -957,6 +1082,29 @@ export function registerDesktopIpc(): void {
   booleanWorkspaceSetting('workspace.getShowDotEntries', 'workspace.setShowDotEntries', () => workspaceCore.getShowDotEntries(), (value) => workspaceCore.setShowDotEntries(value), 'workspace.invalidShowDotEntries');
   booleanWorkspaceSetting('workspace.getShowTimestampHover', 'workspace.setShowTimestampHover', () => workspaceCore.getShowTimestampHover(), (value) => workspaceCore.setShowTimestampHover(value), 'workspace.invalidShowTimestampHover');
 
+  registerHandle('workspace.getTabPanelVisibility', (event, key: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (!workspaceRoot()) return failure('INVALID_ARGUMENT', tIpc('workspace.notOpen'));
+    if (typeof key !== 'string' || !key) return failure('INVALID_ARGUMENT', tIpc('workspace.invalidState'));
+    return success(workspaceCore.getTabPanelVisibility(key));
+  });
+
+  registerHandle('workspace.setTabPanelVisibility', (event, request: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (!workspaceRoot()) return failure('INVALID_ARGUMENT', tIpc('workspace.notOpen'));
+    if (!isRecord(request) || typeof request.key !== 'string' || !request.key || !isRecord(request.visibility)) {
+      return failure('INVALID_ARGUMENT', tIpc('workspace.invalidState'));
+    }
+    const visibility = request.visibility;
+    return success(workspaceCore.setTabPanelVisibility(request.key, {
+      explorerVisible: visibility.explorerVisible === true,
+      versionGuardVisible: visibility.versionGuardVisible === true,
+      aiChatVisible: visibility.aiChatVisible === true,
+    }));
+  });
+
   registerHandle('workspace.create', async (event, request: WorkspaceCreateRequest) => {
     const denied = assertTrustedRenderer(event);
     if (denied) return denied;
@@ -1027,8 +1175,12 @@ export function registerDesktopIpc(): void {
   registerHandle('workspace.delete', async (event, request: WorkspaceDeleteRequest) => {
     const denied = assertTrustedRenderer(event);
     if (denied) return denied;
-    if (!request || typeof request.relativePath !== 'string') return failure('INVALID_ARGUMENT', tIpc('workspace.invalidDelete'));
-    return deleteWorkspaceEntry(request, rendererWindow(event.sender));
+    if (!request || typeof request !== 'object') return failure('INVALID_ARGUMENT', tIpc('workspace.invalidDelete'));
+    const relativePaths = resolveWorkspaceDeleteRelativePaths(request);
+    if (relativePaths.length === 0 || relativePaths.some((relativePath) => typeof relativePath !== 'string')) {
+      return failure('INVALID_ARGUMENT', tIpc('workspace.invalidDelete'));
+    }
+    return deleteWorkspaceEntries(relativePaths, rendererWindow(event.sender));
   });
 
   registerHandle('workspace.copyClipboard', (event, relativePaths: unknown) => {

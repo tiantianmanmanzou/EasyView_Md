@@ -26,19 +26,32 @@ describe('wheelEventToPixels', () => {
   });
 });
 
+function mountSheet(): {
+  mount: HTMLElement;
+  overlayer: HTMLElement;
+  vertical: HTMLElement;
+  horizontal: HTMLElement;
+} {
+  const mount = document.createElement('div');
+  const sheet = document.createElement('div');
+  sheet.className = 'x-spreadsheet';
+  const overlayer = document.createElement('div');
+  overlayer.className = 'x-spreadsheet-overlayer';
+  const vertical = document.createElement('div');
+  vertical.className = 'x-spreadsheet-scrollbar vertical';
+  Object.defineProperty(vertical, 'scrollTop', { value: 0, writable: true, configurable: true });
+  const horizontal = document.createElement('div');
+  horizontal.className = 'x-spreadsheet-scrollbar horizontal';
+  Object.defineProperty(horizontal, 'scrollLeft', { value: 0, writable: true, configurable: true });
+  sheet.append(overlayer, vertical, horizontal);
+  mount.append(sheet);
+  document.body.append(mount);
+  return { mount, overlayer, vertical, horizontal };
+}
+
 describe('attachSpreadsheetWheelNormalization pinch zoom', () => {
   it('routes ctrl+wheel to onZoomDelta instead of scrolling', () => {
-    const mount = document.createElement('div');
-    const sheet = document.createElement('div');
-    sheet.className = 'x-spreadsheet';
-    const overlayer = document.createElement('div');
-    overlayer.className = 'x-spreadsheet-overlayer';
-    const vertical = document.createElement('div');
-    vertical.className = 'x-spreadsheet-scrollbar vertical';
-    Object.defineProperty(vertical, 'scrollTop', { value: 0, writable: true });
-    sheet.append(overlayer, vertical);
-    mount.append(sheet);
-    document.body.append(mount);
+    const { mount, overlayer, vertical } = mountSheet();
     const zooms: number[] = [];
     const dispose = attachSpreadsheetWheelNormalization(mount, { onZoomDelta: (d) => zooms.push(d) });
     // happy-dom may ignore WheelEventInit.ctrlKey; force it on the instance.
@@ -47,6 +60,21 @@ describe('attachSpreadsheetWheelNormalization pinch zoom', () => {
     overlayer.dispatchEvent(evt);
     expect(zooms).toEqual([40]);
     expect(vertical.scrollTop).toBe(0);
+    dispose();
+    mount.remove();
+  });
+
+  it('applies horizontal and vertical deltas together after rAF', async () => {
+    const { mount, overlayer, vertical, horizontal } = mountSheet();
+    const dispose = attachSpreadsheetWheelNormalization(mount);
+    overlayer.dispatchEvent(new WheelEvent('wheel', {
+      deltaX: 30, deltaY: 12, bubbles: true, cancelable: true,
+    }));
+    expect(horizontal.scrollLeft).toBe(0);
+    expect(vertical.scrollTop).toBe(0);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(horizontal.scrollLeft).toBe(30);
+    expect(vertical.scrollTop).toBe(12);
     dispose();
     mount.remove();
   });

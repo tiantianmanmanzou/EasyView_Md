@@ -9,6 +9,11 @@ import {
   type XlsxCell,
 } from '@easyview/ooxml-xlsx';
 import { validateSheetXml, pxToExcelColumnWidth, pxToExcelRowPoints } from './xSpreadsheetBridge';
+import {
+  SPREADSHEET_MAX_EXPANDED_BYTES,
+  SPREADSHEET_MAX_SHEETS,
+  SPREADSHEET_MAX_SHEET_BYTES,
+} from './spreadsheetBudget';
 import { sheetXmlToXsSheet } from './ooxmlSheetToXs';
 import { appendXsStyle, cellXfNumFmtId } from './stylesWrite';
 import type { XsCell, XsCellStyle, XsSheetData } from './xSpreadsheetTypes';
@@ -37,7 +42,7 @@ export class LazyWorkbook {
     for (const entry of Object.values(zip.files)) {
       if (entry.dir) continue;
       const size = (entry as unknown as { _data: { uncompressedSize: number } })._data.uncompressedSize;
-      if (!Number.isSafeInteger(size) || size < 0 || (expanded += size) > 128 * 1024 * 1024 || (/^xl\/worksheets\/[^/]+\.xml$/.test(entry.name) && size > 32 * 1024 * 1024)) throw new Error(tPreview('spreadsheet.tooComplex'));
+      if (!Number.isSafeInteger(size) || size < 0 || (expanded += size) > SPREADSHEET_MAX_EXPANDED_BYTES || (/^xl\/worksheets\/[^/]+\.xml$/.test(entry.name) && size > SPREADSHEET_MAX_SHEET_BYTES)) throw new Error(tPreview('spreadsheet.tooComplex'));
     }
     const xml = await zip.file('xl/workbook.xml')!.async('string');
     const rels = await zip.file('xl/_rels/workbook.xml.rels')!.async('string');
@@ -48,7 +53,7 @@ export class LazyWorkbook {
       const path = decodeURIComponent(new URL(target, 'https://xlsx.invalid/xl/').pathname.slice(1));
       return { id: attr(element, 'sheetId'), name: decode(attr(element, 'name')), path, element };
     });
-    if (!sheets.length || sheets.length > 32) throw new Error(tPreview('spreadsheet.tooComplex'));
+    if (!sheets.length || sheets.length > SPREADSHEET_MAX_SHEETS) throw new Error(tPreview('spreadsheet.tooComplex'));
     const active = Math.min(sheets.length - 1, Number(attr(section(xml, 'bookViews'), 'activeTab')) || 0);
     return new LazyWorkbook(zip, sheets, active, xml);
   }

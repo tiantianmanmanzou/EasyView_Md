@@ -400,6 +400,86 @@ export class DesktopTabRegistry {
     return cloneGroup(group);
   }
 
+  /**
+   * VS Code drag-to-edge: move the tab into a new group beside `anchorGroupId`.
+   * No-op when the tab is alone in its group and the anchor is that same group
+   * (moving it out would collapse the split immediately).
+   */
+  moveSplit(
+    tabId: string,
+    direction: DesktopSplitDirection,
+    anchorGroupId: string,
+    newGroupId: string = randomUUID(),
+  ): DesktopEditorGroupSnapshot | null {
+    const sourceGroup = this.mutableGroupForTab(tabId);
+    const tab = sourceGroup?.tabs.find((candidate) => candidate.id === tabId);
+    if (!sourceGroup || !tab || !this.groups.has(anchorGroupId)) return null;
+    if (sourceGroup.tabs.length === 1 && sourceGroup.id === anchorGroupId) return null;
+
+    closeFromGroup(sourceGroup, tabId);
+    const group: EditorGroupState = { id: newGroupId, tabs: [tab], activeTabId: tab.id };
+    this.groups.set(group.id, group);
+    this.layout = insertSplit(this.layout, anchorGroupId, group.id, direction);
+    this.removeEmptyGroup(sourceGroup.id);
+    this.activeGroupId = group.id;
+    return cloneGroup(group);
+  }
+
+  /**
+   * VS Code drag onto a tab strip / editor center: reorder in-group or move across groups.
+   * Dropping on the pinned strip pins the tab; dropping on the regular strip unpins it.
+   */
+  moveToGroup(
+    tabId: string,
+    targetGroupId: string,
+    beforeTabId?: string | null,
+    pinned?: boolean,
+  ): DesktopTab | null {
+    const sourceGroup = this.mutableGroupForTab(tabId);
+    const tab = sourceGroup?.tabs.find((candidate) => candidate.id === tabId);
+    const target = this.groups.get(targetGroupId);
+    if (!sourceGroup || !tab || !target) return null;
+
+    const wantPinned = resolveDropPinned(target.tabs, tab, beforeTabId, pinned);
+    if (sourceGroup.id === targetGroupId) {
+      const from = target.tabs.findIndex((candidate) => candidate.id === tabId);
+      if (from < 0) return null;
+      let insertAt = beforeTabId
+        ? target.tabs.findIndex((candidate) => candidate.id === beforeTabId)
+        : target.tabs.length;
+      if (insertAt < 0) insertAt = target.tabs.length;
+      const pinChanged = wantPinned !== !!tab.pinned;
+      if (!pinChanged && (insertAt === from || insertAt === from + 1)) {
+        this.activeGroupId = targetGroupId;
+        target.activeTabId = tabId;
+        return cloneTab(tab);
+      }
+      const [moved] = target.tabs.splice(from, 1);
+      if (!moved) return null;
+      applyTabPinned(moved, wantPinned);
+      if (insertAt > from) insertAt -= 1;
+      insertAt = clampTabInsertIndex(target.tabs, moved, insertAt);
+      target.tabs.splice(insertAt, 0, moved);
+      this.activeGroupId = targetGroupId;
+      target.activeTabId = tabId;
+      return cloneTab(moved);
+    }
+
+    closeFromGroup(sourceGroup, tabId);
+    applyTabPinned(tab, wantPinned);
+    let insertAt = beforeTabId ? target.tabs.findIndex((candidate) => candidate.id === beforeTabId) : -1;
+    if (insertAt < 0) {
+      insertAt = tab.pinned ? pinnedCount(target.tabs) : target.tabs.length;
+    } else {
+      insertAt = clampTabInsertIndex(target.tabs, tab, insertAt);
+    }
+    target.tabs.splice(insertAt, 0, tab);
+    target.activeTabId = tab.id;
+    this.activeGroupId = targetGroupId;
+    this.removeEmptyGroup(sourceGroup.id);
+    return cloneTab(tab);
+  }
+
   detachTab(tabId: string): DesktopTab | null {
     const tab = this.get(tabId);
     if (!tab) return null;
@@ -461,6 +541,39 @@ function pinnedCount(tabs: readonly DesktopTab[]): number {
   const index = tabs.findIndex((tab) => !tab.pinned);
   return index < 0 ? tabs.length : index;
 }
+
+/** Keep pinned tabs before regular ones when inserting by strip position. */
+function clampTabInsertIndex(tabs: readonly DesktopTab[], tab: DesktopTab, insertAt: number): number {
+  const pinned = pinnedCount(tabs);
+  if (tab.pinned) return Math.min(insertAt, pinned);
+  return Math.max(insertAt, pinned);
+}
+
+function applyTabPinned(tab: DesktopTab, pinned: boolean): void {
+  if (tab.kind === 'history') {
+    delete tab.pinned;
+    return;
+  }
+  if (pinned) tab.pinned = true;
+  else delete tab.pinned;
+}
+
+/** Prefer explicit strip intent; otherwise infer from the tab we insert before. */
+function resolveDropPinned(
+  tabs: readonly DesktopTab[],
+  tab: DesktopTab,
+  beforeTabId: string | null | undefined,
+  pinned: boolean | undefined,
+): boolean {
+  if (tab.kind === 'history') return false;
+  if (typeof pinned === 'boolean') return pinned;
+  if (beforeTabId) {
+    const before = tabs.find((candidate) => candidate.id === beforeTabId);
+    if (before) return !!before.pinned;
+  }
+  return !!tab.pinned;
+}
+
 function cloneTab<T extends DesktopTab>(tab: T): T { return { ...tab }; }
 function cloneGroup(group: EditorGroupState): DesktopEditorGroupSnapshot {
   return { id: group.id, tabs: group.tabs.map(cloneTab), activeTabId: group.activeTabId };

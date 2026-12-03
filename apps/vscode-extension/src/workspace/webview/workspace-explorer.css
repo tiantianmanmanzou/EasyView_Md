@@ -280,40 +280,39 @@ body {
   height: 100%;
   padding: 4px 0;
   scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+/* Both scrollbars stay hidden until the pointer is over the tree (the track is part of the tree, so dragging keeps it visible). */
+.workspace-tree:hover {
   scrollbar-color: color-mix(in srgb, var(--vscode-scrollbarSlider-background, #797979) 85%, transparent) transparent;
 }
 
-.workspace-tree::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.workspace-tree::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--vscode-scrollbarSlider-background, #797979) 85%, transparent);
-  border-radius: 3px;
-}
-
-.workspace-tree::-webkit-scrollbar-thumb:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground, #646464);
-}
-
-.workspace-tree::-webkit-scrollbar-corner {
-  background: transparent;
+/*
+ * Row shell sizes to max(viewport, widest name). Entries stretch to that width so
+ * hover/selection fill covers long text and short rows share the same full bleed.
+ * (A grid track of minmax(100%, max-content) on the scroll container fails: % resolves
+ * as auto and long names overflow the background with overflow:visible.)
+ */
+.workspace-tree:not(.workspace-icon-view) > .workspace-tree-rows {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
 }
 
 .workspace-entry {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
   align-items: center;
+  align-self: stretch;
   box-sizing: border-box;
-  width: 100%;
-  min-width: 100%;
+  width: auto;
+  min-width: 0;
+  max-width: none;
   height: 26px;
-}
-
-.workspace-entry.has-timestamps {
-  grid-template-columns: minmax(0, 1fr) max-content;
+  cursor: pointer;
 }
 
 .workspace-entry:hover {
@@ -322,6 +321,7 @@ body {
 
 .workspace-action,
 .workspace-entry-toggle,
+.workspace-entry-action,
 .workspace-entry-create {
   border: 0;
   color: inherit;
@@ -329,20 +329,16 @@ body {
   cursor: pointer;
 }
 
-.workspace-entry-create:hover {
-  background: var(--vscode-toolbar-hoverBackground);
-}
 
 .workspace-entry-name {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-width: 0;
-  width: auto;
-  max-width: 100%;
+  width: max-content;
+  max-width: none;
   height: 26px;
   margin: 0;
-  overflow: hidden;
+  overflow: visible;
   border: 0;
   padding: 0 2px;
   color: inherit;
@@ -357,7 +353,7 @@ body {
 .workspace-entry-timestamps {
   display: inline-flex;
   align-items: center;
-  justify-self: end;
+  flex: none;
   gap: 8px;
   margin-inline-start: 10px;
   max-width: 42vw;
@@ -487,43 +483,83 @@ body {
 
 .workspace-entry-name > span:not(.workspace-chevron):not(.workspace-entry-icon) {
   flex: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
+  text-overflow: clip;
   white-space: nowrap;
   line-height: 22px;
 }
 
-/* Overlays the row tail on hover so no width is permanently reserved for it. */
-.workspace-entry-create {
-  position: absolute;
-  top: 0;
+/*
+ * Stick to the tree scrollport's right edge so copy actions stay visible while the
+ * shared-width row is wider than the panel (absolute right:0 would sit off-screen).
+ */
+.workspace-entry-actions {
+  --workspace-entry-actions-fill: var(--vscode-list-hoverBackground);
+  position: sticky;
   right: 0;
+  z-index: 2;
   display: none;
-  width: 24px;
-  height: 26px;
+  align-items: stretch;
+  flex: none;
+  gap: 2px;
+  height: 100%;
+  margin: 0 0 0 auto;
+  padding: 0 4px 0 18px;
+  background: linear-gradient(
+    to right,
+    transparent 0,
+    var(--workspace-entry-actions-fill) 16px,
+    var(--workspace-entry-actions-fill) 100%
+  );
+}
+
+.workspace-entry.selected .workspace-entry-actions {
+  --workspace-entry-actions-fill: var(--easyview-list-selection-background);
+}
+
+.workspace-entry:hover .workspace-entry-actions {
+  display: flex;
+}
+
+.workspace-entry-action,
+.workspace-entry-create {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 100%;
   margin: 0;
   padding: 0;
-  background:
-    linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground)),
-    var(--vscode-sideBar-background, var(--vscode-editorWidget-background));
+  flex: none;
+  opacity: .72;
+  color: inherit;
+  background: transparent !important;
+  border-radius: 3px;
+  transition: opacity 80ms ease, color 80ms ease, transform 80ms ease;
 }
 
-.workspace-entry.selected .workspace-entry-create {
-  background: var(--easyview-list-selection-background);
-}
-
-.workspace-entry:hover .workspace-entry-create {
+.workspace-entry-action svg {
   display: block;
 }
 
+.workspace-entry .workspace-entry-action:hover,
 .workspace-entry .workspace-entry-create:hover {
-  background:
-    linear-gradient(var(--vscode-toolbar-hoverBackground), var(--vscode-toolbar-hoverBackground)),
-    var(--vscode-sideBar-background, var(--vscode-editorWidget-background));
+  opacity: 1;
+  background: transparent !important;
 }
 
-.workspace-entry-create-spacer {
-  display: none;
+.workspace-entry .workspace-entry-action:active,
+.workspace-entry .workspace-entry-create:active {
+  opacity: 1;
+  color: var(--vscode-focusBorder, #3794ff);
+  transform: scale(0.88);
+}
+
+.workspace-entry .workspace-entry-action.is-activated,
+.workspace-entry .workspace-entry-create.is-activated {
+  opacity: 1;
+  color: var(--vscode-focusBorder, #3794ff);
+  transform: scale(1.08);
 }
 
 .workspace-create-row {
@@ -689,6 +725,8 @@ body {
 .workspace-tree { font-size: calc(var(--vscode-font-size, 13px) + var(--workspace-font-offset, 0px)); }
 .workspace-entry,
 .workspace-entry-name,
+.workspace-entry-actions,
+.workspace-entry-action,
 .workspace-entry-create,
 .workspace-create-row { height: calc(26px + var(--workspace-font-offset, 0px) * 1.25); }
 .workspace-entry-name,
@@ -946,4 +984,4 @@ body {
 }
 .workspace-icon-tile .workspace-entry-size { margin-inline-start: 0; }
 
-.workspace-entry.has-directory-size:hover .workspace-entry-timestamps { padding-inline-end: 26px; }
+/* Timestamps stay in the content box; entry padding keeps them clear of hover actions. */

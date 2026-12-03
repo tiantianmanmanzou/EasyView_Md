@@ -5,10 +5,9 @@
  * grip selection tracking, focus class management, and serializer.
  */
 
-import { Plugin, PluginKey } from 'prosemirror-state';
+import type { Plugin } from 'prosemirror-state';
 import type { NodeSpec, Schema } from 'prosemirror-model';
 import type { NodeViewConstructor, EditorView } from 'prosemirror-view';
-import { Decoration, DecorationSet } from 'prosemirror-view';
 import { columnResizing, tableEditing } from 'prosemirror-tables';
 import type { EditorHostTransport } from '@easyview/contracts';
 import { Extension, type SerializerNodeHandler } from '../../../editor/EditorExtension';
@@ -215,63 +214,8 @@ export class TableExtension extends Extension {
         })
       ),
       tableEditing(),
-      this.tableFocusPlugin(),
       gripSelectionPlugin(),
       tableKeywordsPlugin(),
     ];
-  }
-
-  // ── Private: Table Focus Plugin ──
-
-  /**
-   * Adds .has-focus class to the table node when the caret is inside it.
-   * Uses Decoration.node() instead of direct DOM mutation to avoid
-   * triggering ProseMirror's MutationObserver → transaction loop.
-   */
-  private tableFocusPlugin(): Plugin {
-    const key = new PluginKey('tableFocus');
-
-    function findFocusedTable(
-      state: import('prosemirror-state').EditorState
-    ): { pos: number; node: import('prosemirror-model').Node } | null {
-      const { $from } = state.selection;
-      for (let d = $from.depth; d > 0; d--) {
-        const node = $from.node(d);
-        if (node.type.name === 'table') {
-          return { pos: $from.before(d), node };
-        }
-      }
-      return null;
-    }
-
-    return new Plugin({
-      key,
-      state: {
-        init(_, state) {
-          const found = findFocusedTable(state);
-          if (!found) return DecorationSet.empty;
-          return DecorationSet.create(state.doc, [
-            Decoration.node(found.pos, found.pos + found.node.nodeSize, {
-              class: 'has-focus',
-            }),
-          ]);
-        },
-        apply(tr, decorationSet, _oldState, newState) {
-          if (!tr.docChanged && !tr.selectionSet) return decorationSet;
-          const found = findFocusedTable(newState);
-          if (!found) return DecorationSet.empty;
-          return DecorationSet.create(newState.doc, [
-            Decoration.node(found.pos, found.pos + found.node.nodeSize, {
-              class: 'has-focus',
-            }),
-          ]);
-        },
-      },
-      props: {
-        decorations(state) {
-          return key.getState(state);
-        },
-      },
-    });
   }
 }

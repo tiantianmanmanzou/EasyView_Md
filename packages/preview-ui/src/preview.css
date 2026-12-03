@@ -301,6 +301,155 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] .preview-root {
   background: var(--easyview-surface-bg) !important;
   background-color: var(--easyview-surface-bg) !important;
 }
+/*
+ * CSV / xls / ods (excel-wrapper): @file-viewer content defaults to overflow:auto, while
+ * e-virt-table already owns scrolling — that stacks two vertical (and often horizontal)
+ * scrollbars. Kill the host scroller here. e-virt-table keeps its default outer track
+ * and stageWidth is forced to the host (see esbuild-spreadsheet.mjs) so the bar sits in
+ * a dedicated edge gutter like x-spreadsheet — not mid-sheet over autofit columns.
+ */
+.preview-universal-viewer .file-viewer-host:has(.excel-wrapper),
+.preview-universal-viewer .file-viewer-web-shell:has(.excel-wrapper) {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+.preview-universal-viewer .file-viewer-web-content:has(.excel-wrapper) {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: auto !important;
+  overflow: hidden !important; /* kill the outer host scroller */
+  overscroll-behavior: none;
+}
+.preview-universal-viewer .excel-wrapper {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  background: var(--easyview-surface-bg, var(--file-viewer-render-surface-background, #fff)) !important;
+}
+.preview-universal-viewer .excel-wrapper .table-wrapper {
+  background: inherit !important;
+}
+.preview-universal-viewer .excel-wrapper .table-host .e-virt-table-stage {
+  border-radius: 0 !important; /* flush to the content edges like xlsx */
+}
+
+/*
+ * CSV bottom chrome → same strip as editable Excel (tabs left, 总行数 + zoom right).
+ * Sheet tabs drop the green “pill”; summary is restyled as the always-on row count.
+ */
+.preview-universal-viewer .excel-wrapper .toolbar {
+  box-sizing: border-box !important;
+  flex: 0 0 calc(var(--preview-toolbar-item-height, 24px) + 1px) !important;
+  min-height: calc(var(--preview-toolbar-item-height, 24px) + 1px) !important;
+  height: calc(var(--preview-toolbar-item-height, 24px) + 1px) !important;
+  max-height: calc(var(--preview-toolbar-item-height, 24px) + 1px) !important;
+  display: flex !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  border-top: 1px solid var(--file-viewer-toolbar-border, var(--vscode-panel-border)) !important;
+  background: var(--file-viewer-bg, var(--vscode-editorWidget-background)) !important;
+  color: var(--file-viewer-button-color, var(--vscode-foreground)) !important;
+  font: 12px/1 var(--vscode-font-family, system-ui) !important;
+}
+.preview-universal-viewer .excel-wrapper .toolbar > .btn-group {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 100% !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none !important;
+  scrollbar-gutter: auto !important;
+  background: transparent !important;
+}
+.preview-universal-viewer .excel-wrapper .toolbar > .btn-group::-webkit-scrollbar {
+  display: none;
+}
+.preview-universal-viewer .excel-wrapper .sheet-tab {
+  flex: none !important;
+  box-sizing: border-box !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 2px 12px !important;
+  border: 0 !important;
+  border-right: 1px solid var(--file-viewer-toolbar-border, var(--vscode-panel-border)) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--file-viewer-button-color, var(--vscode-foreground)) !important;
+  font: inherit !important;
+  font-weight: 500 !important;
+  line-height: calc(var(--preview-toolbar-item-height, 24px) - 4px) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  cursor: pointer !important;
+}
+.preview-universal-viewer .excel-wrapper .sheet-tab:hover {
+  background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground)) !important;
+  color: var(--file-viewer-button-color, var(--vscode-foreground)) !important;
+}
+.preview-universal-viewer .excel-wrapper .sheet-tab.active {
+  border-color: var(--file-viewer-toolbar-border, var(--vscode-panel-border)) !important;
+  background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground)) !important;
+  color: var(--file-viewer-button-color, var(--vscode-foreground)) !important;
+  box-shadow: inset 0 -2px var(--vscode-focusBorder, #3794ff) !important;
+}
+.preview-universal-viewer .excel-wrapper .toolbar > .preview-spreadsheet-footer-end {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  margin-left: auto;
+  min-width: 0;
+}
+.preview-universal-viewer .excel-wrapper .toolbar .preview-spreadsheet-footer-zoom {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+}
+.preview-universal-viewer .excel-wrapper .toolbar .summary {
+  display: flex !important;
+  align-items: center !important;
+  flex: none !important;
+  max-width: none !important;
+  height: 100% !important;
+  padding: 0 10px !important;
+  overflow: hidden !important;
+  color: var(--file-viewer-button-color, var(--vscode-foreground)) !important;
+  font: inherit !important;
+  font-weight: 400 !important;
+  font-variant-numeric: tabular-nums !important;
+  white-space: nowrap !important;
+  text-overflow: ellipsis !important;
+  opacity: 1 !important;
+}
+.preview-universal-viewer .excel-wrapper .toolbar .preview-zoom-controls {
+  margin-left: 0;
+}
+/* Trackpad pans: keep native pixel scrolling, avoid smooth-scroll lag and chain bounce. */
+.preview-universal-viewer .file-viewer-web-content,
+.preview-universal-viewer .pdf-wrapper,
+.preview-word-editor .docx-editor__scroll-container,
+.preview-word-editor .docx-editor-vue__pages-viewport {
+  overscroll-behavior: contain;
+  scroll-behavior: auto;
+}
 .preview-universal-viewer .pdf-nav-pane {
   background: var(--preview-sidebar-bg) !important;
   border-right: 1px solid var(--pdf-nav-border) !important;
@@ -2108,6 +2257,38 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   background: color-mix(in srgb, var(--file-viewer-bg, #fff) 88%, transparent);
   pointer-events: none;
 }
+/*
+ * Excel find: same Word FindReplaceDialog (top-right panel). Host is a positioning
+ * shell only — the dialog paints itself via fixed overlay + --doc-* tokens below.
+ */
+.preview-spreadsheet-find-host {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+.preview-spreadsheet-find-host .docx-find-replace-dialog-overlay,
+.preview-spreadsheet-find-host .docx-find-replace-dialog {
+  pointer-events: auto;
+}
+.preview-spreadsheet-find-toggle svg { width: 16px; height: 16px; }
+/* Map Word dialog tokens onto the spreadsheet chrome palette. */
+.preview-spreadsheet-editor[data-preview-theme] {
+  --doc-surface: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, #252526));
+  --doc-bg: var(--file-viewer-bg, var(--vscode-editor-background, #1e1e1e));
+  --doc-bg-subtle: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, #252526));
+  --doc-bg-hover: var(--file-viewer-button-hover-bg, rgba(128, 128, 128, .22));
+  --doc-bg-input: var(--file-viewer-input-bg, var(--vscode-input-background, #3c3c3c));
+  --doc-text: var(--file-viewer-button-color, var(--vscode-foreground, #ccc));
+  --doc-text-muted: color-mix(in srgb, var(--file-viewer-button-color, var(--vscode-foreground, #ccc)) 72%, transparent);
+  --doc-text-placeholder: color-mix(in srgb, var(--file-viewer-button-color, var(--vscode-foreground, #ccc)) 42%, transparent);
+  --doc-border: var(--file-viewer-toolbar-border, var(--vscode-panel-border, #454545));
+  --doc-border-input: var(--file-viewer-toolbar-border, var(--vscode-panel-border, #454545));
+  --doc-link: var(--vscode-focusBorder, #007fd4);
+  --doc-focus-ring: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 35%, transparent);
+  --doc-error: #f48771;
+  --doc-shadow: rgba(0, 0, 0, .35);
+}
 .preview-spreadsheet-editor .x-spreadsheet-toolbar .x-spreadsheet-icon {
   position: relative !important;
   right: auto !important;
@@ -2653,6 +2834,28 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   min-height: 0;
 }
 .preview-statusbar > .preview-zoom-controls { margin-left: auto; }
+.preview-spreadsheet-footer-end {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  margin-left: auto;
+  min-width: 0;
+}
+.preview-spreadsheet-footer-end > .preview-zoom-controls { margin-left: 0; }
+.preview-spreadsheet-selection-stats {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
+  white-space: nowrap;
+  color: var(--file-viewer-button-color, inherit);
+  opacity: .9;
+  font: inherit;
+}
+.preview-spreadsheet-selection-stats .preview-spreadsheet-row-count {
+  opacity: 1;
+  font-variant-numeric: tabular-nums;
+}
 .preview-spreadsheet-tabs {
   display: flex;
   flex: 1 1 auto;
@@ -3068,12 +3271,56 @@ body.easyview-desktop .preview-word-editor [data-testid='editor-toolbar'] {
 .preview-spreadsheet-editor .x-spreadsheet-toolbar .x-spreadsheet-icon:has(> .color, > .bgcolor, > .line-color) {
   box-sizing: border-box !important;
 }
-/* Value dropdowns (Normal / font / size) read as outlined fields, like the Word bar. */
+/*
+ * Option E · value / arrow split (format · font · size):
+ * Normal = borderless like icon buttons; hover highlights the value block and the
+ * arrow block separately (Office-style split), instead of an outlined field.
+ */
 .preview-spreadsheet-editor.preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-dropdown-title) {
-  border: 1px solid var(--vscode-input-border, var(--vscode-dropdown-border, var(--vscode-panel-border, rgba(128, 128, 128, .45)))) !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  padding: 0 !important;
+  min-width: 0 !important;
 }
-.preview-spreadsheet-editor.preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-dropdown-title):hover {
-  border-color: var(--vscode-focusBorder, var(--vscode-input-border, rgba(128, 128, 128, .45))) !important;
+.preview-spreadsheet-editor.preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-dropdown-title):hover,
+.preview-spreadsheet-editor.preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-dropdown-title).active {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .x-spreadsheet-dropdown-header {
+  display: inline-flex !important;
+  align-items: stretch !important;
+  box-sizing: border-box !important;
+  height: var(--preview-toolbar-control-height, var(--document-toolbar-control, 24px)) !important;
+  gap: 0 !important;
+  border-radius: 4px;
+}
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .x-spreadsheet-dropdown-title {
+  display: inline-flex !important;
+  align-items: center !important;
+  box-sizing: border-box !important;
+  max-width: 108px;
+  padding: 0 6px !important;
+  border-radius: 4px 0 0 4px !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1 !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .x-spreadsheet-dropdown-header > .x-spreadsheet-icon.arrow-right {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+  width: 14px !important;
+  min-width: 14px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 0 4px 4px 0 !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .x-spreadsheet-dropdown-title:hover,
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .x-spreadsheet-dropdown-header > .x-spreadsheet-icon.arrow-right:hover {
+  background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .18))) !important;
 }
 
 /* Sheet tabs scroll sideways only. */

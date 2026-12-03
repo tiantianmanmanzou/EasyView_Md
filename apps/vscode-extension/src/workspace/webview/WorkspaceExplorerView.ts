@@ -16,6 +16,8 @@ import {
   getFolderIconDefinition,
   type FolderIconTheme,
   type FolderIconVariant,
+  collectWorkspaceExpandAllPaths,
+  collectWorkspaceExpandNextLevelPaths,
   filterWorkspaceEntriesByDotVisibility,
   normalizeWorkspaceViewRelativePath as normalizeRelativePath,
   parentOfWorkspaceViewRelativePath as parentRelativePath,
@@ -47,6 +49,11 @@ import type {
   WorkspaceExplorerSortConfig,
 } from './workspace-explorer-messages';
 import { tExplorer } from './workspaceExplorer.i18n';
+
+/** Scheme G: location pin (copy absolute path). */
+const WORKSPACE_COPY_PATH_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8a3.6 3.6 0 0 1 3.6 3.6c0 2.7-3.6 7.4-3.6 7.4S4.4 8.1 4.4 5.4A3.6 3.6 0 0 1 8 1.8z"/><circle cx="8" cy="5.3" r="1.25"/></svg>';
+/** Scheme G: origin + arrow (copy relative path). */
+const WORKSPACE_COPY_RELATIVE_PATH_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4" cy="12" r="1.35" fill="currentColor" stroke="none"/><path d="M5.3 10.8 12.2 3.9"/><path d="M8.6 3.6h4v4"/></svg>';
 
 export interface WorkspaceExplorerVsCodeApi {
   postMessage(msg: unknown): void;
@@ -127,6 +134,9 @@ export class WorkspaceExplorerView {
   private dragRelativePaths: string[] = [];
   private dropIntent: { targetRelativePath: string; target: WorkspaceTreeDropTarget } | null = null;
   private dropIndicator: HTMLElement | null = null;
+  /** Deferred single-click toggle so a double-click is not ruined by an immediate re-render. */
+  private directoryClickTimer: ReturnType<typeof setTimeout> | null = null;
+  private directoryClickPath: string | null = null;
   private contextMenuEl: HTMLElement | null = null;
   private typeMenuEl: HTMLElement | null = null;
   private contextSubmenuEl: HTMLElement | null = null;
@@ -449,11 +459,74 @@ export class WorkspaceExplorerView {
         break;
       case 'collapseAll':
         this.expanded.clear();
+        this.post({ type: 'collapseAll' });
         this.render();
+        break;
+      case 'expandAll':
+        await this.expandAllDirectories();
         break;
       default:
         break;
     }
+  }
+
+  /** Expand folders breadth-first until the shared entry budget would be exceeded. */
+  private async expandAllDirectories(): Promise<void> {
+    if (!this.hasRoot()) return;
+    const paths = await collectWorkspaceExpandAllPaths({
+      listChildren: async (relativePath) => {
+        await this.loadDirectory(relativePath);
+        return filterWorkspaceEntriesByDotVisibility(
+          this.entriesByDirectory.get(relativePath) ?? [],
+          this.showDotEntries,
+        ).map((entry) => ({ relativePath: entry.relativePath, kind: entry.kind }));
+      },
+    });
+    this.expanded.clear();
+    for (const relativePath of paths) this.expanded.add(relativePath);
+    this.post({ type: 'replaceExpanded', relativePaths: paths });
+    this.render();
+  }
+
+  private clearPendingDirectoryClick(): void {
+    if (this.directoryClickTimer !== null) {
+      clearTimeout(this.directoryClickTimer);
+      this.directoryClickTimer = null;
+    }
+    this.directoryClickPath = null;
+  }
+
+  /** Single-click toggle is deferred so double-click can cancel it before the tree re-renders. */
+  private scheduleDirectoryToggle(relativePath: string): void {
+    this.clearPendingDirectoryClick();
+    this.directoryClickPath = relativePath;
+    this.directoryClickTimer = setTimeout(() => {
+      const path = this.directoryClickPath;
+      this.directoryClickTimer = null;
+      this.directoryClickPath = null;
+      if (path) this.toggleDirectory(path);
+    }, 280);
+  }
+
+  /** Double-click / context menu: expand this folder to show only 下一级 (collapse deeper). */
+  private async expandNextLevel(relativePath: string): Promise<void> {
+    if (!this.hasRoot()) return;
+    this.clearPendingDirectoryClick();
+    const paths = await collectWorkspaceExpandNextLevelPaths({
+      parentRelativePath: relativePath,
+      alreadyExpanded: this.expanded,
+      listChildren: async (path) => {
+        await this.loadDirectory(path);
+        return filterWorkspaceEntriesByDotVisibility(
+          this.entriesByDirectory.get(path) ?? [],
+          this.showDotEntries,
+        ).map((entry) => ({ relativePath: entry.relativePath, kind: entry.kind }));
+      },
+    });
+    this.expanded.clear();
+    for (const path of paths) this.expanded.add(path);
+    this.post({ type: 'replaceExpanded', relativePaths: paths });
+    this.render();
   }
 
   private hasRoot(): boolean {
@@ -685,7 +758,11 @@ export class WorkspaceExplorerView {
       tree.appendChild(this.renderIconDirectory());
     } else {
       tree.setAttribute('role', 'tree');
-      tree.appendChild(this.renderDirectory('', 0));
+      // Shared-width row shell: grows with the widest name, keeps every hover/selection fill full-bleed.
+      const rows = document.createElement('div');
+      rows.className = 'workspace-tree-rows';
+      rows.appendChild(this.renderDirectory('', 0));
+      tree.appendChild(rows);
     }
     const dropHint = document.createElement('div');
     dropHint.className = 'workspace-drop-hint';
@@ -1097,7 +1174,10 @@ export class WorkspaceExplorerView {
         label.textContent = entry.name;
         name.appendChild(label);
       }
-      name.addEventListener('click', (event) => {
+      // Hit the whole row (indent, blank tail, timestamps), not only the label text.
+      row.addEventListener('click', (event) => {
+        if (event.target instanceof Element
+          && event.target.closest('.workspace-entry-actions, .workspace-rename-input')) return;
         this.selectionFollowsActive = false;
         this.select(entry.relativePath, {
           shiftKey: event.shiftKey,
@@ -1106,7 +1186,9 @@ export class WorkspaceExplorerView {
         });
         if (event.shiftKey || event.metaKey || event.ctrlKey) return;
         if (entry.kind === 'directory') {
-          this.toggleDirectory(entry.relativePath);
+          // Defer toggle: an immediate expand/collapse re-renders and breaks dblclick.
+          if (event.detail > 1) return;
+          this.scheduleDirectoryToggle(entry.relativePath);
           return;
         }
         this.selectionFollowsActive = true;
@@ -1114,6 +1196,13 @@ export class WorkspaceExplorerView {
         this.post({ type: 'open', relativePath: entry.relativePath });
         // Keep keyboard focus on the tree so Enter can still rename.
         requestAnimationFrame(() => this.container.focus({ preventScroll: true }));
+      });
+      row.addEventListener('dblclick', (event) => {
+        if (event.target instanceof Element
+          && event.target.closest('.workspace-entry-actions, .workspace-rename-input')) return;
+        if (entry.kind !== 'directory') return;
+        event.preventDefault();
+        void this.expandNextLevel(entry.relativePath);
       });
       row.addEventListener('contextmenu', (event) => {
         event.preventDefault();
@@ -1126,24 +1215,7 @@ export class WorkspaceExplorerView {
       if (this.renamePath !== entry.relativePath) this.attachHoverInfo(row, entry, name);
       this.appendEntryTimestamps(row, entry);
       this.appendEntrySize(row, entry);
-      if (entry.kind === 'directory') {
-        const create = document.createElement('button');
-        create.type = 'button';
-        create.className = 'workspace-entry-create';
-        create.textContent = '＋';
-        create.title = tExplorer('entry.newFile');
-        create.disabled = !entry.writable;
-        create.setAttribute('aria-haspopup', 'menu');
-        create.addEventListener('click', (event) => {
-          event.stopPropagation();
-          this.openNewFileTypeMenuAt(create, entry.relativePath);
-        });
-        row.appendChild(create);
-      } else if (this.showCreatedAt || this.showUpdatedAt || this.showSize) {
-        const spacer = document.createElement('span');
-        spacer.className = 'workspace-entry-create-spacer';
-        row.appendChild(spacer);
-      }
+      this.appendEntryHoverActions(row, entry);
       fragment.appendChild(row);
       if (entry.kind === 'directory' && expanded) {
         fragment.appendChild(this.renderDirectory(entry.relativePath, depth + 1));
@@ -1166,6 +1238,66 @@ export class WorkspaceExplorerView {
       this.sizeRequests.set(entry.relativePath, request);
     }
     return request;
+  }
+
+  /** Brief accent flash so the user sees the hover icon registered the click. */
+  private flashEntryAction(button: HTMLElement): void {
+    button.classList.remove('is-activated');
+    void button.offsetWidth;
+    button.classList.add('is-activated');
+    window.setTimeout(() => button.classList.remove('is-activated'), 420);
+  }
+
+  /** Hover strip: copy path / relative path (+ new-file for directories), same as context menu. */
+  private appendEntryHoverActions(row: HTMLElement, entry: WorkspaceExplorerEntry): void {
+    const actions = document.createElement('div');
+    actions.className = 'workspace-entry-actions';
+    if (entry.kind === 'directory') row.classList.add('has-hover-create');
+
+    const copyPath = document.createElement('button');
+    copyPath.type = 'button';
+    copyPath.className = 'workspace-entry-action';
+    copyPath.title = tExplorer('context.copyPath');
+    copyPath.setAttribute('aria-label', tExplorer('context.copyPath'));
+    copyPath.innerHTML = WORKSPACE_COPY_PATH_ICON_SVG;
+    copyPath.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.flashEntryAction(copyPath);
+      this.post({ type: 'copyPath', relativePaths: [entry.relativePath] });
+    });
+
+    const copyRelative = document.createElement('button');
+    copyRelative.type = 'button';
+    copyRelative.className = 'workspace-entry-action';
+    copyRelative.title = tExplorer('context.copyRelativePath');
+    copyRelative.setAttribute('aria-label', tExplorer('context.copyRelativePath'));
+    copyRelative.innerHTML = WORKSPACE_COPY_RELATIVE_PATH_ICON_SVG;
+    copyRelative.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.flashEntryAction(copyRelative);
+      this.post({ type: 'copyRelativePath', relativePaths: [entry.relativePath] });
+    });
+
+    // Relative first (left), absolute second (right).
+    actions.append(copyRelative, copyPath);
+
+    if (entry.kind === 'directory') {
+      const create = document.createElement('button');
+      create.type = 'button';
+      create.className = 'workspace-entry-create';
+      create.textContent = '＋';
+      create.title = tExplorer('entry.newFile');
+      create.disabled = !entry.writable;
+      create.setAttribute('aria-haspopup', 'menu');
+      create.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.flashEntryAction(create);
+        this.openNewFileTypeMenuAt(create, entry.relativePath);
+      });
+      actions.appendChild(create);
+    }
+
+    row.appendChild(actions);
   }
 
   private appendEntrySize(row: HTMLElement, entry: WorkspaceExplorerEntry): void {
@@ -1330,6 +1462,12 @@ export class WorkspaceExplorerView {
         action: () => undefined,
       },
       { label: tExplorer('context.newFolder'), action: () => this.beginCreate(parentRelativePath, 'directory') },
+      { label: '---', action: () => undefined },
+      {
+        label: tExplorer('context.expandNextLevel'),
+        shortcut: tExplorer('context.expandNextLevelHint'),
+        action: () => { void this.expandNextLevel(parentRelativePath); },
+      },
     ];
     const menu = document.createElement('div');
     menu.className = 'workspace-file-context-menu';
@@ -1337,10 +1475,18 @@ export class WorkspaceExplorerView {
     menu.style.left = `${x}px`;
     menu.style.top = `${y}px`;
     for (const item of items) {
+      if (item.label === '---') {
+        const sep = document.createElement('div');
+        sep.className = 'workspace-menu-separator';
+        sep.setAttribute('role', 'separator');
+        menu.appendChild(sep);
+        continue;
+      }
       if (item.submenu && item.submenu.length > 0) this.appendSubmenuItem(menu, item);
       else {
         this.appendMenuItem(menu, {
           label: item.label,
+          shortcut: item.shortcut,
           onClick: () => {
             this.closeContextMenu();
             item.action();
@@ -1538,6 +1684,11 @@ export class WorkspaceExplorerView {
     
     if (entry.kind === 'directory') {
       items.push({ label: '---', action: () => undefined });
+      items.push({
+        label: tExplorer('context.expandNextLevel'),
+        shortcut: tExplorer('context.expandNextLevelHint'),
+        action: () => { void this.expandNextLevel(entry.relativePath); },
+      });
       items.push({
         label: tExplorer('context.customizeIcon'),
         action: () => this.openIconPicker(entry.relativePath),

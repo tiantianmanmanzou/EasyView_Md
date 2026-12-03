@@ -30,7 +30,6 @@ export interface BrowserChromeLabels {
   editBookmarkUrl: string;
   editFolderTitle: string;
   pageMenu: string;
-  findPrompt: string;
 }
 
 let labels: BrowserChromeLabels = {
@@ -55,7 +54,6 @@ let labels: BrowserChromeLabels = {
   editBookmarkUrl: 'Bookmark URL',
   editFolderTitle: 'Folder name',
   pageMenu: 'Page menu',
-  findPrompt: 'Find in page',
 };
 
 let browserApi: DesktopBrowserApi | null = null;
@@ -188,6 +186,17 @@ export function bindBrowserChrome(api: DesktopBrowserApi, nextLabels: BrowserChr
       }
     }
   });
+  // Register here (not in mount): chrome may mount before the API exists, and the
+  // optional `browserApi?.onOmniboxPicked` at mount time would never subscribe.
+  const omniboxPicked = api.onOmniboxPicked((payload) => {
+    const host = [...document.querySelectorAll<HTMLElement>('.desktop-browser-host')]
+      .find((entry) => entry.dataset.tabId === payload.tabId);
+    if (!host) return;
+    const address = host.querySelector<HTMLInputElement>('.desktop-browser-address');
+    if (!address) return;
+    applyOmniboxPickToAddress(host, address, payload.url);
+    api.hideOmniboxSuggestions();
+  });
   const chromeCommands = api.onChromeCommand((payload) => {
     const host = [...document.querySelectorAll<HTMLElement>('.desktop-browser-host')]
       .find((entry) => entry.dataset.tabId === payload.tabId);
@@ -199,14 +208,6 @@ export function bindBrowserChrome(api: DesktopBrowserApi, nextLabels: BrowserChr
       address.select();
       return;
     }
-    if (payload.command === 'find') {
-      const query = window.prompt(labels.findPrompt, '');
-      if (query === null) return;
-      void api.findInPage(payload.tabId, query).then((result) => {
-        if (result && !result.ok) window.alert(result.message);
-      });
-      return;
-    }
     if (payload.command === 'refreshBookmarks') {
       refreshBookmarksBar(host);
       refreshBookmarkStar(host);
@@ -214,9 +215,32 @@ export function bindBrowserChrome(api: DesktopBrowserApi, nextLabels: BrowserChr
   });
   return () => {
     subscription.unsubscribe();
+    omniboxPicked.unsubscribe();
     chromeCommands.unsubscribe();
     browserApi = null;
   };
+}
+
+/** Fill the address field after an omnibox click; also anchors blur so it cannot revert. */
+export function applyOmniboxPickToAddress(host: HTMLElement, address: HTMLInputElement, url: string): void {
+  address.value = url === 'about:blank' ? '' : url;
+  host.dataset.lastUrl = url;
+  delete address.dataset.editing;
+  address.dataset.pending = '1';
+}
+
+/** Address blur restore — skipped while a pick/navigate is pending. */
+export function restoreAddressAfterBlur(
+  host: HTMLElement,
+  address: HTMLInputElement,
+  activeElement: Element | null,
+): void {
+  if (address.dataset.pending === '1') return;
+  delete address.dataset.editing;
+  const last = host.dataset.lastUrl;
+  if (last !== undefined && activeElement !== address) {
+    address.value = last === 'about:blank' ? '' : last;
+  }
 }
 
 export function mountBrowserChrome(host: HTMLElement): void {
@@ -284,6 +308,7 @@ export function mountBrowserChrome(host: HTMLElement): void {
   slot.className = 'desktop-browser-slot';
   // Extensions plug button is omitted; manage via ⋮ → 扩展程序. Tray still shows loaded icons.
   bar.append(back, forward, reload, addressWrap, loading, extensionTray, pageMenu);
+  // Omnibox suggestions float in a native WebContentsView above the guest (no layout push).
   host.append(bar, bookmarksBar, slot);
 
   const tabId = (): string => host.dataset.tabId ?? '';
@@ -364,76 +389,49 @@ export function mountBrowserChrome(host: HTMLElement): void {
         refreshExtensionTray(host);
         return;
       }
-      if (result.value.action === 'find') {
-        const query = window.prompt(labels.findPrompt, '');
-        if (query === null) return;
-        void api.findInPage(id, query).then((findResult) => {
-          if (findResult && !findResult.ok) window.alert(findResult.message);
-        });
-      }
     });
   });
   let suggestIndex = -1;
   let suggestItems: DesktopBrowserHistorySuggestion[] = [];
   let suggestTimer: number | undefined;
-  const suggestions = document.createElement('div');
-  suggestions.className = 'desktop-browser-suggestions';
-  suggestions.hidden = true;
-  suggestions.setAttribute('role', 'listbox');
-  host.append(suggestions);
+  let suggestionsOpen = false;
+
+  const addressRectForOmnibox = (): { x: number; y: number; width: number; height: number } => {
+    const rect = addressWrap.getBoundingClientRect();
+    return {
+      x: rect.left,
+      y: rect.bottom + 2,
+      width: rect.width,
+      height: rect.height,
+    };
+  };
 
   const hideSuggestions = (): void => {
-    suggestions.hidden = true;
-    suggestions.replaceChildren();
     suggestIndex = -1;
     suggestItems = [];
+    if (suggestionsOpen) {
+      suggestionsOpen = false;
+      browserApi?.hideOmniboxSuggestions();
+    }
   };
 
   const renderSuggestions = (): void => {
-    suggestions.replaceChildren();
     if (suggestItems.length === 0) {
       hideSuggestions();
       return;
     }
-    suggestItems.forEach((item, index) => {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'desktop-browser-suggestion';
-      row.setAttribute('role', 'option');
-      row.classList.toggle('is-selected', index === suggestIndex);
-      const title = document.createElement('span');
-      title.className = 'desktop-browser-suggestion-title';
-      title.textContent = item.title || item.url;
-      const url = document.createElement('span');
-      url.className = 'desktop-browser-suggestion-url';
-      url.textContent = item.url;
-      const source = document.createElement('span');
-      source.className = 'desktop-browser-suggestion-source';
-      source.textContent = item.source;
-      row.append(title, url, source);
-      row.addEventListener('mousedown', (event) => {
-        event.preventDefault();
-        address.value = item.url;
-        hideSuggestions();
-        const id = tabId();
-        if (!id) return;
-        delete address.dataset.editing;
-        address.dataset.pending = '1';
-        void browserApi?.navigate(id, item.url).then((result) => {
-          if (!result?.ok) delete address.dataset.pending;
-          if (result && !result.ok) window.alert(result.message);
-        });
-      });
-      suggestions.append(row);
+    const id = tabId();
+    if (!id || !browserApi) {
+      hideSuggestions();
+      return;
+    }
+    suggestionsOpen = true;
+    browserApi.showOmniboxSuggestions({
+      tabId: id,
+      rect: addressRectForOmnibox(),
+      items: suggestItems,
+      selectedIndex: suggestIndex,
     });
-    const rect = addressWrap.getBoundingClientRect();
-    const hostRect = host.getBoundingClientRect();
-    suggestions.style.left = `${Math.round(rect.left - hostRect.left)}px`;
-    suggestions.style.width = `${Math.round(rect.width)}px`;
-    // Open upward so the list stays in the HTML chrome layer (above WebContentsView).
-    suggestions.style.bottom = `${Math.round(hostRect.bottom - rect.top + 4)}px`;
-    suggestions.style.top = 'auto';
-    suggestions.hidden = false;
   };
 
   const refreshSuggestions = (query: string): void => {
@@ -461,23 +459,24 @@ export function mountBrowserChrome(host: HTMLElement): void {
     refreshSuggestions(address.value);
   });
   address.addEventListener('blur', () => {
+    // Overlay lives in another WebContentsView: click blurs the input first, then picks.
+    // Delay must not wipe a just-filled suggestion URL (see restoreAddressAfterBlur).
     window.setTimeout(() => {
       hideSuggestions();
-      delete address.dataset.editing;
-      const last = host.dataset.lastUrl;
-      if (last !== undefined && document.activeElement !== address) {
-        address.value = last === 'about:blank' ? '' : last;
-      }
+      suggestItems = [];
+      suggestIndex = -1;
+      suggestionsOpen = false;
+      restoreAddressAfterBlur(host, address, document.activeElement);
     }, 120);
   });
   address.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown' && !suggestions.hidden && suggestItems.length > 0) {
+    if (event.key === 'ArrowDown' && suggestionsOpen && suggestItems.length > 0) {
       event.preventDefault();
       suggestIndex = (suggestIndex + 1) % suggestItems.length;
       renderSuggestions();
       return;
     }
-    if (event.key === 'ArrowUp' && !suggestions.hidden && suggestItems.length > 0) {
+    if (event.key === 'ArrowUp' && suggestionsOpen && suggestItems.length > 0) {
       event.preventDefault();
       suggestIndex = (suggestIndex - 1 + suggestItems.length) % suggestItems.length;
       renderSuggestions();
@@ -490,7 +489,7 @@ export function mountBrowserChrome(host: HTMLElement): void {
     if (event.key !== 'Enter') return;
     event.preventDefault();
     const id = tabId();
-    const selected = suggestIndex >= 0 && !suggestions.hidden ? suggestItems[suggestIndex] : undefined;
+    const selected = suggestIndex >= 0 && suggestionsOpen ? suggestItems[suggestIndex] : undefined;
     const value = (selected?.url ?? address.value).trim();
     if (!id || !value) return;
     hideSuggestions();
@@ -760,7 +759,11 @@ function renderExtensionTray(
         window.alert(tDesktop('browser.extensionNeedsTab'));
         return;
       }
-      void browserApi?.activateExtension(id, extensionId).then((result) => {
+      const rect = button.getBoundingClientRect();
+      void browserApi?.activateExtension(id, extensionId, {
+        x: Math.round(rect.left),
+        y: Math.round(rect.bottom),
+      }).then((result) => {
         if (result && !result.ok) {
           window.alert(result.message);
           return;
@@ -822,6 +825,5 @@ export function browserChromeLabels(): BrowserChromeLabels {
     editBookmarkUrl: tDesktop('browser.editBookmarkUrl'),
     editFolderTitle: tDesktop('browser.editFolderTitle'),
     pageMenu: tDesktop('browser.pageMenu'),
-    findPrompt: tDesktop('browser.findPrompt'),
   };
 }

@@ -40,10 +40,11 @@ export class DesktopDocumentAdapter {
 
   apply(edits: readonly TextOffsetPatch[]): DesktopDocumentPatchResult {
     const nextContent = applyTextPatches(this.canonicalContent, edits);
+    const rawContent = this.rawContentFor(nextContent);
     this.canonicalContent = nextContent;
     return {
       canonicalContent: nextContent,
-      rawContent: this.rawContent,
+      rawContent,
       resultHash: hashContent(nextContent),
     };
   }

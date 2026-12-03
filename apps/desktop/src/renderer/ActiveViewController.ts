@@ -55,6 +55,8 @@ export class ActiveViewController {
   private previewRequest = 0;
   private snapshot: DesktopTabSnapshot | null = null;
   private renderedLayoutKey: string | null = null;
+  /** First-pane share (0–1) keyed by split path (`''` root, `first`, `second.first`, …). */
+  private readonly splitRatios = new Map<string, number>();
   private readonly unsubscribeToolbarVisibility: () => void;
 
   constructor(private readonly options: ActiveViewControllerOptions) {
@@ -104,6 +106,9 @@ export class ActiveViewController {
         onClose: (tabId) => { void this.options.api.tabs.close(tabId); },
         onContextMenu: (tabId) => { void this.options.api.tabs.showContextMenu(tabId); },
         onUnpin: (tabId) => { void this.options.api.tabs.executeContextCommand(tabId, 'unpin'); },
+        onMove: snapshot.splitRenderingAvailable
+          ? (tabId, target) => { void this.options.api.tabs.move(tabId, target); }
+          : undefined,
       });
       pane.root.classList.toggle('active', group.id === snapshot.activeGroupId);
       const tab = group.tabs.find((item) => item.id === group.activeTabId) ?? null;
@@ -261,7 +266,7 @@ export class ActiveViewController {
     });
   }
 
-  private buildLayout(layout: DesktopEditorGroupLayout): HTMLElement {
+  private buildLayout(layout: DesktopEditorGroupLayout, path = ''): HTMLElement {
     if (layout.kind === 'group') {
       const pane = this.panes.get(layout.groupId) ?? this.createAndStorePane(layout.groupId);
       return pane.root;
@@ -271,15 +276,67 @@ export class ActiveViewController {
     split.dataset.orientation = layout.orientation;
     const first = document.createElement('div');
     first.className = 'desktop-split-pane';
-    first.append(this.buildLayout(layout.first));
+    first.append(this.buildLayout(layout.first, path ? `${path}.first` : 'first'));
     const sash = document.createElement('div');
     sash.className = 'desktop-split-sash';
     sash.setAttribute('role', 'separator');
+    sash.setAttribute('aria-orientation', layout.orientation === 'horizontal' ? 'vertical' : 'horizontal');
     const second = document.createElement('div');
     second.className = 'desktop-split-pane';
-    second.append(this.buildLayout(layout.second));
+    second.append(this.buildLayout(layout.second, path ? `${path}.second` : 'second'));
+    applySplitRatio(first, second, this.splitRatios.get(path) ?? 0.5);
+    this.bindSash(sash, first, second, layout.orientation, path);
     split.append(first, sash, second);
     return split;
+  }
+
+  private bindSash(
+    sash: HTMLElement,
+    first: HTMLElement,
+    second: HTMLElement,
+    orientation: 'horizontal' | 'vertical',
+    path: string,
+  ): void {
+    sash.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const split = sash.parentElement;
+      if (!split) return;
+      try { sash.setPointerCapture(event.pointerId); } catch { /* jsdom / already captured */ }
+      split.classList.add('resizing');
+      document.body.classList.add('desktop-split-resizing');
+      document.body.dataset.splitResize = orientation;
+      const startPos = orientation === 'horizontal' ? event.clientX : event.clientY;
+      const firstBox = first.getBoundingClientRect();
+      const splitBox = split.getBoundingClientRect();
+      const sashBox = sash.getBoundingClientRect();
+      const startFirst = orientation === 'horizontal' ? firstBox.width : firstBox.height;
+      const total = Math.max(
+        1,
+        (orientation === 'horizontal' ? splitBox.width : splitBox.height)
+          - (orientation === 'horizontal' ? sashBox.width : sashBox.height),
+      );
+      const onMove = (move: PointerEvent) => {
+        const delta = (orientation === 'horizontal' ? move.clientX : move.clientY) - startPos;
+        const nextFirst = Math.max(SPLIT_PANE_MIN, Math.min(total - SPLIT_PANE_MIN, startFirst + delta));
+        const ratio = nextFirst / total;
+        applySplitRatio(first, second, ratio);
+        this.splitRatios.set(path, ratio);
+      };
+      const onEnd = () => {
+        split.classList.remove('resizing');
+        document.body.classList.remove('desktop-split-resizing');
+        delete document.body.dataset.splitResize;
+        sash.removeEventListener('pointermove', onMove);
+        sash.removeEventListener('pointerup', onEnd);
+        sash.removeEventListener('pointercancel', onEnd);
+        try { sash.releasePointerCapture(event.pointerId); } catch { /* already released */ }
+      };
+      sash.addEventListener('pointermove', onMove);
+      sash.addEventListener('pointerup', onEnd);
+      sash.addEventListener('pointercancel', onEnd);
+    });
   }
 
   private ensureBrowserHost(parent: HTMLElement): HTMLElement {
@@ -426,6 +483,14 @@ export class ActiveViewController {
     if (pane && !this.isAdopted(pane)) pane.root.remove();
     this.panes.delete(groupId);
   }
+}
+
+const SPLIT_PANE_MIN = 160;
+
+function applySplitRatio(first: HTMLElement, second: HTMLElement, ratio: number): void {
+  const clamped = Math.max(0.05, Math.min(0.95, ratio));
+  first.style.flex = `${clamped} 1 0%`;
+  second.style.flex = `${1 - clamped} 1 0%`;
 }
 
 function previewKey(tabId: string, relativePath: string): string {

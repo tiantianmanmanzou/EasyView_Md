@@ -20,6 +20,14 @@ import { WorkspaceExplorer } from './workspace/WorkspaceExplorer';
 import { ActiveViewController } from './ActiveViewController';
 import { isAgentEditablePreview } from './officePreview';
 import { TabController } from './TabController';
+import {
+  DOCUMENT_TAB_PANEL_VISIBILITY,
+  isDocumentLikeTab,
+  resolveTabPanelVisibility,
+  sameTabPanelVisibility,
+  tabPanelVisibilityKey,
+  type TabPanelVisibility,
+} from './tabPanelVisibility';
 import { WelcomePage } from './WelcomePage';
 import { tDesktop } from './desktopRenderer.i18n';
 import { readToolbarPinned, subscribeToolbarVisibility } from '@easyview/preview-ui/toolbar';
@@ -80,10 +88,21 @@ window.__easyviewPdfFonts = {
   symbols: new URL('./fonts/NotoSansSymbols2-Regular.ttf', window.location.href).toString(),
 };
 
+const isMacPlatform = navigator.platform.toLowerCase().includes('mac');
+const explorerShortcut = isMacPlatform ? '⌘B' : 'Ctrl+B';
+const aiChatShortcut = isMacPlatform ? '⌥⌘B' : 'Ctrl+Alt+B';
+
 function localizeShell(): void {
+  const explorerToggleButton = document.getElementById('workspace-toggle');
+  if (explorerToggleButton) {
+    const explorerLabel = `${tDesktop('shell.explorerToggle')} (${explorerShortcut})`;
+    explorerToggleButton.setAttribute('title', explorerLabel);
+    explorerToggleButton.setAttribute('aria-label', explorerLabel);
+  }
   const aiChatToggleButton = document.getElementById('ai-chat-toggle');
   if (aiChatToggleButton) aiChatToggleButton.innerHTML = AI_CHAT_ICON_HTML;
-  aiChatToggleButton?.setAttribute('title', tDesktop('shell.aiChatToggle'));
+  const aiChatLabel = `${tDesktop('shell.aiChatToggle')} (${aiChatShortcut})`;
+  aiChatToggleButton?.setAttribute('title', aiChatLabel);
   aiChatToggleButton?.setAttribute('aria-label', tDesktop('shell.aiChat'));
   document.getElementById('desktop-tab-bar')?.setAttribute('aria-label', tDesktop('shell.openTabs'));
   document.getElementById('desktop-welcome')?.setAttribute('aria-label', tDesktop('shell.welcome'));
@@ -107,6 +126,98 @@ const editorMount = document.getElementById('desktop-editor-mount')!;
 const previewBody = document.getElementById('file-preview-root')!;
 const splitRoot = document.getElementById('desktop-split-root')!;
 let currentTab: DesktopTab | null = null;
+let panelVisibilityTab: DesktopTab | null = null;
+/** Id of the tab we are leaving, captured in before-bind so same-tab URL churn can skip restore. */
+let panelVisibilityPreviousId: string | null = null;
+let lastDocumentPanelVisibility: TabPanelVisibility = { ...DOCUMENT_TAB_PANEL_VISIBILITY };
+/** In-renderer mirror so tab switches can restore AI/sidebars synchronously. */
+const panelVisibilityMemory = new Map<string, TabPanelVisibility>();
+
+function capturePanelVisibility(): TabPanelVisibility {
+  return {
+    explorerVisible: workspaceExplorer.isExplorerVisible(),
+    versionGuardVisible: guardVisible,
+    aiChatVisible,
+  };
+}
+
+function rememberPanelVisibility(key: string, visibility: TabPanelVisibility): void {
+  panelVisibilityMemory.set(key, { ...visibility });
+}
+
+/** Drive AI show/hide for both the active editor panel and the standalone (preview/browser) panel. */
+function applyAiChatVisible(visible: boolean): void {
+  updateAiChatVisible(visible);
+  const editor = activeEditor();
+  if (editor) editor.setAiChatVisible(visible);
+  // Retained editor sessions keep an open-but-suspended panel in #desktop-ai-chat-host.
+  // Closing them when AI should be hidden prevents the previous tab's panel from lingering.
+  if (!visible) {
+    for (const instance of editors.all()) {
+      if (instance !== editor) instance.setAiChatVisible(false);
+    }
+  }
+  syncStandaloneAiChat();
+}
+
+function applyPanelVisibility(visibility: TabPanelVisibility): void {
+  workspaceExplorer.setExplorerVisible(visibility.explorerVisible);
+  setGuardVisible(visibility.versionGuardVisible, true);
+  applyAiChatVisible(visibility.aiChatVisible);
+}
+
+/**
+ * Persist the leaving tab's panel layout. Must run before bindVisibleEditors /
+ * bindActiveEditor, otherwise those mutate AI toward the next tab and we save the wrong state.
+ * Same-tab updates (browser URL change) skip so we do not overwrite with a half-bound shell.
+ */
+function persistLeavingTabPanelVisibility(previous: DesktopTab | null, next: DesktopTab | null): void {
+  if (!previous || (next && previous.id === next.id)) return;
+  const visibility = capturePanelVisibility();
+  if (isDocumentLikeTab(previous)) lastDocumentPanelVisibility = visibility;
+  const key = tabPanelVisibilityKey(previous, workspaceRootPath);
+  rememberPanelVisibility(key, visibility);
+  if (!workspaceRootPath) return;
+  void api.workspace.setTabPanelVisibility(key, visibility);
+}
+
+function restoreTabPanelVisibility(next: DesktopTab): void {
+  // Same tab identity (e.g. browser in-page navigation): keep the live shell.
+  if (panelVisibilityPreviousId === next.id) return;
+  const key = tabPanelVisibilityKey(next, workspaceRootPath);
+  const memory = panelVisibilityMemory.get(key) ?? null;
+  const provisional = resolveTabPanelVisibility(next, memory, lastDocumentPanelVisibility);
+  if (!sameTabPanelVisibility(capturePanelVisibility(), provisional)) applyPanelVisibility(provisional);
+  if (isDocumentLikeTab(next)) lastDocumentPanelVisibility = provisional;
+  if (!workspaceRootPath || memory) return;
+  void api.workspace.getTabPanelVisibility(key).then((result) => {
+    if (panelVisibilityTab?.id !== next.id) return;
+    const cached = result.ok ? result.value : null;
+    if (!cached) return;
+    rememberPanelVisibility(key, cached);
+    const visibility = resolveTabPanelVisibility(next, cached, lastDocumentPanelVisibility);
+    if (!sameTabPanelVisibility(capturePanelVisibility(), visibility)) applyPanelVisibility(visibility);
+    if (isDocumentLikeTab(next)) lastDocumentPanelVisibility = visibility;
+  });
+}
+
+function syncTabPanelVisibility(next: DesktopTab | null, phase: 'before-bind' | 'after-bind'): void {
+  if (document.body.classList.contains('desktop-editor-only')) {
+    if (phase === 'before-bind') {
+      panelVisibilityPreviousId = panelVisibilityTab?.id ?? null;
+      panelVisibilityTab = next;
+    }
+    return;
+  }
+  if (phase === 'before-bind') {
+    panelVisibilityPreviousId = panelVisibilityTab?.id ?? null;
+    persistLeavingTabPanelVisibility(panelVisibilityTab, next);
+    panelVisibilityTab = next;
+    return;
+  }
+  if (!next) return;
+  restoreTabPanelVisibility(next);
+}
 let tabController: TabController;
 let lastOutlineVisible = true;
 let lastOutlineWidth = 280;
@@ -221,16 +332,19 @@ function bindActiveEditor(editor: EasyViewEditorInstance | null): void {
   // Apply the persisted outline layout before subscribing: subscribeUiState emits
   // the editor's current state immediately, and a freshly created editor starts
   // with its outline closed, which would otherwise overwrite the saved preference.
+  // AI visibility is owned by syncTabPanelVisibility (per-tab cache), not copied here.
   if (editor) {
     editor.setOutlineVisible(lastOutlineVisible);
     editor.setOutlineWidth(lastOutlineWidth);
-    editor.setAiChatVisible(aiChatVisible);
   }
   syncStandaloneAiChat();
   syncAiChatToggle(aiChatVisible);
+  // Skip the immediate subscribe emission for AI — restoreTabPanelVisibility applies next.
+  let ignoreInitialAi = true;
   editorStateSubscription = editor?.subscribeUiState((state) => {
     workspaceExplorer.setOutlineVisible(state.outlineVisible);
-    updateAiChatVisible(state.aiChatVisible);
+    if (ignoreInitialAi) ignoreInitialAi = false;
+    else updateAiChatVisible(state.aiChatVisible);
     publishMenuState();
   });
 }
@@ -271,16 +385,29 @@ const timelinePanel = new TimelinePanel(timelineClient);
 const welcomePage = new WelcomePage({
   api,
   container: document.getElementById('desktop-welcome')!,
-  onOpenFolder: () => { void workspaceExplorer.openFolder().then((opened) => { if (opened) dismissStartupWelcome(); }); },
-  onOpenRecentFolder: (folderPath) => { void workspaceExplorer.openRecentFolder(folderPath).then((opened) => { if (opened) dismissStartupWelcome(); }); },
-  onResume: () => dismissStartupWelcome(),
+  onOpenFolder: () => {
+    void workspaceExplorer.openFolder().then((opened) => {
+      if (opened) void leaveStartupWelcome(false);
+    });
+  },
+  onOpenRecentFolder: (folderPath) => {
+    void workspaceExplorer.openRecentFolder(folderPath).then((opened) => {
+      if (opened) void leaveStartupWelcome(false);
+    });
+  },
+  onResume: () => { void leaveStartupWelcome(true); },
+  onLeaveWithoutResume: () => { void leaveStartupWelcome(false); },
   onShowWelcome: () => {
     welcomeRequested = true;
     if (lastTabSnapshot) syncWelcome(lastTabSnapshot);
   },
 });
-/** Launch shows the welcome page over restored tabs until the user picks something. */
-let startupWelcome = !api.app.openedFileAtLaunch;
+/**
+ * Primary workbench may cover restored tabs with startup welcome (EasyView).
+ * VS Code auxiliary/tear-off windows never show that page — only the editor surface.
+ */
+const editorOnlyWindow = api.app.editorOnlyWindow;
+let startupWelcome = !api.app.openedFileAtLaunch && !editorOnlyWindow;
 /** With a folder open and no tab, the pane shows a light hint unless the user asks for the full welcome page. */
 let welcomeRequested = false;
 let workspaceRootPath: string | null = null;
@@ -291,6 +418,10 @@ let welcomeCoversWorkspace = false;
 function setWorkspaceRootPath(rootPath: string | null): void {
   if (workspaceRootPath === rootPath) return;
   workspaceRootPath = rootPath;
+  panelVisibilityMemory.clear();
+  panelVisibilityTab = null;
+  panelVisibilityPreviousId = null;
+  lastDocumentPanelVisibility = { ...DOCUMENT_TAB_PANEL_VISIBILITY };
   guardPanel.reset();
   welcomeRequested = false;
   if (lastTabSnapshot) syncWelcome(lastTabSnapshot);
@@ -303,6 +434,21 @@ function syncWelcome(snapshot: DesktopTabSnapshot): void {
   lastTabSnapshot = snapshot;
   const tabs = snapshot.groups.flatMap((group) => group.tabs);
   const tabCount = Math.max(tabs.length, snapshot.tabs.length);
+  // Auxiliary windows: never the get-started / resume sheet — empty editor area only.
+  if (editorOnlyWindow) {
+    startupWelcome = false;
+    welcomeRequested = false;
+    splitRoot.hidden = false;
+    welcomeCoversWorkspace = false;
+    aiChatOnWelcome = false;
+    document.body.classList.toggle('desktop-welcome-active', false);
+    document.body.classList.toggle('desktop-welcome-full', false);
+    document.body.classList.toggle('desktop-ai-chat-on-welcome', false);
+    syncAiChatToggle(aiChatVisible);
+    welcomePage.setVisible(false);
+    applyGuardVisibility();
+    return;
+  }
   if (startupWelcome) {
     const key = `${snapshot.activeTabId}|${tabs.map((item) => item.id).join(',')}`;
     if (startupTabsKey === null) startupTabsKey = key;
@@ -328,13 +474,23 @@ function syncWelcome(snapshot: DesktopTabSnapshot): void {
   applyGuardVisibility();
 }
 
-function dismissStartupWelcome(): void {
+function dismissStartupWelcomeUi(): void {
   if (!startupWelcome) return;
   startupWelcome = false;
   if (lastTabSnapshot) syncWelcome(lastTabSnapshot);
 }
 
-api.app.onRevealDocument(() => dismissStartupWelcome());
+/**
+ * @param restoreAuxiliary - true for「继续上次的工作」/ Esc; false when opening another folder/file.
+ */
+async function leaveStartupWelcome(restoreAuxiliary: boolean): Promise<void> {
+  if (!startupWelcome) return;
+  dismissStartupWelcomeUi();
+  if (restoreAuxiliary) await api.app.restoreSessionWindows();
+  else await api.app.discardSessionWindowRestore();
+}
+
+api.app.onRevealDocument(() => { void leaveStartupWelcome(false); });
 
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !welcomePage.isVisible()) return;
@@ -346,7 +502,7 @@ window.addEventListener('keydown', (event) => {
   }
   if (!startupWelcome) return;
   event.preventDefault();
-  dismissStartupWelcome();
+  void leaveStartupWelcome(true);
 });
 const workspaceExplorer = new WorkspaceExplorer({
   footer: timelinePanel.element,
@@ -359,11 +515,12 @@ const workspaceExplorer = new WorkspaceExplorer({
     lastOutlineWidth = state.outlineWidth;
     activeEditor()?.setOutlineVisible(state.outlineVisible);
     document.getElementById('workspace-toggle')?.classList.toggle('active', state.explorerVisible);
+    document.body.classList.toggle('desktop-editor-only', state.editorOnly === true);
     publishMenuState();
   },
   onOpenFile: async (relativePath) => {
     const opened = await tabController.openWorkspaceEntry(relativePath);
-    if (opened) dismissStartupWelcome();
+    if (opened) void leaveStartupWelcome(true);
     return opened;
   },
   onOpenWithDefaultApp: (relativePath) => { void previewApi.system.openWithDefaultApp(relativePath); },
@@ -398,7 +555,7 @@ function setGuardVisible(visible: boolean, persist = true): void {
   const toggle = document.getElementById('version-guard-toggle')!; toggle.classList.toggle('active', visible); toggle.setAttribute('aria-pressed', String(visible));
   if (persist) workspaceExplorer.setVersionGuardState(visible, guardWidth);
 }
-document.getElementById('version-guard-toggle')!.onclick = () => { dismissStartupWelcome(); setGuardVisible(!guardVisible); };
+document.getElementById('version-guard-toggle')!.onclick = () => { void leaveStartupWelcome(true); setGuardVisible(!guardVisible); };
 guardResizer.onpointerdown = event => {
   event.preventDefault(); guardHost.classList.add('resizing'); const start = event.clientX; const width = guardWidth; const max = maxPanelWidth(guardHost, 280);
   const move = (next: PointerEvent) => { guardWidth = Math.max(280, Math.min(max, width + (next.clientX - start) * (guardHost.dataset.dockSide === 'right' ? -1 : 1))); guardHost.style.width = `${guardWidth}px`; };
@@ -458,6 +615,8 @@ tabController = new TabController({
   api,
   onActiveTabChanged: (tab, snapshot) => {
     currentTab = tab;
+    // Save the leaving tab before bindActiveEditor mutates AI / mounts.
+    syncTabPanelVisibility(tab, 'before-bind');
     syncWelcome(snapshot);
     document.body.classList.toggle('desktop-history-only', tab?.kind === 'history' && visibleEditorTabs(snapshot).length === 0);
     void activeView.showSnapshot(snapshot);
@@ -466,6 +625,7 @@ tabController = new TabController({
     else if (tab.kind === 'editor') workspaceExplorer.setActiveDocument(tab.filePath);
     else if (tab.kind === 'browser') workspaceExplorer.setActiveRelativePath(tab.relativePath ?? null);
     else if (tab.kind !== 'history') workspaceExplorer.setActiveRelativePath(tab.relativePath);
+    syncTabPanelVisibility(tab, 'after-bind');
     publishMenuState();
   },
 });
@@ -546,7 +706,7 @@ api.menu.onRevealInIndexArea((relativePath) => {
   void workspaceExplorer.revealRelativePath(relativePath);
 });
 
-const browserShortcut = navigator.platform.toLowerCase().includes('mac') ? '⇧⌘B' : 'Ctrl+Shift+B';
+const browserShortcut = isMacPlatform ? '⇧⌘B' : 'Ctrl+Shift+B';
 const browserButton = document.getElementById('browser-toggle');
 if (browserButton) {
   const browserLabel = `${tDesktop('shell.openBrowser')} (${browserShortcut})`;
@@ -585,8 +745,8 @@ const commandPalette = installCommandPalette({
       },
     },
     { id: 'openTerminal', title: tDesktop('palette.terminal'), keywords: 'terminal', run: () => { activeEditor()?.executeCommand('openTerminal'); } },
-    { id: 'toggleAiChat', title: tDesktop('palette.aiChat'), shortcut: 'Alt+I', keywords: 'ai chat', run: () => { toggleAiChat(); } },
-    { id: 'toggleExplorer', title: tDesktop('palette.explorer'), keywords: 'index explorer', run: () => { workspaceExplorer.toggle(); } },
+    { id: 'toggleAiChat', title: tDesktop('palette.aiChat'), shortcut: aiChatShortcut, keywords: 'ai chat', run: () => { toggleAiChat(); } },
+    { id: 'toggleExplorer', title: tDesktop('palette.explorer'), shortcut: explorerShortcut, keywords: 'index explorer', run: () => { workspaceExplorer.toggle(); } },
   ],
 });
 const disposeBrowserChrome = bindBrowserChrome(api.browser, browserChromeLabels());
@@ -666,12 +826,18 @@ void workspaceExplorer.initialize().then(async (state) => {
   lastOutlineVisible = state.outlineVisible;
   lastOutlineWidth = state.outlineWidth;
   document.getElementById('workspace-toggle')?.classList.toggle('active', state.explorerVisible);
+  document.body.classList.toggle('desktop-editor-only', state.editorOnly === true);
   activeEditor()?.setOutlineVisible(state.outlineVisible);
   activeEditor()?.setOutlineWidth(state.outlineWidth);
   aiChatVisible = state.aiChatVisible === true;
   activeEditor()?.setAiChatVisible(aiChatVisible);
   syncStandaloneAiChat();
   syncAiChatToggle(aiChatVisible);
+  lastDocumentPanelVisibility = {
+    explorerVisible: state.explorerVisible === true,
+    versionGuardVisible: state.versionGuardVisible === true,
+    aiChatVisible: state.aiChatVisible === true,
+  };
   await tabController.initialize();
   publishMenuState();
 });

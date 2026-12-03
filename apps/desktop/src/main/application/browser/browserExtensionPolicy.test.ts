@@ -41,6 +41,26 @@ describe('browser extension policy', () => {
     expect(resolveActiveIconPath(info?.iconPath)).toBe(info?.activeIconPath);
     expect(info?.hasAction).toBe(true);
     expect(info?.actionInjectScripts).toContain('toolbar/inject.js');
+    expect(info?.actionPopup).toBeUndefined();
+  });
+
+  it('reads action popup and does not treat content_scripts as toolbar inject', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'easyview-ext-popup-'));
+    mkdirSync(path.join(root, 'ui', 'popup'), { recursive: true });
+    mkdirSync(path.join(root, 'inject'), { recursive: true });
+    writeFileSync(path.join(root, 'ui', 'popup', 'index.html'), '<html></html>');
+    writeFileSync(path.join(root, 'inject', 'index.js'), 'void 0');
+    writeFileSync(path.join(root, 'manifest.json'), JSON.stringify({
+      name: 'Dark Reader',
+      version: '4.0.0',
+      manifest_version: 3,
+      action: { default_popup: 'ui/popup/index.html' },
+      content_scripts: [{ js: ['inject/index.js'], matches: ['<all_urls>'] }],
+    }));
+    const info = readExtensionManifest(root);
+    expect(info?.actionPopup).toBe('ui/popup/index.html');
+    expect(info?.actionInjectScripts).toEqual([]);
+    expect(info?.hasAction).toBe(true);
   });
 
   it('accepts a project root that nests manifest under extension/', () => {

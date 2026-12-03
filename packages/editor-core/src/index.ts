@@ -70,6 +70,7 @@ import { EditorBootstrap } from './controllers/EditorBootstrap';
 
 // UI
 import { FloatingToolbar } from './extensions/behavior/toolbar/ToolbarFloating';
+import { TABLE_CELL_POPUP_CLOSE_EVENT, TABLE_CELL_POPUP_OPEN_EVENT } from './extensions/blocks/table/TableCellContentPopup';
 import { createToolbarButtons } from './extensions/behavior/toolbar/ToolbarButtons';
 import { LinkEditPopup } from './extensions/behavior/toolbar/ToolbarLinkPopup';
 import { ImageToolbar } from './extensions/inline/image/ImageToolbar';
@@ -624,10 +625,11 @@ function ensureTableWidthStyles(): void {
       padding-right: 36px !important;
     }
 
-    /* Row markers now live inside .table-scrollable so they follow scroll. */
-    .table-wrapper.has-focus > .table-scrollable > .table-controls > .table-grip,
-    .table-wrapper.has-focus > .table-scrollable > .table-controls > .table-grip-row,
-    .table-wrapper.has-focus > .table-scrollable > .table-controls > .table-add-row {
+    /* Row markers now live inside .table-scrollable so they follow scroll.
+       They stay hidden until the pointer enters the table. */
+    .table-wrapper:hover > .table-scrollable > .table-controls > .table-grip,
+    .table-wrapper:hover > .table-scrollable > .table-controls > .table-grip-row,
+    .table-wrapper:hover > .table-scrollable > .table-controls > .table-add-row {
       opacity: 1;
     }
 
@@ -656,7 +658,7 @@ function ensureTableWidthStyles(): void {
       box-shadow: none;
     }
 
-    /* The normal table grip starts hidden until table focus. The sticky copy
+    /* The normal table grip starts hidden until the pointer enters the table. The sticky copy
        is an always-visible vertical-scroll anchor and remains interactive. */
     .ProseMirror th.easyview-table-header-filterable {
       position: relative;
@@ -816,6 +818,13 @@ function ensureTableWidthStyles(): void {
       background: inherit;
     }
 
+    /* The clone lives on <body>, outside .ProseMirror, so the editor's paragraph
+       reset does not reach it. Without this the browser's default <p> margins
+       inflate the cell past the fixed overlay height and clip the header text. */
+    .easyview-sticky-table-header .easyview-table-cell-content > * {
+      margin: 0;
+    }
+
     .ProseMirror td > .easyview-table-cell-content,
     .ProseMirror th > .easyview-table-cell-content {
       box-sizing: border-box;
@@ -928,11 +937,24 @@ function ensureTableWidthStyles(): void {
     .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content,
     .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content {
       position: absolute;
+      /* Width comes from the left/right insets; an explicit width would make
+         right be ignored and push the scrollbar past the cell's clip edge. */
+      width: auto;
       min-height: 0;
       max-height: none;
       overflow-y: auto;
       overscroll-behavior: auto;
       scrollbar-gutter: stable;
+    }
+
+    /* In fixed-height rows the content node is an absolutely positioned scroll
+       viewport and becomes the containing block of the resize handle. The
+       handle's default right:-4px would then widen the scrollable area and
+       show a horizontal scrollbar once the column has an explicit width. */
+    .ProseMirror tr[data-easyview-row-height] .column-resize-handle,
+    .ProseMirror td[data-easyview-row-resized] .column-resize-handle,
+    .ProseMirror th[data-easyview-row-resized] .column-resize-handle {
+      right: 0;
     }
 
     /* Explicit row heights use the content node as the scroll viewport. The
@@ -967,50 +989,78 @@ function ensureTableWidthStyles(): void {
     /* Keep table scrollbars visually stable. VS Code supplies a darker hover
        slider color by default; use the normal slider color in every state so
        hovering a horizontal or vertical table scrollbar never turns it black. */
-    .ProseMirror .table-scrollable,
-    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content,
-    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content,
-    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content,
-    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content {
+    .ProseMirror .table-scrollable {
       scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.3)) transparent;
       scrollbar-width: thin;
       overflow-anchor: none;
     }
 
-    .ProseMirror .table-scrollable::-webkit-scrollbar,
-    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar,
-    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar,
-    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar,
-    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar {
+    .ProseMirror .table-scrollable::-webkit-scrollbar {
       width: 10px;
       height: 10px;
     }
 
-    .ProseMirror .table-scrollable::-webkit-scrollbar-track,
-    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-track,
-    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-track,
-    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-track,
-    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-track {
+    .ProseMirror .table-scrollable::-webkit-scrollbar-track {
       background: transparent;
     }
 
     .ProseMirror .table-scrollable::-webkit-scrollbar-thumb,
     .ProseMirror .table-scrollable::-webkit-scrollbar-thumb:hover,
-    .ProseMirror .table-scrollable::-webkit-scrollbar-thumb:active,
-    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb,
-    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb:hover,
-    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb:active,
-    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb,
-    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb:hover,
-    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb:active,
-    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb,
-    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb:hover,
-    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb:active,
-    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb,
-    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb:hover,
-    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb:active {
+    .ProseMirror .table-scrollable::-webkit-scrollbar-thumb:active {
       background: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.3));
       border-radius: 5px;
+    }
+
+    /* A scrollable cell shows a very thin scrollbar only while the pointer is
+       over it. The inherited standard scrollbar-color/width of the editor
+       scroll area would override ::-webkit-scrollbar, so reset them. */
+    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content,
+    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content,
+    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content,
+    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content,
+    .ProseMirror tr[data-easyview-row-height] > td > .easyview-table-cell-content,
+    .ProseMirror tr[data-easyview-row-height] > th > .easyview-table-cell-content {
+      scrollbar-color: auto;
+      scrollbar-width: auto;
+      overflow-anchor: none;
+    }
+
+    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar,
+    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar,
+    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar,
+    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar,
+    .ProseMirror tr[data-easyview-row-height] > td > .easyview-table-cell-content::-webkit-scrollbar,
+    .ProseMirror tr[data-easyview-row-height] > th > .easyview-table-cell-content::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+
+    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-track,
+    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-track,
+    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-track,
+    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-track,
+    .ProseMirror tr[data-easyview-row-height] > td > .easyview-table-cell-content::-webkit-scrollbar-track,
+    .ProseMirror tr[data-easyview-row-height] > th > .easyview-table-cell-content::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb,
+    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb,
+    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb,
+    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar-thumb,
+    .ProseMirror tr[data-easyview-row-height] > td > .easyview-table-cell-content::-webkit-scrollbar-thumb,
+    .ProseMirror tr[data-easyview-row-height] > th > .easyview-table-cell-content::-webkit-scrollbar-thumb {
+      background: transparent;
+      border-radius: 2px;
+    }
+
+    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb,
+    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb,
+    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb,
+    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb,
+    .ProseMirror tr[data-easyview-row-height] > td > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb,
+    .ProseMirror tr[data-easyview-row-height] > th > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb {
+      background: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, 0.7));
     }
 
     .ProseMirror .table-scrollable::-webkit-scrollbar-corner {
@@ -1593,8 +1643,10 @@ function initEditor() {
     editorBody.parentElement?.insertBefore(fileHeader.el, editorBody);
   }
   const toolbar = new FloatingToolbar(createToolbarButtons((view) => linkEditPopup.toggle(view)), dom);
-  const tableCellPopupOpenHandler = () => toolbar.forceHide();
-  dom.eventTarget.addEventListener('easyview-table-cell-popup-open', tableCellPopupOpenHandler);
+  const tableCellPopupOpenHandler = () => toolbar.setSuppressed(true);
+  const tableCellPopupCloseHandler = () => toolbar.setSuppressed(false);
+  dom.window.addEventListener(TABLE_CELL_POPUP_OPEN_EVENT, tableCellPopupOpenHandler);
+  dom.window.addEventListener(TABLE_CELL_POPUP_CLOSE_EVENT, tableCellPopupCloseHandler);
   (dom.root as any).__easyviewCopyOutlinePath = () => {
     void copyOutlinePathForSelection();
   };
@@ -2988,7 +3040,8 @@ function initEditor() {
       dom.eventTarget.removeEventListener('inlinemd:themeChanged', themeChangeHandler);
       dom.eventTarget.removeEventListener('easyview-toc-layout-change', refreshChangeRailsAfterLayout);
       dom.eventTarget.removeEventListener('easyview-editor-layout-change', refreshChangeRailsAfterLayout);
-      dom.eventTarget.removeEventListener('easyview-table-cell-popup-open', tableCellPopupOpenHandler);
+      dom.window.removeEventListener(TABLE_CELL_POPUP_OPEN_EVENT, tableCellPopupOpenHandler);
+      dom.window.removeEventListener(TABLE_CELL_POPUP_CLOSE_EVENT, tableCellPopupCloseHandler);
       dom.eventTarget.removeEventListener('resize', renderWysiwygGhost);
       dom.eventTarget.removeEventListener('resize', updateGitChangeRailOffset);
       editorScrollArea?.removeEventListener('scroll', renderWysiwygGhost);

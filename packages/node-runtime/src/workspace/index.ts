@@ -5,4 +5,6 @@ export * from './workspace-search';
 export * from './workspace-tree-model';
 export * from './workspace-tree-order';
 export * from './workspace-tree-order-state';
+export * from './workspace-tab-panel-visibility';
+export * from './workspace-tab-panel-visibility-state';
 export * from './new-file-contents';

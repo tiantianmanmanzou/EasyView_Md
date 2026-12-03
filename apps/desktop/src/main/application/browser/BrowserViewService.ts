@@ -14,7 +14,12 @@ import {
   type BrowserGuestShortcut,
   type BrowserPopupDecision,
 } from './browserPolicy';
-import { clearExtensionActiveForContents } from './browserExtensions';
+import {
+  chromeExtensionsOrUndefined,
+  ensureChromeExtensions,
+  withSuppressedExtensionTabClose,
+} from './browserChromeExtensions';
+import { clearExtensionActiveForContents, restoreExtensionActiveForContents } from './browserExtensions';
 
 export interface BrowserViewState {
   tabId: string;
@@ -37,12 +42,20 @@ export interface BrowserLayoutRequest {
   views: Array<{ tabId: string; bounds: BrowserBounds | null }>;
 }
 
+export interface BrowserFoundInPageResult {
+  tabId: string;
+  activeMatchOrdinal: number;
+  matches: number;
+  finalUpdate: boolean;
+}
+
 export interface BrowserViewHooks {
   getWindow(): Electron.BrowserWindow | undefined;
   zoomFactor(): number;
   sendState(state: BrowserViewState): void;
   onPopup(openerTabId: string, decision: Exclude<BrowserPopupDecision, { action: 'deny' }>): void;
   onShortcut(tabId: string, command: BrowserGuestShortcut): void;
+  onFoundInPage?(result: BrowserFoundInPageResult): void;
   downloadsDirectory(): string;
   preferSaveDialog(): boolean;
 }
@@ -150,6 +163,7 @@ export class BrowserViewService {
   applyLayout(request: BrowserLayoutRequest): void {
     const zoom = this.hooks.zoomFactor();
     const shown = new Set<string>();
+    let selected: Electron.WebContents | undefined;
     for (const entry of request.views) {
       const view = this.views.get(entry.tabId);
       if (!view || view.webContents.isDestroyed()) continue;
@@ -158,13 +172,26 @@ export class BrowserViewService {
         continue;
       }
       this.attach(view);
+      this.registerExtensionTab(view);
       view.setBounds(scaleBrowserBounds(entry.bounds!, zoom));
       view.setVisible(true);
       shown.add(entry.tabId);
+      selected = view.webContents;
     }
     for (const [tabId, view] of this.views) {
       if (!shown.has(tabId) && !view.webContents.isDestroyed()) view.setVisible(false);
     }
+    if (selected && !selected.isDestroyed()) {
+      try { ensureChromeExtensions().selectTab(selected); } catch { /* session mismatch or destroyed */ }
+    }
+  }
+
+  /** Reverse-lookup for chrome.tabs callbacks. */
+  findTabIdByWebContents(contents: Electron.WebContents): string | null {
+    for (const [tabId, view] of this.views) {
+      if (view.webContents === contents) return tabId;
+    }
+    return null;
   }
 
   closeTabs(tabIds: readonly string[]): void {
@@ -207,6 +234,7 @@ export class BrowserViewService {
     const target = isBrowserDocumentUrl(url) ? url : 'about:blank';
     void view.webContents.loadURL(target).catch(() => this.emit(tabId));
     this.attach(view);
+    this.registerExtensionTab(view);
     return view;
   }
 
@@ -228,13 +256,23 @@ export class BrowserViewService {
       event.preventDefault();
       this.hooks.onShortcut(tabId, command);
     });
+    contents.on('found-in-page', (_event, result) => {
+      this.hooks.onFoundInPage?.({
+        tabId,
+        activeMatchOrdinal: result.activeMatchOrdinal,
+        matches: result.matches,
+        finalUpdate: result.finalUpdate,
+      });
+    });
     const emit = (): void => this.emit(tabId);
     contents.on('did-start-loading', () => {
       clearExtensionActiveForContents(contents.id);
       emit();
     });
     contents.on('did-stop-loading', emit);
-    contents.on('did-finish-load', emit);
+    contents.on('did-finish-load', () => {
+      void restoreExtensionActiveForContents(contents).finally(emit);
+    });
     contents.on('did-fail-load', emit);
     contents.on('did-navigate', emit);
     contents.on('did-navigate-in-page', emit);
@@ -246,6 +284,16 @@ export class BrowserViewService {
     const window = this.hooks.getWindow();
     if (!window || window.isDestroyed()) return;
     window.contentView.addChildView(view);
+  }
+
+  private registerExtensionTab(view: WebContentsView): void {
+    const window = this.hooks.getWindow();
+    if (!window || window.isDestroyed() || view.webContents.isDestroyed()) return;
+    try {
+      ensureChromeExtensions().addTab(view.webContents, window);
+    } catch {
+      /* already tracked or session not ready */
+    }
   }
 
   private emit(tabId: string): void {
@@ -272,6 +320,12 @@ export class BrowserViewService {
     if (!view.webContents.isDestroyed()) {
       clearExtensionActiveForContents(view.webContents.id);
       contentsOwners.delete(view.webContents.id);
+      const extensions = chromeExtensionsOrUndefined();
+      if (extensions) {
+        withSuppressedExtensionTabClose(() => {
+          try { extensions.removeTab(view.webContents); } catch { /* already untracked */ }
+        });
+      }
     }
     const window = this.hooks.getWindow();
     if (window && !window.isDestroyed()) {
@@ -285,4 +339,8 @@ export class BrowserViewService {
 
 export function browserDownloadsDirectory(): string {
   return app.getPath('downloads');
+}
+
+export function findBrowserViewService(contents: Electron.WebContents): BrowserViewService | undefined {
+  return contentsOwners.get(contents.id);
 }

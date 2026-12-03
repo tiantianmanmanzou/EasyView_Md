@@ -40,9 +40,10 @@ import {
   runInDesktopWindowContext,
   type DesktopWindowContext,
 } from './windowContext';
+import { PRIMARY_WINDOW_CONTEXT_ID } from '../window/windowIds';
 import { tRuntime } from './desktopRuntime.i18n';
 
-const defaultContext = createDesktopWindowContext('main-window', async (absolutePath) => {
+const defaultContext = createDesktopWindowContext(PRIMARY_WINDOW_CONTEXT_ID, async (absolutePath) => {
   await shell.trashItem(absolutePath);
 });
 let activeContext = defaultContext;
@@ -96,6 +97,13 @@ export function setActiveWindowContext(context: DesktopWindowContext): void {
   activeContext = context;
 }
 
+/** Primary workbench context — never borrow an auxiliary window's store/tabs for this. */
+export function getPrimaryWindowContext(): DesktopWindowContext {
+  return windowSessions.get(PRIMARY_WINDOW_CONTEXT_ID)?.context ?? defaultContext;
+}
+
+export { PRIMARY_WINDOW_CONTEXT_ID };
+
 export function getWindowContextForSender(sender: Electron.WebContents): DesktopWindowContext | null {
   return windowSessions.fromWebContents(sender)?.context ?? null;
 }
@@ -104,8 +112,17 @@ export function runInWindowContext<T>(context: DesktopWindowContext, operation: 
   return runInDesktopWindowContext(context, operation);
 }
 
+/**
+ * Bind a BrowserWindow to a specific context. Do not route this through the active
+ * ALS context — auxiliary windows must keep their own `context.window` pointer.
+ */
+export function bindWindowToContext(context: DesktopWindowContext, window: BrowserWindow | undefined): void {
+  context.window = window;
+}
+
+/** @deprecated Prefer bindWindowToContext(context, window) so primary/auxiliary stay distinct. */
 export function setMainWindow(window: BrowserWindow | undefined): void {
-  getWindowContext().window = window;
+  bindWindowToContext(getWindowContext(), window);
 }
 
 export function setClosing(value: boolean): void {
@@ -117,7 +134,32 @@ export function setPendingOpenPath(value: string | undefined): void {
 }
 
 export function getPendingOpenPath(): string | undefined { return getWindowContext().pendingOpenPath; }
-export function getMainWindow(): BrowserWindow | undefined { return getWindowContext().window; }
+
+/**
+ * BrowserWindow bound to the current ALS / active context.
+ * Prefer this for tabs.changed, title, and any UI that must match getWindowContext() state.
+ */
+export function getContextWindow(): BrowserWindow | undefined {
+  const window = getWindowContext().window;
+  return window && !window.isDestroyed() ? window : undefined;
+}
+
+/**
+ * Window for user-facing dialogs / menus: focused EasyView window, else context, else primary.
+ * Do not use for syncing a specific context's tabs or title — use getContextWindow().
+ */
+export function getMainWindow(): BrowserWindow | undefined {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused && !focused.isDestroyed() && windowSessions.fromWebContents(focused.webContents)) {
+    return focused;
+  }
+  return getContextWindow() ?? getPrimaryWindow();
+}
+
+export function getPrimaryWindow(): BrowserWindow | undefined {
+  const window = getPrimaryWindowContext().window;
+  return window && !window.isDestroyed() ? window : undefined;
+}
 export function isWindowClosing(): boolean { return getWindowContext().isClosing; }
 export function getTerminalService(): TerminalService | undefined { return getWindowContext().terminalService; }
 export function getActiveTerminalSessionId(): string | undefined { return getWindowContext().activeTerminalSessionId; }
@@ -200,7 +242,8 @@ export function showMessageBoxFor(owner: BrowserWindow | null, options: Electron
 }
 
 export function sendToWindow(channel: string, ...args: unknown[]): boolean {
-  const target = getMainWindow();
+  // Always the context that owns the state being published — never the focused sibling.
+  const target = getContextWindow();
   if (!target || target.isDestroyed() || target.webContents.isDestroyed()) return false;
   target.webContents.send(channel, ...args);
   return true;
@@ -286,7 +329,7 @@ export function publishTabs(): DesktopTabSnapshot {
 }
 
 export function updateWindowTitle(): void {
-  const window = getMainWindow();
+  const window = getContextWindow();
   if (!window || window.isDestroyed()) return;
   window.setTitle(desktopWindowTitle(tabRegistry.active(), workspaceRoot()));
 }

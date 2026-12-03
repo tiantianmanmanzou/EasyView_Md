@@ -1,4 +1,8 @@
-export { WorkspaceSearchPanel, WORKSPACE_SEARCH_ICON_SVG, type WorkspaceSearchPanelOptions } from './WorkspaceSearchPanel';
+export {
+  WorkspaceSearchPanel,
+  WORKSPACE_SEARCH_ICON_SVG,
+  type WorkspaceSearchPanelOptions,
+} from './WorkspaceSearchPanel';
 export {
   openWorkspaceSettingsDialog,
   type WorkspaceSettingsDialogHandle,

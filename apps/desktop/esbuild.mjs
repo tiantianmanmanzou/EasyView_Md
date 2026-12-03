@@ -26,7 +26,9 @@ const common = {
   platform: 'node',
   target: 'node22',
   sourcemap: !production,
-  external: ['electron', 'node-pty'],
+  // electron-chrome-extensions must stay external: bundling its ESM build rewrites
+  // import.meta.dirname to undefined and breaks preload resolution at runtime.
+  external: ['electron', 'node-pty', 'electron-chrome-extensions'],
   logLevel: 'info',
 };
 
@@ -47,6 +49,18 @@ const [, , , , rendererBuild] = await Promise.all([
     ...common,
     entryPoints: [path.join(appDir, 'src/preload/updateDialogPreload.ts')],
     outfile: path.join(distDir, 'preload/updateDialogPreload.js'),
+    format: 'cjs',
+  }),
+  build({
+    ...common,
+    entryPoints: [path.join(appDir, 'src/preload/browserFindOverlayPreload.ts')],
+    outfile: path.join(distDir, 'preload/browserFindOverlayPreload.js'),
+    format: 'cjs',
+  }),
+  build({
+    ...common,
+    entryPoints: [path.join(appDir, 'src/preload/browserOmniboxOverlayPreload.ts')],
+    outfile: path.join(distDir, 'preload/browserOmniboxOverlayPreload.js'),
     format: 'cjs',
   }),
   build({
@@ -104,6 +118,8 @@ if (production && rendererBuild.metafile) {
   await writeFile(path.join(rendererDir, 'build-meta.json'), JSON.stringify(rendererBuild.metafile, null, 2));
 }
 
+await mkdir(path.join(distDir, 'main/application/browser'), { recursive: true });
+await mkdir(path.join(distDir, 'browser'), { recursive: true });
 await Promise.all([
   cp(path.join(appDir, 'src/renderer/index.html'), path.join(rendererDir, 'index.html')),
   cp(path.join(appDir, 'src/renderer/desktop.css'), path.join(rendererDir, 'desktop.css')),
@@ -111,6 +127,22 @@ await Promise.all([
   cp(path.join(workspaceDir, 'packages/editor-core/src/webview.css'), path.join(rendererDir, 'webview.css')),
   cp(path.join(workspaceDir, 'packages/preview-ui/src/preview.css'), path.join(rendererDir, 'preview.css')),
   cp(path.join(workspaceDir, 'resources/editor/styles/xterm.css'), path.join(rendererDir, 'xterm.css')),
+  cp(
+    path.join(appDir, 'src/main/application/browser/find-overlay.html'),
+    path.join(distDir, 'main/application/browser/find-overlay.html'),
+  ),
+  cp(
+    path.join(appDir, 'src/main/application/browser/find-overlay.html'),
+    path.join(distDir, 'browser/find-overlay.html'),
+  ),
+  cp(
+    path.join(appDir, 'src/main/application/browser/omnibox-overlay.html'),
+    path.join(distDir, 'main/application/browser/omnibox-overlay.html'),
+  ),
+  cp(
+    path.join(appDir, 'src/main/application/browser/omnibox-overlay.html'),
+    path.join(distDir, 'browser/omnibox-overlay.html'),
+  ),
 ]);
 await mkdir(path.join(rendererDir, 'fonts'), { recursive: true });
 for (const font of ['SourceHanSansCN-Normal.otf', 'SourceHanSansCN-Heavy.otf', 'NotoSansSymbols2-Regular.ttf']) {

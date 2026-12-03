@@ -1,16 +1,30 @@
 import { resolveWorkspaceTreeIcon } from '@easyview/contracts';
 import { DESKTOP_TAB_CLOSE_SHORTCUT } from '../contracts';
-import type { DesktopTab } from '../contracts';
+import type { DesktopTab, DesktopTabMoveTarget } from '../contracts';
 import { tDesktop } from './desktopRenderer.i18n';
+import { beginTabMoveDrag } from './tabSplitDrag';
 
 export interface DesktopTabBarHandlers {
   onActivate(tabId: string): void;
   onClose(tabId: string): void;
   onContextMenu(tabId: string): void;
   onUnpin(tabId: string): void;
+  /** When set, dragging a tab moves it (VS Code): join another group or split beside one. */
+  onMove?(tabId: string, target: DesktopTabMoveTarget): void;
 }
 
 const PIN_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"><path d="M9.5 2.5 13.5 6.5 12.4 7.6 11.3 7.3 8.9 9.7 9.2 12.1 8.1 13.2 2.8 7.9 3.9 6.8 6.3 7.1 8.7 4.7 8.4 3.6Z"/><path d="M5.4 10.6 2.5 13.5"/></svg>';
+
+/** Same globe mark as the title-bar browser button — not a file-type icon. */
+const BROWSER_TAB_ICON = {
+  id: 'browser',
+  svg: '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="8" cy="8" r="5.25"></circle><path d="M2.75 8h10.5"></path><path d="M8 2.75c1.55 1.45 2.35 3.2 2.35 5.25S9.55 11.8 8 13.25C6.45 11.8 5.65 10.05 5.65 8S6.45 4.2 8 2.75z"></path></svg>',
+};
+
+function iconForTab(tab: DesktopTab): { id: string; svg: string } {
+  if (tab.kind === 'browser') return BROWSER_TAB_ICON;
+  return resolveWorkspaceTreeIcon({ kind: 'file', name: tab.fileName });
+}
 
 const wheelScrollBound = new WeakSet<HTMLElement>();
 
@@ -122,11 +136,48 @@ export function renderDesktopTabBar(
     activate.addEventListener('pointerleave', hideTooltip);
     activate.addEventListener('focus', showTooltip);
     activate.addEventListener('blur', hideTooltip);
-    activate.addEventListener('click', () => { handlers.onActivate(tab.id); });
+    let suppressActivateClick = false;
+    activate.addEventListener('click', () => {
+      if (suppressActivateClick) {
+        suppressActivateClick = false;
+        return;
+      }
+      handlers.onActivate(tab.id);
+    });
+    if (handlers.onMove) {
+      item.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        if (event.target instanceof Element && event.target.closest('.desktop-tab-close')) return;
+        hideTooltip();
+        const group = item.closest<HTMLElement>('.desktop-editor-group');
+        const sourceGroupId = group?.dataset.groupId;
+        if (!sourceGroupId || !handlers.onMove) return;
+        const sourceIsSoleTab = (group?.querySelectorAll('.desktop-tab').length ?? 1) <= 1;
+        const drag = beginTabMoveDrag({
+          tabId: tab.id,
+          label: tab.fileName,
+          sourceTab: item,
+          sourceGroupId,
+          sourceIsSoleTab,
+          originX: event.clientX,
+          originY: event.clientY,
+          pointerId: event.pointerId,
+          captureTarget: item,
+          onMove: (target) => handlers.onMove?.(tab.id, target),
+        });
+        const markSuppressed = (): void => {
+          if (drag.moved) suppressActivateClick = true;
+          window.removeEventListener('pointerup', markSuppressed, true);
+          window.removeEventListener('pointercancel', markSuppressed, true);
+        };
+        window.addEventListener('pointerup', markSuppressed, true);
+        window.addEventListener('pointercancel', markSuppressed, true);
+      });
+    }
 
     const icon = document.createElement('span');
     icon.className = 'desktop-tab-icon';
-    const descriptor = resolveWorkspaceTreeIcon({ kind: 'file', name: tab.fileName });
+    const descriptor = iconForTab(tab);
     icon.dataset.icon = descriptor.id;
     icon.innerHTML = descriptor.svg;
     activate.appendChild(icon);

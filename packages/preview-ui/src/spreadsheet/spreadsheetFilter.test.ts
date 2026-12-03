@@ -1,8 +1,58 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   attachSpreadsheetFilter,
+  expandAutoFilterRefWithGetCell,
+  expandLiveAutoFilter,
+  parseFilterA1Range,
   patchExceptRowTotalHeight,
 } from './spreadsheetFilter';
+
+describe('expandAutoFilterRefWithGetCell', () => {
+  it('expands a header-only ref down to the last non-empty data row', () => {
+    const cells: Record<string, string> = {
+      '0:5': '识别结果',
+      '1:5': '正确',
+      '2:5': '错误',
+      '5:5': '正确',
+    };
+    const expanded = expandAutoFilterRefWithGetCell(
+      'F1:F1',
+      (ri, ci) => {
+        const text = cells[`${ri}:${ci}`];
+        return text === undefined ? null : { text };
+      },
+      10,
+    );
+    expect(expanded).toBe('F1:F6');
+    expect(parseFilterA1Range(expanded)).toEqual({ sri: 0, sci: 5, eri: 5, eci: 5 });
+  });
+
+  it('leaves a full-height ref unchanged', () => {
+    expect(expandAutoFilterRefWithGetCell('A1:B4', () => ({ text: 'x' }), 4)).toBe('A1:B4');
+  });
+});
+
+describe('expandLiveAutoFilter', () => {
+  it('rewrites a header-only engine ref before the filter menu reads items', () => {
+    const rows = {
+      len: 4,
+      getCell: (ri: number, ci: number) => {
+        if (ri === 0 && ci === 0) return { text: '识别结果' };
+        if (ri > 0 && ci === 0) return { text: ri === 1 ? '正确' : '错误' };
+        return null;
+      },
+    };
+    const data = {
+      rows,
+      autoFilter: {
+        ref: 'A1:A1',
+        active: () => true,
+      },
+    };
+    expandLiveAutoFilter(data);
+    expect(data.autoFilter.ref).toBe('A1:A4');
+  });
+});
 
 describe('attachSpreadsheetFilter', () => {
   it('applies the filter without sort and scrolls the sheet back to the top', () => {
@@ -37,6 +87,36 @@ describe('attachSpreadsheetFilter', () => {
 
     dispose();
     expect(sortFilter.ok).toBe(previousOk);
+  });
+
+  it('expands the filter range when the menu asks for column items', () => {
+    const items = vi.fn(() => ({ 正确: 2, 错误: 1 }));
+    const data = {
+      setAutoFilter: vi.fn(),
+      rows: {
+        len: 4,
+        getCell: (ri: number) => (ri === 0 ? { text: '识别结果' } : { text: '正确' }),
+        getHeight: () => 25,
+      },
+      autoFilter: {
+        ref: 'F1:F1',
+        active: () => true,
+        items,
+      },
+      exceptRowSet: new Set<number>(),
+    };
+    const sortFilter = { ok: vi.fn() };
+    attachSpreadsheetFilter({
+      sheet: { sortFilter, data, reload: vi.fn() },
+    } as never);
+
+    const itemsFn = data.autoFilter.items as (
+      ci: number,
+      getCell: (ri: number, ci: number) => { text?: string } | null,
+    ) => Record<string, number>;
+    itemsFn(5, (ri) => data.rows.getCell(ri) ?? null);
+    expect(data.autoFilter.ref).toBe('F1:F4');
+    expect(items).toHaveBeenCalled();
   });
 
   it('is a no-op when the sheet has no filter menu', () => {

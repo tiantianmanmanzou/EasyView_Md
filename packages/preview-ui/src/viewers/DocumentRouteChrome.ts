@@ -231,6 +231,8 @@ export function DocumentChromeActions(props: DocumentChromeActionsProps): React.
         'aria-label': tPreview('chrome.documentActions'),
         'data-toolbar-group': 'document',
       },
+        // Extras (find / export / …) before save so compact search expands next to the icon, like Docx/PPT.
+        props.documentActions,
         props.onSave
           ? h('button', {
               type: 'button',
@@ -246,7 +248,6 @@ export function DocumentChromeActions(props: DocumentChromeActionsProps): React.
               ? '…'
               : h(ChromeIcon, { path: SAVE_ICON_PATH }))
           : null,
-        props.documentActions,
       )
     : null;
 

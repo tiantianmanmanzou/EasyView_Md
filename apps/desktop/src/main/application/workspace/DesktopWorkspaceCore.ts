@@ -18,8 +18,11 @@ import {
   normalizeWorkspaceRelativePath,
   parentWorkspaceRelativePath,
   searchWorkspaceTree,
+  type TabPanelVisibility,
+  WORKSPACE_TAB_PANEL_VISIBILITY_RELATIVE_PATH,
   WORKSPACE_TREE_ORDER_RELATIVE_PATH,
   WorkspaceFileOperationService,
+  WorkspaceTabPanelVisibilityState,
   WorkspaceTreeModel,
   WorkspaceTreeOrderState,
   workspaceEntrySize,
@@ -46,10 +49,12 @@ function hostMessageError(code: WorkspaceOperationError['code'], message: string
 export class DesktopWorkspaceCore {
   private readonly gateway: LocalWorkspaceGateway;
   private readonly orderState = new WorkspaceTreeOrderState();
+  private readonly tabPanelVisibilityState = new WorkspaceTabPanelVisibilityState();
   private readonly model: WorkspaceTreeModel;
   private readonly operations: WorkspaceFileOperationService;
   private boundRootPath: string | null = null;
   private persistTimer: NodeJS.Timeout | undefined;
+  private tabPanelVisibilityPersistTimer: NodeJS.Timeout | undefined;
 
   constructor(trash?: (absolutePath: string) => Promise<void>) {
     this.gateway = new LocalWorkspaceGateway([], {
@@ -88,7 +93,7 @@ export class DesktopWorkspaceCore {
       name: path.basename(rootPath),
     });
     this.boundRootPath = rootPath;
-    await this.loadOrderConfig();
+    await Promise.all([this.loadOrderConfig(), this.loadTabPanelVisibilityConfig()]);
     return rootPath;
   }
 
@@ -107,6 +112,18 @@ export class DesktopWorkspaceCore {
       showTimestampHover: true,
       orders: {},
     });
+    this.tabPanelVisibilityState.clear();
+  }
+
+  getTabPanelVisibility(key: string): TabPanelVisibility | null {
+    return this.tabPanelVisibilityState.getEntry(key);
+  }
+
+  setTabPanelVisibility(key: string, visibility: TabPanelVisibility): TabPanelVisibility {
+    if (this.tabPanelVisibilityState.setEntry(key, visibility)) {
+      this.schedulePersistTabPanelVisibilityConfig();
+    }
+    return this.tabPanelVisibilityState.getEntry(key) ?? { ...visibility };
   }
 
   async listChildren(relativePath = ''): Promise<WorkspaceEntry[]> {
@@ -430,6 +447,11 @@ export class DesktopWorkspaceCore {
     if (normalized.some((value) => value === WORKSPACE_TREE_ORDER_RELATIVE_PATH || value === '.easyview')) {
       void this.loadOrderConfig();
     }
+    if (normalized.some((value) => (
+      value === WORKSPACE_TAB_PANEL_VISIBILITY_RELATIVE_PATH || value === '.easyview'
+    ))) {
+      void this.loadTabPanelVisibilityConfig();
+    }
     return this.model.invalidate(DESKTOP_WORKSPACE_ROOT_ID, normalized).map((entry) => entry.relativePath);
   }
 
@@ -475,6 +497,35 @@ export class DesktopWorkspaceCore {
     const configPath = path.join(root, ...WORKSPACE_TREE_ORDER_RELATIVE_PATH.split('/'));
     await fs.mkdir(easyviewDir, { recursive: true });
     await fs.writeFile(configPath, this.orderState.toJson(), 'utf8');
+  }
+
+  private async loadTabPanelVisibilityConfig(): Promise<void> {
+    const root = this.boundRootPath;
+    if (!root) return;
+    const configPath = path.join(root, ...WORKSPACE_TAB_PANEL_VISIBILITY_RELATIVE_PATH.split('/'));
+    try {
+      const raw = await fs.readFile(configPath, 'utf8');
+      this.tabPanelVisibilityState.loadFromJson(raw);
+    } catch {
+      this.tabPanelVisibilityState.clear();
+    }
+  }
+
+  private schedulePersistTabPanelVisibilityConfig(): void {
+    if (this.tabPanelVisibilityPersistTimer) clearTimeout(this.tabPanelVisibilityPersistTimer);
+    this.tabPanelVisibilityPersistTimer = setTimeout(() => {
+      this.tabPanelVisibilityPersistTimer = undefined;
+      void this.persistTabPanelVisibilityConfig();
+    }, 120);
+  }
+
+  private async persistTabPanelVisibilityConfig(): Promise<void> {
+    const root = this.boundRootPath;
+    if (!root) return;
+    const easyviewDir = path.join(root, '.easyview');
+    const configPath = path.join(root, ...WORKSPACE_TAB_PANEL_VISIBILITY_RELATIVE_PATH.split('/'));
+    await fs.mkdir(easyviewDir, { recursive: true });
+    await fs.writeFile(configPath, this.tabPanelVisibilityState.toJson(), 'utf8');
   }
 
   private requireRoot(): string {

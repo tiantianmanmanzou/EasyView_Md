@@ -30,18 +30,39 @@ import {
 import { attachSpreadsheetWheelNormalization } from '../spreadsheet/spreadsheetWheel';
 import { attachSpreadsheetPaste } from '../spreadsheet/spreadsheetPaste';
 import { attachSpreadsheetFilter, patchSpreadsheetFilterRender } from '../spreadsheet/spreadsheetFilter';
+import { patchSpreadsheetPixelScroll } from '../spreadsheet/spreadsheetPixelScroll';
 import { patchSpreadsheetSelector } from '../spreadsheet/spreadsheetSelector';
+import { attachSpreadsheetTextWrapAutoHeight } from '../spreadsheet/spreadsheetTextWrap';
+import { attachSpreadsheetToolbarSplitDropdowns } from '../spreadsheet/spreadsheetToolbarSplitDropdown';
 import { guardSpreadsheetFocus } from '../spreadsheet/spreadsheetFocus';
 import {
   bindSpreadsheetZoom,
   clampZoom,
   fitZoomPercent,
-  refreshSpreadsheetAfterZoom,
+  refreshSpreadsheetLayout,
+  spreadsheetMountSizeChanged,
   zoomPercentAfterWheel,
   type SpreadsheetZoom,
 } from '../spreadsheet/spreadsheetZoom';
-import { ZoomControls } from './DocumentStatusBar';
+import {
+  collectSpreadsheetFindMatches,
+  selectAndRevealSpreadsheetCell,
+  spreadsheetActiveRows,
+  type SpreadsheetFindMatch,
+} from '../spreadsheet/spreadsheetFind';
+import {
+  SpreadsheetFindBar,
+  SpreadsheetFindToolbarButton,
+  spreadsheetMatchToFindMatch,
+} from '../spreadsheet/SpreadsheetFindBar';
+import type { FindMatch, FindOptions, FindResult } from '@easyview/docx-react/ui';
+import { SpreadsheetSelectionStatsBar, ZoomControls } from './DocumentStatusBar';
 import type { XsSheetData } from '../spreadsheet/xSpreadsheetTypes';
+import {
+  computeSpreadsheetSelectionStats,
+  countSpreadsheetDataRows,
+  type SpreadsheetSelectionStats,
+} from '../spreadsheet/spreadsheetSelectionStats';
 import { tPreview } from '../preview.i18n';
 import { usePreviewAssets } from '../assets';
 import { usePreviewUnsaved } from './usePreviewUnsaved';
@@ -179,6 +200,26 @@ function SpreadsheetEditor({ descriptor, host }: { descriptor: ViewerProps['desc
   const zoomBySheet = React.useRef(new Map<number, number>());
   const metricsBySheet = React.useRef(new Map<number, { row?: number; col?: number }>());
   const [zoomPercent, setZoomPercent] = React.useState(100);
+  const [selectionStats, setSelectionStats] = React.useState<SpreadsheetSelectionStats | null>(null);
+  /** Used-row count for the active sheet; always shown in the footer (independent of selection). */
+  const [sheetRowCount, setSheetRowCount] = React.useState(0);
+  /** False until the user clicks/drags a cell; open/switch-sheet default focus stays hidden. */
+  const selectionTouchedRef = React.useRef(false);
+
+  const refreshSheetRowCount = React.useCallback((spreadsheet?: XsSpreadsheetInstance | null): void => {
+    const rows = (spreadsheet ?? sheetRef.current)?.sheet?.data?.rows as
+      | Parameters<typeof countSpreadsheetDataRows>[0]
+      | undefined;
+    setSheetRowCount(countSpreadsheetDataRows(rows));
+  }, []);
+  const [findOpen, setFindOpen] = React.useState(false);
+  const [findMatches, setFindMatches] = React.useState<SpreadsheetFindMatch[]>([]);
+  const [findIndex, setFindIndex] = React.useState(0);
+  const findOptionsRef = React.useRef<FindOptions>({ matchCase: false, matchWholeWord: false });
+  const findMatchesRef = React.useRef<SpreadsheetFindMatch[]>([]);
+  const findIndexRef = React.useRef(0);
+  findMatchesRef.current = findMatches;
+  findIndexRef.current = findIndex;
 
   React.useEffect(() => {
     let disposed = false;
@@ -191,9 +232,30 @@ function SpreadsheetEditor({ descriptor, host }: { descriptor: ViewerProps['desc
     };
     const abort = new AbortController();
     let resizeObserver: ResizeObserver | null = null;
+    let resizeFrame = 0;
     let detachWheel: (() => void) | null = null;
     let detachPaste: (() => void) | null = null;
     let detachFilter: (() => void) | null = null;
+    let detachTextWrap: (() => void) | null = null;
+    let detachSplitDropdowns: (() => void) | null = null;
+    selectionTouchedRef.current = false;
+
+    const refreshSelectionStats = (spreadsheet: XsSpreadsheetInstance): void => {
+      if (disposed) return;
+      const data = spreadsheet.sheet?.data;
+      const range = data?.selector?.range;
+      if (!selectionTouchedRef.current || !data || !range) {
+        setSelectionStats(null);
+        return;
+      }
+      setSelectionStats(computeSpreadsheetSelectionStats(
+        (row, column) => {
+          const text = data.rows.getCell(row, column)?.text;
+          return text == null ? null : String(text);
+        },
+        range,
+      ));
+    };
 
     async function boot(): Promise<void> {
       setLoading(true);
@@ -203,6 +265,8 @@ function SpreadsheetEditor({ descriptor, host }: { descriptor: ViewerProps['desc
       revisionRef.current = 0;
       setSaveMessage(null);
       setChromeSlot(null);
+      setSelectionStats(null);
+      setSheetRowCount(0);
       try {
         const response = await fetch(descriptor.contentUrl, { signal: abort.signal });
         if (!response.ok) throw new Error(tPreview('spreadsheet.readFailed', { status: response.status }));
@@ -282,11 +346,16 @@ html, body, .preview-root, .preview-shell, .preview-content {
         );
         if (!disposed) setZoomPercent(percent);
         spreadsheet.loadData(sheets);
-        bindSpreadsheetZoom(spreadsheet, zoomRef.current);
+        refreshSheetRowCount(spreadsheet);
         spreadsheet.change(() => {
-          if (!disposed && !switching.current) { revisionRef.current++; setDirty(true); }
+          if (disposed || switching.current) return;
+          revisionRef.current++;
+          setDirty(true);
+          refreshSheetRowCount(spreadsheet);
         });
+        // Theme wraps draw.attr first; zoom must be outermost so every font px string scales.
         applyXSpreadsheetTheme(spreadsheet, themeModeRef.current);
+        bindSpreadsheetZoom(spreadsheet, zoomRef.current);
         detachWheel = attachSpreadsheetWheelNormalization(mountRef.current, {
           onZoomDelta: (deltaY) => {
             if (disposed) return;
@@ -294,14 +363,23 @@ html, body, .preview-root, .preview-shell, .preview-content {
             zoomRef.current.scale = next / 100;
             zoomBySheet.current.set(activeSheet.current, next);
             setZoomPercent(next);
-            refreshSpreadsheetAfterZoom(sheetRef.current);
+            refreshSpreadsheetLayout(sheetRef.current);
           },
         });
         detachPaste = attachSpreadsheetPaste(spreadsheet, mountRef.current);
         detachFilter = attachSpreadsheetFilter(spreadsheet);
+        detachTextWrap = attachSpreadsheetTextWrapAutoHeight(spreadsheet);
+        detachSplitDropdowns = attachSpreadsheetToolbarSplitDropdowns(mountRef.current);
+        patchSpreadsheetPixelScroll(spreadsheet);
         // Runtime sheet carries freeze-pane selector parts beyond XsSpreadsheetLike.
         patchSpreadsheetSelector(spreadsheet.sheet as any);
         spreadsheet.sheet?.selector?.resetAreaOffset?.();
+        const onSelection = (): void => {
+          selectionTouchedRef.current = true;
+          refreshSelectionStats(spreadsheet);
+        };
+        spreadsheet.on?.('cell-selected', onSelection);
+        spreadsheet.on?.('cells-selected', onSelection);
 
         // Portal mount after formatting buttons (divider/visuals live on embedded DocumentChrome, like Word).
         const toolbar = mountRef.current.querySelector<HTMLElement>('.x-spreadsheet-toolbar');
@@ -322,12 +400,23 @@ html, body, .preview-root, .preview-shell, .preview-content {
         }
 
         window.setTimeout(() => {
-          if (disposed) return;
-          spreadsheet.reRender?.();
-          window.dispatchEvent(new Event('resize'));
+          if (disposed || !mountRef.current) return;
+          const mount = mountRef.current;
+          spreadsheetMountSizeChanged(spreadsheet, mount.clientWidth, mount.clientHeight);
+          refreshSpreadsheetLayout(spreadsheet);
         }, 0);
         resizeObserver = new ResizeObserver(() => {
-          if (!disposed) spreadsheet.reRender?.();
+          if (disposed) return;
+          // Window drag fires resize before flex layout settles; reRender alone leaves a blank strip.
+          // sheet.reload() toggles scrollbars and can re-fire this observer — skip no-op size changes
+          // or the main thread thrashs and the whole app (including the tree) feels frozen.
+          cancelAnimationFrame(resizeFrame);
+          resizeFrame = requestAnimationFrame(() => {
+            if (disposed || !mountRef.current) return;
+            const mount = mountRef.current;
+            if (!spreadsheetMountSizeChanged(spreadsheet, mount.clientWidth, mount.clientHeight)) return;
+            refreshSpreadsheetLayout(spreadsheet);
+          });
         });
         resizeObserver.observe(mountRef.current);
         if (!disposed) setLoading(false);
@@ -352,16 +441,25 @@ html, body, .preview-root, .preview-shell, .preview-content {
       detachPaste = null;
       detachFilter?.();
       detachFilter = null;
+      detachTextWrap?.();
+      detachTextWrap = null;
+      detachSplitDropdowns?.();
+      detachSplitDropdowns = null;
+      cancelAnimationFrame(resizeFrame);
       resizeObserver?.disconnect();
       releaseSpreadsheet();
       if (generationRef.current === generation) generationRef.current++;
       setChromeSlot(null);
       if (mountRef.current) mountRef.current.innerHTML = '';
     };
-  }, [descriptor.contentUrl, descriptor.sessionId, assets.spreadsheetWorkerUrl]);
+  }, [descriptor.contentUrl, descriptor.sessionId, assets.spreadsheetWorkerUrl, refreshSheetRowCount]);
 
   React.useEffect(() => {
-    applyXSpreadsheetTheme(sheetRef.current, themeMode);
+    const spreadsheet = sheetRef.current;
+    if (!spreadsheet) return;
+    // Theme rewraps draw.attr; re-bind zoom so ctx font hooks stay on the active draw.
+    applyXSpreadsheetTheme(spreadsheet, themeMode);
+    bindSpreadsheetZoom(spreadsheet, zoomRef.current);
   }, [themeMode]);
 
   // Toolbar collapses via shared upward animation — remeasure after the transition settles.
@@ -370,8 +468,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
     if (!spreadsheet) return;
     const remeasure = (): void => {
       if (sheetRef.current !== spreadsheet) return;
-      spreadsheet.reRender?.();
-      window.dispatchEvent(new Event('resize'));
+      refreshSpreadsheetLayout(spreadsheet);
     };
     const frame = window.requestAnimationFrame(remeasure);
     const timer = window.setTimeout(remeasure, 200);
@@ -415,6 +512,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
     const generation = generationRef.current;
     workingSheets.current.set(activeSheet.current, structuredClone(spreadsheet.getData()[0]));
     switching.current = true; setLoading(true);
+    setSelectionStats(null);
     try {
       const data = structuredClone(workingSheets.current.get(index) ?? await workbook.load(index));
       if (generation !== generationRef.current) return;
@@ -422,9 +520,19 @@ html, body, .preview-root, .preview-shell, .preview-content {
       const percent = applySheetMetrics(spreadsheet, index, data, zoomRef.current, zoomBySheet.current, metricsBySheet.current);
       setZoomPercent(percent);
       spreadsheet.loadData([data]);
-      bindSpreadsheetZoom(spreadsheet, zoomRef.current);
       patchSpreadsheetFilterRender(spreadsheet);
+      patchSpreadsheetPixelScroll(spreadsheet);
       applyXSpreadsheetTheme(spreadsheet, themeModeRef.current);
+      bindSpreadsheetZoom(spreadsheet, zoomRef.current);
+      // Sheet switch restores default focus; hide until the user selects again.
+      selectionTouchedRef.current = false;
+      if (generation === generationRef.current) setSelectionStats(null);
+      refreshSheetRowCount(spreadsheet);
+      // Clear find hits on sheet switch; the dialog re-runs search against the new sheet.
+      setFindMatches([]);
+      setFindIndex(0);
+      findMatchesRef.current = [];
+      findIndexRef.current = 0;
     } catch (reason) { if (generation === generationRef.current) setSaveMessage(String(reason)); }
     finally { switching.current = false; if (generation === generationRef.current) setLoading(false); }
   };
@@ -435,7 +543,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
     zoomBySheet.current.set(activeSheet.current, next);
     setZoomPercent(next);
     // reload (not reRender): selection overlay and scrollbars must remeasure scaled rows/cols.
-    refreshSpreadsheetAfterZoom(sheetRef.current);
+    refreshSpreadsheetLayout(sheetRef.current);
   };
   const fitZoom = (): void => {
     const mount = mountRef.current;
@@ -443,6 +551,147 @@ html, body, .preview-root, .preview-shell, .preview-content {
     if (!mount || !spreadsheet) return;
     changeZoom(fitZoomPercent(spreadsheet, mount.clientWidth, zoomRef.current.scale));
   };
+
+  const releaseSheetKeyboard = React.useCallback((): void => {
+    const sheet = sheetRef.current?.sheet as { focusing?: boolean } | undefined;
+    if (sheet) sheet.focusing = false;
+  }, []);
+
+  const revealFindMatch = React.useCallback((match: SpreadsheetFindMatch | undefined): void => {
+    if (!match) return;
+    selectionTouchedRef.current = true;
+    selectAndRevealSpreadsheetCell(sheetRef.current, match.ri, match.ci, { preserveExternalFocus: true });
+    const data = sheetRef.current?.sheet?.data as {
+      selector?: { range?: { sri: number; sci: number; eri: number; eci: number } };
+      rows?: { getCell?(row: number, column: number): { text?: unknown } | null };
+    } | undefined;
+    const range = data?.selector?.range;
+    if (data?.rows?.getCell && range) {
+      setSelectionStats(computeSpreadsheetSelectionStats(
+        (row, column) => {
+          const text = data.rows?.getCell?.(row, column)?.text;
+          return text == null ? null : String(text);
+        },
+        range,
+      ));
+    }
+  }, []);
+
+  const applyFindOptions = React.useCallback((options: FindOptions) => ({
+    caseSensitive: options.matchCase,
+    wholeWord: options.matchWholeWord,
+  }), []);
+
+  const handleSpreadsheetFind = React.useCallback((query: string, options: FindOptions): FindResult | null => {
+    findOptionsRef.current = options;
+    const matches = collectSpreadsheetFindMatches(
+      spreadsheetActiveRows(sheetRef.current),
+      query,
+      applyFindOptions(options),
+    );
+    setFindMatches(matches);
+    setFindIndex(0);
+    findMatchesRef.current = matches;
+    findIndexRef.current = 0;
+    if (matches.length === 0) return { matches: [], totalCount: 0, currentIndex: 0 };
+    revealFindMatch(matches[0]);
+    return {
+      matches: matches.map((match, index) => spreadsheetMatchToFindMatch(match, index)),
+      totalCount: matches.length,
+      currentIndex: 0,
+    };
+  }, [applyFindOptions, revealFindMatch]);
+
+  const stepFind = React.useCallback((direction: 1 | -1): FindMatch | null => {
+    const matches = findMatchesRef.current;
+    if (matches.length === 0) return null;
+    const next = (findIndexRef.current + direction + matches.length) % matches.length;
+    setFindIndex(next);
+    findIndexRef.current = next;
+    revealFindMatch(matches[next]);
+    return spreadsheetMatchToFindMatch(matches[next], next);
+  }, [revealFindMatch]);
+
+  const openFind = React.useCallback((): void => {
+    setFindOpen(true);
+    releaseSheetKeyboard();
+  }, [releaseSheetKeyboard]);
+
+  const closeFind = React.useCallback((): void => {
+    setFindOpen(false);
+    setFindMatches([]);
+    setFindIndex(0);
+    findMatchesRef.current = [];
+    findIndexRef.current = 0;
+  }, []);
+
+  const refreshSheetAfterEdit = React.useCallback((): void => {
+    const spreadsheet = sheetRef.current;
+    spreadsheet?.sheet?.table?.render?.();
+    spreadsheet?.reRender?.();
+    revisionRef.current++;
+    setDirty(true);
+    refreshSheetRowCount();
+  }, [refreshSheetRowCount]);
+
+  const replaceCurrentFindMatch = React.useCallback((replaceText: string): boolean => {
+    const match = findMatchesRef.current[findIndexRef.current];
+    const rows = sheetRef.current?.sheet?.data?.rows;
+    if (!match || !rows?.setCellText) return false;
+    rows.setCellText(match.ri, match.ci, replaceText);
+    refreshSheetAfterEdit();
+    return true;
+  }, [refreshSheetAfterEdit]);
+
+  const replaceAllFindMatches = React.useCallback((
+    query: string,
+    replaceText: string,
+    options: FindOptions,
+  ): number => {
+    const matches = collectSpreadsheetFindMatches(
+      spreadsheetActiveRows(sheetRef.current),
+      query,
+      applyFindOptions(options),
+    );
+    const rows = sheetRef.current?.sheet?.data?.rows;
+    if (!rows?.setCellText || matches.length === 0) return 0;
+    for (const match of matches) rows.setCellText(match.ri, match.ci, replaceText);
+    refreshSheetAfterEdit();
+    setFindMatches([]);
+    setFindIndex(0);
+    findMatchesRef.current = [];
+    findIndexRef.current = 0;
+    return matches.length;
+  }, [applyFindOptions, refreshSheetAfterEdit]);
+
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const mount = mountRef.current;
+      if (!mount?.isConnected) return;
+      const mod = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (mod && key === 'f') {
+        event.preventDefault();
+        event.stopPropagation();
+        openFind();
+        return;
+      }
+      if (!findOpen) return;
+      if (key === 'escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeFind();
+        return;
+      }
+      if (key === 'f3' || (mod && key === 'g')) {
+        event.preventDefault();
+        event.stopPropagation();
+        stepFind(event.shiftKey ? -1 : 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [closeFind, findOpen, openFind, stepFind]);
 
   const toolbarChrome = chromeSlot
     ? createPortal(
@@ -455,6 +704,12 @@ html, body, .preview-root, .preview-shell, .preview-content {
           saving,
           saveMessage,
           onSave: () => { if (host.requestHostSave) host.requestHostSave(); else void save().catch(() => {}); },
+          documentActions: h(SpreadsheetFindToolbarButton, {
+            onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+              event.stopPropagation();
+              openFind();
+            },
+          }),
         }),
         chromeSlot,
       )
@@ -477,16 +732,31 @@ html, body, .preview-root, .preview-shell, .preview-content {
       ref: mountRef,
       'aria-busy': loading || undefined,
     }),
+    h(SpreadsheetFindBar, {
+      open: findOpen,
+      matches: findMatches,
+      matchIndex: findIndex,
+      onInputFocus: releaseSheetKeyboard,
+      onFind: handleSpreadsheetFind,
+      onFindNext: () => stepFind(1),
+      onFindPrevious: () => stepFind(-1),
+      onReplace: replaceCurrentFindMatch,
+      onReplaceAll: replaceAllFindMatches,
+      onClose: closeFind,
+    }),
     h('div', { className: 'preview-statusbar preview-spreadsheet-footer' },
       h('div', { className: 'preview-spreadsheet-tabs', role: 'tablist' },
         ...sheetNames.map((name, index) => h('button', { key: index, role: 'tab', 'aria-selected': selectedSheet === index, disabled: loading, onClick: () => { void switchSheet(index); } }, name))),
-      h(ZoomControls, {
-        percent: zoomPercent,
-        onPercent: changeZoom,
-        onStep: (direction) => { changeZoom(zoomPercent + direction * 10); },
-        onReset: () => { changeZoom(100); },
-        onFit: fitZoom,
-      }),
+      h('div', { className: 'preview-spreadsheet-footer-end' },
+        h(SpreadsheetSelectionStatsBar, { stats: selectionStats, rowCount: sheetRowCount }),
+        h(ZoomControls, {
+          percent: zoomPercent,
+          onPercent: changeZoom,
+          onStep: (direction) => { changeZoom(zoomPercent + direction * 10); },
+          onReset: () => { changeZoom(100); },
+          onFit: fitZoom,
+        }),
+      ),
     ),
     toolbarChrome,
     loading ? h('div', { className: 'preview-spreadsheet-loading' }, loadingElement(tPreview('spreadsheet.loadingEditor'))) : null,

@@ -144,6 +144,8 @@ export type DesktopAccent = 'default' | 'blue' | 'orangeRed' | 'green' | 'purple
 export const DESKTOP_LOCALE_ARGUMENT_PREFIX = '--easyview-locale=';
 /** Renderer process argument set when the launch itself opened a document (argv / open-file). */
 export const DESKTOP_OPENED_FILE_AT_LAUNCH_ARGUMENT = '--easyview-opened-file-at-launch';
+/** Renderer argument for VS Code-style auxiliary/tear-off windows (editor surface only, no startup welcome). */
+export const DESKTOP_EDITOR_ONLY_WINDOW_ARGUMENT = '--easyview-editor-only-window';
 export const DESKTOP_APPEARANCE_MODES: readonly DesktopAppearanceMode[] = ['light', 'gray', 'dark'];
 export const DESKTOP_ACCENTS: readonly DesktopAccent[] = ['default', 'blue', 'orangeRed', 'green', 'purple', 'cherryRed'];
 /** Background depth presets offered by the menu, in percent. */
@@ -244,6 +246,8 @@ export interface WorkspaceApi {
   setShowDotEntries(showDotEntries: boolean): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   getShowTimestampHover(): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   setShowTimestampHover(showTimestampHover: boolean): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  getTabPanelVisibility(key: string): Promise<import('@easyview/contracts').OperationResult<import('./workspace').TabPanelVisibility | null>>;
+  setTabPanelVisibility(key: string, visibility: import('./workspace').TabPanelVisibility): Promise<import('@easyview/contracts').OperationResult<import('./workspace').TabPanelVisibility>>;
   create(request: WorkspaceCreateRequest): Promise<import('@easyview/contracts').OperationResult<WorkspaceEntry>>;
   rename(request: WorkspaceRenameRequest): Promise<import('@easyview/contracts').OperationResult<WorkspaceEntry>>;
   move(request: import('./workspace').WorkspaceMoveRequest): Promise<import('@easyview/contracts').OperationResult<WorkspaceEntry>>;
@@ -253,7 +257,7 @@ export interface WorkspaceApi {
   pasteClipboard(request: WorkspacePasteRequest): Promise<import('@easyview/contracts').OperationResult<WorkspaceEntry>>;
   importExternal(request: WorkspaceImportExternalRequest): Promise<import('@easyview/contracts').OperationResult<WorkspaceEntry>>;
   getResourcePaths(relativePath: string): Promise<import('@easyview/contracts').OperationResult<WorkspaceResourcePaths>>;
-  /** Copy actions apply to `selectedRelativePaths` when it contains the clicked entry. */
+  /** Copy/delete actions apply to `selectedRelativePaths` when it contains the clicked entry. */
   showContextMenu(relativePath: string, kind: WorkspaceEntry['kind'], selectedRelativePaths: string[]): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   /** Native type picker anchored at screen coordinates (button bottom-left). */
   popupNewFileMenu(parentRelativePath: string, x: number, y: number): Promise<import('@easyview/contracts').OperationResult<boolean>>;
@@ -303,7 +307,7 @@ export interface DesktopBrowserHistorySuggestion {
   title: string;
   visitCount: number;
   lastVisitAt: number;
-  source: 'easyview' | 'chrome' | 'edge' | 'brave' | 'safari' | 'chromium';
+  source: 'easyview' | 'chrome' | 'edge' | 'brave' | 'safari' | 'chromium' | 'bookmark';
 }
 
 export interface DesktopBrowserBookmark {
@@ -344,7 +348,17 @@ export interface DesktopBrowserApi {
   reload(tabId: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   /** Zoom the page in the guest view. Positive `delta` zooms in, negative zooms out (5% steps); 0 resets to 100%. */
   zoom(tabId: string, delta: number): Promise<import('@easyview/contracts').OperationResult<number>>;
-  findInPage(tabId: string, query: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  findInPage(
+    tabId: string,
+    query: string,
+    options?: { forward?: boolean; findNext?: boolean },
+  ): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  onFoundInPage(listener: (result: {
+    tabId: string;
+    activeMatchOrdinal: number;
+    matches: number;
+    finalUpdate: boolean;
+  }) => void): { unsubscribe(): void };
   showPageMenu(
     tabId: string,
     page: { url: string; title: string; zoomFactor: number },
@@ -373,13 +387,26 @@ export interface DesktopBrowserApi {
     | { action: 'remove' }
     | { action: 'none' }
   >>;
-  activateExtension(tabId: string, extensionId: string): Promise<import('@easyview/contracts').OperationResult<{ active: boolean }>>;
+  activateExtension(
+    tabId: string,
+    extensionId: string,
+    anchor?: { x: number; y: number },
+  ): Promise<import('@easyview/contracts').OperationResult<{ active: boolean }>>;
   showExtensionIconMenu(tabId: string, extensionId: string, anchor?: { x: number; y: number }): Promise<import('@easyview/contracts').OperationResult<
     | { action: 'activate'; active?: boolean }
     | { action: 'remove' }
     | { action: 'none' }
   >>;
   suggestHistory(query?: string): Promise<import('@easyview/contracts').OperationResult<DesktopBrowserHistorySuggestion[]>>;
+  /** Floating omnibox list above the guest page (does not push page layout). */
+  showOmniboxSuggestions(request: {
+    tabId: string;
+    rect: { x: number; y: number; width: number; height: number };
+    items: DesktopBrowserHistorySuggestion[];
+    selectedIndex: number;
+  }): void;
+  hideOmniboxSuggestions(): void;
+  onOmniboxPicked(listener: (payload: { tabId: string; url: string }) => void): { unsubscribe(): void };
   refreshLocalHistory(): Promise<import('@easyview/contracts').OperationResult<number>>;
   listBookmarks(): Promise<import('@easyview/contracts').OperationResult<DesktopBrowserBookmarkList>>;
   isBookmarked(url: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
@@ -404,5 +431,10 @@ export interface DesktopTabsApi {
   closeAll(tabId: string): Promise<import('@easyview/contracts').OperationResult<DesktopTabSnapshot>>;
   showContextMenu(tabId: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   executeContextCommand(tabId: string, command: DesktopTabContextCommand): Promise<import('@easyview/contracts').OperationResult<DesktopTabSnapshot>>;
+  /** VS Code-style drag: move a tab into another group or into a new split beside a group. */
+  move(tabId: string, target: import('./workspace').DesktopTabMoveTarget): Promise<import('@easyview/contracts').OperationResult<DesktopTabSnapshot>>;
+  /** Floating pill outside the BrowserWindow while tearing a tab off (fire-and-forget). */
+  showTearOffPreview(label: string): void;
+  hideTearOffPreview(): void;
   onChanged(listener: (state: DesktopTabSnapshot) => void): { unsubscribe(): void };
 }

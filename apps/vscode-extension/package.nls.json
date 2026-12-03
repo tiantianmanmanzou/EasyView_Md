@@ -35,6 +35,7 @@
   "command.workspace.copyRelativePath.title": "Copy Relative Path",
   "command.workspace.rename.title": "Rename",
   "command.workspace.delete.title": "Delete",
+  "command.workspace.expandAll.title": "Expand All",
   "command.workspace.collapseAll.title": "Collapse All",
   "config.csvDelimiter.description": "CSV delimiter to use when exporting tables",
   "config.csvDelimiter.enumDescriptions.0": "Comma (US, UK, etc.)",

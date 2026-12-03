@@ -6,6 +6,8 @@ import type { OperationResult } from '@easyview/contracts';
 import type { DesktopTabSnapshot } from '../../../contracts';
 import {
   failure,
+  getContextWindow,
+  getMainWindow,
   getWindowContext,
   publishMenuCommand,
   runInWindowContext,
@@ -25,17 +27,63 @@ import {
   type BrowserGuestShortcut,
 } from './browserPolicy';
 import {
+  closeBrowserFindOverlayForTabs,
+  openBrowserFindOverlay,
+  raiseBrowserFindOverlay,
+  rememberBrowserFindBounds,
+  syncBrowserFindOverlayMatch,
+} from './browserFindOverlay';
+import {
+  hideBrowserOmniboxOverlayForTabs,
+  raiseBrowserOmniboxOverlay,
+} from './browserOmniboxOverlay';
+import {
   browserDownloadsDirectory,
   BrowserViewService,
+  findBrowserViewService,
   type BrowserLayoutRequest,
   type BrowserViewState,
 } from './BrowserViewService';
 import { clearBrowserBrowsingData } from './browserBrowsingData';
 import { bookmarkAllOpenBrowserTabs, toggleBrowserBookmark } from './browserBookmarks';
+import { setChromeExtensionsTabHooks } from './browserChromeExtensions';
 import { ensureBrowserExtensionsLoaded } from './browserExtensions';
 import { recordBrowserUrlVisit } from './browserUrlHistory';
 
 const services = new WeakMap<DesktopWindowContext, BrowserViewService>();
+
+setChromeExtensionsTabHooks({
+  async createTab(details) {
+    const url = details.url && isBrowserDocumentUrl(details.url) ? details.url : 'about:blank';
+    const result = await openBrowserTab({ url });
+    if (!result.ok) throw new Error(result.message);
+    const tab = tabRegistry.active();
+    const window = getContextWindow() ?? getMainWindow();
+    if (!tab || tab.kind !== 'browser' || !window || window.isDestroyed()) {
+      throw new Error('Failed to create browser tab for extension');
+    }
+    const contents = getBrowserWebContents(tab.id);
+    if (!contents || contents.isDestroyed()) {
+      throw new Error('Failed to resolve browser tab contents for extension');
+    }
+    return [contents, window];
+  },
+  selectTab(tab) {
+    const views = findBrowserViewService(tab);
+    const tabId = views?.findTabIdByWebContents(tab);
+    if (!tabId) return;
+    tabRegistry.activate(tabId);
+    syncTabState();
+  },
+  removeTab(tab) {
+    const views = findBrowserViewService(tab);
+    const tabId = views?.findTabIdByWebContents(tab);
+    if (!tabId) return;
+    void import('../document/documentWorkflow').then(({ closeTab }) => {
+      void closeTab(tabId);
+    });
+  },
+});
 
 export interface OpenBrowserRequest {
   url?: string;
@@ -67,6 +115,10 @@ function browserViews(): BrowserViewService {
       else browserViews().download(openerTabId, decision.url);
     }),
     onShortcut: (tabId, command) => inOwner(() => { void handleBrowserGuestShortcut(tabId, command); }),
+    onFoundInPage: (result) => inOwner(() => {
+      syncBrowserFindOverlayMatch(result);
+      sendToWindow('browser.foundInPage', result);
+    }),
     downloadsDirectory: browserDownloadsDirectory,
     preferSaveDialog: () => process.env.EASYVIEW_E2E_BACKGROUND !== '1',
   });
@@ -129,7 +181,7 @@ export async function handleBrowserGuestShortcut(tabId: string, command: Browser
       zoomBrowserPage(tabId, 0);
       return;
     case 'find':
-      publishBrowserChromeCommand(tabId, 'find');
+      openBrowserFindOverlay(tabId);
       return;
     case 'print': {
       const contents = getBrowserWebContents(tabId);
@@ -252,8 +304,17 @@ export function zoomBrowserPage(tabId: string, delta: number): OperationResult<n
   return success(factor);
 }
 
+export interface FindInBrowserPageOptions {
+  forward?: boolean;
+  findNext?: boolean;
+}
+
 /** Find text in the guest page. Empty query clears the current find session. */
-export function findInBrowserPage(tabId: string, query: string): OperationResult<boolean> {
+export function findInBrowserPage(
+  tabId: string,
+  query: string,
+  options?: FindInBrowserPageOptions,
+): OperationResult<boolean> {
   const tab = tabRegistry.get(tabId);
   if (tab?.kind !== 'browser') return failure('NOT_FOUND', tBrowser('notFound'));
   const contents = getBrowserWebContents(tabId);
@@ -263,7 +324,10 @@ export function findInBrowserPage(tabId: string, query: string): OperationResult
     contents.stopFindInPage('clearSelection');
     return success(false);
   }
-  contents.findInPage(text);
+  contents.findInPage(text, {
+    forward: options?.forward !== false,
+    findNext: options?.findNext === true,
+  });
   return success(true);
 }
 
@@ -273,12 +337,17 @@ export function applyBrowserLayout(request: BrowserLayoutRequest): void {
   for (const entry of request.views) {
     const tab = tabRegistry.get(entry.tabId);
     if (tab?.kind === 'browser') views.ensure(tab.id, tab.url);
+    rememberBrowserFindBounds(entry.tabId, entry.bounds);
   }
   views.applyLayout(request);
+  raiseBrowserFindOverlay();
+  raiseBrowserOmniboxOverlay();
 }
 
 export function releaseBrowserTabs(tabIds: readonly string[]): void {
   services.get(getWindowContext())?.closeTabs(tabIds);
+  closeBrowserFindOverlayForTabs(tabIds);
+  hideBrowserOmniboxOverlayForTabs(tabIds);
 }
 
 export function retargetBrowserFile(oldRelativePath: string, nextRelativePath: string, fileName: string, filePath: string): void {
@@ -292,6 +361,9 @@ export function disposeBrowserViews(): void {
   const context = getWindowContext();
   services.get(context)?.dispose();
   services.delete(context);
+  void import('./browserOmniboxOverlay').then(({ disposeBrowserOmniboxOverlay }) => {
+    disposeBrowserOmniboxOverlay();
+  });
 }
 
 export function isBrowserLayout(value: unknown): value is BrowserLayoutRequest {

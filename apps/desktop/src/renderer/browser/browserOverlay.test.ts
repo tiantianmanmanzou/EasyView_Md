@@ -14,4 +14,10 @@ describe('browser overlay', () => {
     document.body.classList.add('desktop-welcome-active');
     expect(isBrowserSurfaceObscured(document)).toBe(true);
   });
+
+  it('does not treat address suggestions as a full-surface obscure (omnibox is a floating view)', () => {
+    document.body.className = '';
+    document.body.innerHTML = '<div class="desktop-browser-suggestions"></div>';
+    expect(isBrowserSurfaceObscured(document)).toBe(false);
+  });
 });

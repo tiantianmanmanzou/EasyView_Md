@@ -62,6 +62,10 @@ export interface EasyViewDesktopApi {
   app: {
     getTheme(): Promise<OperationResult<DesktopThemeMode>>;
     newWindow(): Promise<OperationResult<boolean>>;
+    /** Primary「继续上次的工作」— restore deferred tear-off windows. */
+    restoreSessionWindows(): Promise<OperationResult<boolean>>;
+    /** Left welcome without resume — drop pending tear-off restore. */
+    discardSessionWindowRestore(): Promise<OperationResult<boolean>>;
     /** Page zoom set by View › 放大/缩小 (1 = 100%). */
     getZoomFactor(): number;
     onZoomChanged(listener: (zoomFactor: number) => void): { unsubscribe(): void };
@@ -69,6 +73,8 @@ export interface EasyViewDesktopApi {
     readonly locale: Locale;
     /** True when this window was created for a document opened by the launch (argv / Finder). */
     readonly openedFileAtLaunch: boolean;
+    /** True for VS Code-style auxiliary/tear-off windows (editor surface only). */
+    readonly editorOnlyWindow: boolean;
     onThemeChanged(listener: (theme: DesktopThemeMode) => void): { unsubscribe(): void };
     /** Fired when the user explicitly opened a document (Finder / Explorer, Open…, recent files). */
     onRevealDocument(listener: () => void): { unsubscribe(): void };

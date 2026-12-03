@@ -4,6 +4,7 @@ export const tTable = defineMessages({
   'zh-CN': {
     'grip.tableActions': '表格操作',
     'cellPopup.label': '编辑表格单元格',
+    'cellPopup.close': '关闭',
     'row.toggleHeader': '切换表头行',
     'row.keepFirstVisible': '固定首行可见',
     'row.addAbove': '在上方插入行',
@@ -49,6 +50,7 @@ export const tTable = defineMessages({
   en: {
     'grip.tableActions': 'Table actions',
     'cellPopup.label': 'Edit table cell',
+    'cellPopup.close': 'Close',
     'row.toggleHeader': 'Toggle header row',
     'row.keepFirstVisible': 'Keep first row visible',
     'row.addAbove': 'Add row above',

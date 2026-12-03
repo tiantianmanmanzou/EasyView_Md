@@ -137,4 +137,30 @@ describe('toggleDuplicateCellMerges', () => {
     expect(tableRows(reopened)[0][0]).toMatchObject({ text: '保留', rowspan: 2 });
   });
 
+  it('does not restore a merge group whose cells were edited to differ, and keeps their content', () => {
+    const view = viewFor(`<table>
+<tr><td rowspan="2">甲</td><td rowspan="2">乙</td></tr>
+<tr></tr>
+<tr><td>丙</td><td>丁</td></tr>
+</table>`);
+    toggleDuplicateCellMerges()(view.state, view.dispatch);
+    expect(hasTableCellMerges(view.state)).toBe(false);
+    expect(hasRestorableMergeGroups(view.state)).toBe(true);
+
+    // Edit the lower cell of the first column group.
+    const table = view.state.doc.firstChild!;
+    const lowerCell = table.child(1).child(0);
+    const lowerCellStart = 1 + table.child(0).nodeSize + 1;
+    const textStart = lowerCellStart + 1 + 1;
+    view.dispatch(view.state.tr.insertText('改过', textStart, textStart + lowerCell.textContent.length));
+    expect(tableRows(view)[1][0].text).toBe('改过');
+
+    expect(toggleDuplicateCellMerges()(view.state, view.dispatch)).toBe(true);
+    const rows = tableRows(view);
+    expect(rows[0][0]).toMatchObject({ text: '甲', rowspan: 1 });
+    expect(rows[1][0]).toMatchObject({ text: '改过', rowspan: 1 });
+    // The untouched group is still restored.
+    expect(rows[0][1]).toMatchObject({ text: '乙', rowspan: 2 });
+  });
+
 });

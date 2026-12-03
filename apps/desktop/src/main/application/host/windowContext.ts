@@ -25,6 +25,8 @@ export interface DesktopWindowContext {
   window?: BrowserWindow;
   appStateStore?: AppStateStore;
   isClosing: boolean;
+  /** Tear-off / Move into New Window: editor surface only (no workbench sidebars). */
+  editorOnly: boolean;
   pendingOpenPath?: string;
   terminalService?: TerminalService;
   activeTerminalSessionId?: string;
@@ -49,6 +51,7 @@ export function createDesktopWindowContext(id: string, trash?: (absolutePath: st
     archivePreviewService: new ArchivePreviewService(previewSessions),
     javaDecompileService: new JavaDecompileService(previewSessions),
     isClosing: false,
+    editorOnly: false,
     workspaceFileClipboard: null,
     desktopMenuState: {
       sourceMode: false,

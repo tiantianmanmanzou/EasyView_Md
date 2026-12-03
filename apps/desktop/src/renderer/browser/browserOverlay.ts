@@ -5,6 +5,7 @@ const OVERLAY_SELECTORS = [
   '.context-menu.visible',
   'dialog[open]',
   '.dock-overlay',
+  // Omnibox suggestions use a floating WebContentsView above the guest (not full-surface hide).
 ];
 
 /** The native browser view paints above the renderer, so any covering overlay must hide it. */

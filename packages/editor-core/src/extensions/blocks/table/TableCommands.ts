@@ -1029,6 +1029,7 @@ export function toggleDuplicateCellMerges(): Command {
       }
 
       const spanOverrides = new Map<number, MergeSpanOverride>();
+      let changed = false;
       for (const [group, entries] of groups) {
         const parts = group.split(':');
         if (parts.length !== 7 || parts[0] !== 'evm') continue;
@@ -1039,6 +1040,23 @@ export function toggleDuplicateCellMerges(): Command {
         if (![top, left, bottom, right].every(Number.isFinite) || bottom <= top || right <= left) continue;
         const topLeft = entries.find((entry) => entry.row === top && entry.col === left);
         if (!topLeft) continue;
+
+        // Merging keeps only the top-left cell. Cells edited since the split no
+        // longer match it, so they stay separate and lose the stale marker.
+        const topLeftContent = state.doc.nodeAt(topLeft.pos)!.content;
+        const untouched = entries.every((entry) => state.doc.nodeAt(entry.pos)!.content.eq(topLeftContent));
+        if (!untouched) {
+          for (const entry of entries) {
+            const cell = state.doc.nodeAt(entry.pos)!;
+            slots[entry.row][entry.col] = {
+              type: 'replacement',
+              node: cell.type.create({ ...cell.attrs, mergeGroup: null }, cell.content, cell.marks),
+            };
+          }
+          changed = true;
+          continue;
+        }
+
         spanOverrides.set(topLeft.pos, {
           rowspan: bottom - top,
           colspan: right - left,
@@ -1049,8 +1067,9 @@ export function toggleDuplicateCellMerges(): Command {
         for (const entry of entries) {
           if (entry.pos !== topLeft.pos) slots[entry.row][entry.col] = { type: 'skip' };
         }
+        changed = true;
       }
-      if (spanOverrides.size === 0) return false;
+      if (!changed) return false;
       dispatch(replaceCurrentTable(
         state,
         table,

@@ -65,6 +65,27 @@ function vertical(align: string | null | undefined): string | undefined {
   }
 }
 
+/**
+ * Plain decimal numbers as they appear in table text, e.g. "3", "-12", "1,234.5".
+ * Leading zeros ("007") and identifiers (11+ digit integers such as phone
+ * numbers, 15+ digit strings) stay text, since Excel would drop their leading
+ * zeros or precision if they were numbers.
+ */
+const NUMERIC_TEXT_RE = /^[+-]?(0|[1-9]\d{0,2}(,\d{3})+|[1-9]\d*)(\.\d+)?$/;
+const MAX_INTEGER_DIGITS = 10;
+const MAX_SIGNIFICANT_DIGITS = 15;
+
+/** Excel numeric value for a plain number string, or null when the text should stay text. */
+function excelNumber(text: string): string | null {
+  const trimmed = text.replace(/[\s\u00a0\u3000]/g, '');
+  if (!NUMERIC_TEXT_RE.test(trimmed)) return null;
+  const plain = trimmed.replace(/,/g, '');
+  const [integerPart] = plain.replace(/^[+-]/, '').split('.');
+  if (integerPart.length > MAX_INTEGER_DIGITS) return null;
+  if (plain.replace(/\D/g, '').length > MAX_SIGNIFICANT_DIGITS) return null;
+  return String(Number(plain));
+}
+
 /** px → Excel character width (approx MDW=7). */
 function pxToExcelWidth(px: number): number {
   return Math.max(4, Math.round(px / 7));
@@ -123,8 +144,12 @@ export async function buildXlsxFromTable(payload: TableExportPayload): Promise<U
       // Per-cell alignment overrides go in a dedicated xf when needed; keep export simple with shared xfs.
       void h;
       void v;
+      const ref = cellRef(cell.col + 1, cell.row + 1);
+      const numeric = cell.isHeader ? null : excelNumber(cell.text);
       parts.push(
-        `<c r="${cellRef(cell.col + 1, cell.row + 1)}" s="${styleId}" t="inlineStr"><is><t>${encodeXmlText(cell.text)}</t></is></c>`,
+        numeric !== null
+          ? `<c r="${ref}" s="${styleId}"><v>${numeric}</v></c>`
+          : `<c r="${ref}" s="${styleId}" t="inlineStr"><is><t>${encodeXmlText(cell.text)}</t></is></c>`,
       );
     }
     parts.push('</row>');

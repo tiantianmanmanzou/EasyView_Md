@@ -133,6 +133,8 @@ export interface XsSpreadsheetInstance extends XsSpreadsheetLike {
   loadData: (data: XsSheetData[]) => unknown;
   getData: () => XsSheetData[];
   change: (callback: () => void) => unknown;
+  /** Library sheet events (`cell-selected`, `cells-selected`, …). */
+  on?: (eventName: string, callback: (...args: unknown[]) => void) => XsSpreadsheetInstance;
 }
 
 export type XsSpreadsheetFactory = (

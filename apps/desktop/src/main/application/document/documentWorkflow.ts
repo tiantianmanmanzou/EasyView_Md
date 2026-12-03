@@ -599,6 +599,31 @@ export async function closeTab(tabId: string): Promise<OperationResult<DesktopTa
   return success(tabSnapshot());
 }
 
+/**
+ * Close a tab after its content was handed to another window (Move into New Window).
+ * Skips dirty save/discard prompts — the buffer already lives in the destination.
+ */
+export async function forceDetachTab(tabId: string): Promise<void> {
+  const tab = tabRegistry.get(tabId);
+  if (!tab) return;
+  if (tab.kind === 'editor') {
+    const session = documentSessions.get(tab.id);
+    documentSessions.delete(tab.id);
+    if (session) {
+      documentSessions.delete(session.tabId);
+      await stopWatcher(session);
+    }
+  } else if (tab.kind === 'preview') {
+    tabRegistry.setPreviewDirty(tab.relativePath, false);
+  }
+  releaseHistoryComparison(tabId);
+  releaseBrowserTabs([tabId]);
+  tabRegistry.close(tabId);
+  const active = tabRegistry.active();
+  syncTabState();
+  if (active?.kind === 'editor') notifyActiveDocument('visible');
+}
+
 export async function closeTabIds(tabIds: string[]): Promise<boolean> {
   if (!(await releaseEditorTabs(tabIds))) return false;
   if (!(await releasePreviewTabs(tabIds))) return false;

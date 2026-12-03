@@ -150,6 +150,54 @@ describe('DesktopTabRegistry editor groups', () => {
     expect(registry.snapshot().splitRenderingAvailable).toBe(true);
   });
 
+  it('moves a tab into a new split and collapses the empty source group', () => {
+    const registry = new DesktopTabRegistry('window-a');
+    registry.openEditor(p('/tmp/a.md'), 'a.md', 'a');
+    registry.openEditor(p('/tmp/b.md'), 'b.md', 'b');
+    const moved = registry.moveSplit('b', 'right', 'group-1', 'group-b');
+    expect(moved?.tabs.map((tab) => tab.id)).toEqual(['b']);
+    expect(registry.snapshot().groups.map((group) => group.id).sort()).toEqual(['group-1', 'group-b']);
+    expect(registry.snapshot().groups.find((group) => group.id === 'group-1')?.tabs.map((tab) => tab.id)).toEqual(['a']);
+    expect(registry.moveSplit('b', 'right', 'group-b')).toBeNull();
+  });
+
+  it('moves a tab back into another group to restore a single pane', () => {
+    const registry = new DesktopTabRegistry('window-a');
+    registry.openEditor(p('/tmp/a.md'), 'a.md', 'a');
+    registry.openEditor(p('/tmp/b.md'), 'b.md', 'b');
+    registry.moveSplit('b', 'right', 'group-1', 'group-b');
+    expect(registry.moveToGroup('b', 'group-1')?.id).toBe('b');
+    expect(registry.snapshot().groups).toHaveLength(1);
+    expect(registry.snapshot().tabs.map((tab) => tab.id)).toEqual(['a', 'b']);
+    expect(registry.snapshot().layout).toEqual({ kind: 'group', groupId: 'group-1' });
+  });
+
+  it('reorders tabs inside the same group by beforeTabId', () => {
+    const registry = new DesktopTabRegistry('window-a');
+    registry.openEditor(p('/tmp/a.md'), 'a.md', 'a');
+    registry.openEditor(p('/tmp/b.md'), 'b.md', 'b');
+    registry.openEditor(p('/tmp/c.md'), 'c.md', 'c');
+    expect(registry.snapshot().tabs.map((tab) => tab.id)).toEqual(['a', 'b', 'c']);
+    expect(registry.moveToGroup('c', 'group-1', 'a')?.id).toBe('c');
+    expect(registry.snapshot().tabs.map((tab) => tab.id)).toEqual(['c', 'a', 'b']);
+    expect(registry.moveToGroup('c', 'group-1', null)?.id).toBe('c');
+    expect(registry.snapshot().tabs.map((tab) => tab.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('pins a tab when moved onto the pinned strip', () => {
+    const registry = new DesktopTabRegistry('window-a');
+    registry.openEditor(p('/tmp/a.md'), 'a.md', 'a');
+    registry.openEditor(p('/tmp/b.md'), 'b.md', 'b');
+    registry.openEditor(p('/tmp/c.md'), 'c.md', 'c');
+    registry.setPinned('a', true);
+    expect(registry.snapshot().tabs.map((tab) => `${tab.id}${tab.pinned ? '*' : ''}`)).toEqual(['a*', 'b', 'c']);
+    // Drop b into the pinned section (before first unpinned = b itself → after a).
+    expect(registry.moveToGroup('c', 'group-1', 'b', true)?.pinned).toBe(true);
+    expect(registry.snapshot().tabs.map((tab) => `${tab.id}${tab.pinned ? '*' : ''}`)).toEqual(['a*', 'c*', 'b']);
+    expect(registry.moveToGroup('c', 'group-1', null, false)?.pinned).toBeUndefined();
+    expect(registry.snapshot().tabs.map((tab) => `${tab.id}${tab.pinned ? '*' : ''}`)).toEqual(['a*', 'b', 'c']);
+  });
+
   it('restores empty groups so a later open can target a split pane', () => {
     const registry = new DesktopTabRegistry('window-a');
     registry.restoreStructure(

@@ -45,6 +45,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "dompurify": "^3.3.2",
+    "electron-chrome-extensions": "^4.10.0",
     "heic2any": "^0.0.4",
     "pako": "^2.2.0",
     "react": "^19.3.0",

@@ -115,14 +115,26 @@ function getButtonColorGroup(buttonId: string): string {
   return 'utility';
 }
 
+const COLLAPSED_STORAGE_KEY = 'easyview-floating-toolbar-collapsed';
+
+/** Buttons kept in mini mode; everything else is hidden by CSS. */
+const MINI_BUTTON_IDS = new Set(['bold', 'italic', 'strikethrough', 'highlight']);
+
+const COLLAPSE_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 17-5-5 5-5"/><path d="m11 17-5-5 5-5"/></svg>';
+const EXPAND_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 7 5 5-5 5"/><path d="m13 7 5 5-5 5"/></svg>';
+
 export class FloatingToolbar {
   private el: HTMLDivElement;
   private view: EditorView | null = null;
   private isVisible = false;
+  private collapsed: boolean;
+  private toggleButton: HTMLButtonElement | null = null;
+  private toggleSeparator: HTMLDivElement | null = null;
   private mouseDown = false;
   private pendingShow = false;
   private colorPopover: HTMLDivElement | null = null;
   private destroyed = false;
+  private suppressed = false;
   private readonly buttons: ToolbarButton[];
 
   private readonly documentMouseDownHandler = (event: MouseEvent): void => {
@@ -143,6 +155,7 @@ export class FloatingToolbar {
 
   constructor(buttons: ToolbarButton[], private readonly dom: EditorDomContext = createEditorDomContext()) {
     this.buttons = buttons;
+    this.collapsed = this.loadCollapsed();
     ensureFloatingToolbarColorStyles(dom.document);
     this.el = this.dom.document.createElement('div');
     this.el.className = 'floating-toolbar';
@@ -163,7 +176,7 @@ export class FloatingToolbar {
   private flushPendingShow() {
     if (this.destroyed) return;
     this.mouseDown = false;
-    if (!this.pendingShow || !this.view) return;
+    if (this.suppressed || !this.pendingShow || !this.view) return;
     this.pendingShow = false;
     const hasImage = this.selectionContainsImage(this.view.state);
     this.setImageMode(hasImage);
@@ -188,6 +201,7 @@ export class FloatingToolbar {
       button.title = btn.title;
       button.dataset.command = btn.id;
       button.dataset.colorGroup = getButtonColorGroup(btn.id);
+      if (MINI_BUTTON_IDS.has(btn.id)) button.dataset.mini = 'true';
       button.addEventListener('mousedown', (e) => {
         e.preventDefault(); // Prevent focus loss
         if (btn.id === 'text-color') {
@@ -202,6 +216,66 @@ export class FloatingToolbar {
       });
       this.el.appendChild(button);
     }
+    this.renderToggle();
+    this.applyCollapsedLayout(false);
+  }
+
+  private renderToggle(): void {
+    const separator = this.dom.document.createElement('div');
+    separator.className = 'toolbar-separator toolbar-toggle-separator';
+    this.el.appendChild(separator);
+
+    const toggle = this.dom.document.createElement('button');
+    toggle.className = 'toolbar-button toolbar-toggle';
+    toggle.dataset.colorGroup = 'utility';
+    toggle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      this.setCollapsed(!this.collapsed);
+    });
+    this.el.appendChild(toggle);
+    this.toggleSeparator = separator;
+    this.toggleButton = toggle;
+  }
+
+  private loadCollapsed(): boolean {
+    try {
+      return this.dom.window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  private saveCollapsed(): void {
+    try {
+      this.dom.window.localStorage.setItem(COLLAPSED_STORAGE_KEY, String(this.collapsed));
+    } catch {
+      // Webview storage can be unavailable in restricted environments.
+    }
+  }
+
+  private setCollapsed(collapsed: boolean): void {
+    if (this.destroyed || this.collapsed === collapsed) return;
+    this.collapsed = collapsed;
+    this.saveCollapsed();
+    this.closeTextColorPopover();
+    htmlTagDropdown.hide();
+    this.applyCollapsedLayout(false);
+    if (this.view) this.updatePosition(this.view);
+  }
+
+  /** Mini mode only applies to text selections; image selections always show the block buttons. */
+  private applyCollapsedLayout(isImage: boolean): void {
+    const mini = this.collapsed && !isImage;
+    this.el.classList.toggle('mini', mini);
+    if (this.toggleSeparator) this.toggleSeparator.style.display = isImage ? 'none' : '';
+    const toggle = this.toggleButton;
+    if (!toggle) return;
+    toggle.style.display = isImage ? 'none' : '';
+    toggle.innerHTML = mini ? EXPAND_ICON : COLLAPSE_ICON;
+    const label = tToolbar(mini ? 'floating.expand' : 'floating.collapse');
+    toggle.title = label;
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('aria-expanded', String(!mini));
   }
 
   private toggleTextColor(anchor: HTMLButtonElement): void {
@@ -285,6 +359,12 @@ export class FloatingToolbar {
     const { selection } = state;
     const { empty, $from, $to } = selection;
 
+    if (this.suppressed) {
+      this.hide();
+      this.pendingShow = false;
+      return;
+    }
+
     // Hide toolbar during drag operations
     if ((view as any).dragging) {
       this.hide();
@@ -333,6 +413,16 @@ export class FloatingToolbar {
       this.el.classList.remove('visible');
       this.isVisible = false;
       htmlTagDropdown.hide();
+    }
+  }
+
+  /** While suppressed the toolbar stays hidden regardless of selection changes (e.g. a cell popup covers the editor). */
+  setSuppressed(suppressed: boolean) {
+    if (this.destroyed) return;
+    this.suppressed = suppressed;
+    if (suppressed) {
+      this.pendingShow = false;
+      this.hide();
     }
   }
 
@@ -385,6 +475,7 @@ export class FloatingToolbar {
 
   /** Show only block-level buttons when image is selected */
   private setImageMode(isImage: boolean) {
+    this.applyCollapsedLayout(isImage);
     const buttonEls = this.el.querySelectorAll('.toolbar-button');
     const separatorEls = this.el.querySelectorAll('.toolbar-separator');
     let idx = 0;

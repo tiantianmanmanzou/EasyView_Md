@@ -1,5 +1,9 @@
 import * as React from 'react';
 import { tPreview } from '../preview.i18n';
+import {
+  formatSpreadsheetStatNumber,
+  type SpreadsheetSelectionStats,
+} from '../spreadsheet/spreadsheetSelectionStats';
 import { clampZoom, zoomChoices } from '../spreadsheet/spreadsheetZoom';
 
 const h = React.createElement;
@@ -18,6 +22,38 @@ export interface DocumentPages {
   /** Pages laid out side by side in a row (two-page view); previous / next step a whole row. */
   perRow: number;
   goTo: (page: number) => void;
+}
+
+/** Excel-style selection aggregates + always-on sheet row count, left of zoom. */
+export function SpreadsheetSelectionStatsBar(
+  { stats, rowCount }: { stats: SpreadsheetSelectionStats | null; rowCount: number },
+): React.ReactElement {
+  const averageLabel = stats
+    ? (stats.average === null ? '—' : formatSpreadsheetStatNumber(stats.average))
+    : null;
+  return h('div', {
+    className: 'preview-spreadsheet-selection-stats',
+    role: 'status',
+    'aria-live': 'polite',
+  },
+    // Selection aggregates: only after the user clicks/drags a cell.
+    stats
+      ? h(React.Fragment, null,
+          h('span', null, tPreview('spreadsheet.stats.average', { value: averageLabel ?? '—' })),
+          h('span', null, tPreview('spreadsheet.stats.count', { value: String(stats.count) })),
+          h('span', null, tPreview('spreadsheet.stats.sum', {
+            value: formatSpreadsheetStatNumber(stats.sum),
+          })),
+        )
+      : null,
+    // Sheet total rows: always visible, follows the active sheet.
+    h('span', {
+      className: 'preview-spreadsheet-row-count',
+      'data-stat': 'rows',
+    }, tPreview('spreadsheet.stats.rows', {
+      value: Math.max(0, Math.floor(rowCount)).toLocaleString(),
+    })),
+  );
 }
 
 /** Zoom group of the bottom status bar; every document route (sheets included) uses this one. */

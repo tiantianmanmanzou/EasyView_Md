@@ -9,6 +9,12 @@ export interface WindowBounds {
   y?: number;
   width: number;
   height: number;
+  /** Restored with BrowserWindow.maximize() after show. */
+  maximized?: boolean;
+  /** Restored with BrowserWindow.setFullScreen(true) after show. */
+  fullScreen?: boolean;
+  /** Electron `Display.id` so restore can re-home onto the same monitor. */
+  displayId?: number;
 }
 
 export interface DesktopAppState {
@@ -27,6 +33,8 @@ export interface AppStateStoreOptions {
 export interface AppStateStore {
   load(): Promise<void>;
   save(): Promise<void>;
+  /** Write pending state now (used on window close / app quit). */
+  flush(): Promise<void>;
   scheduleSave(): void;
   getRecentFiles(): string[];
   getWindowBounds(): WindowBounds | undefined;
@@ -151,6 +159,13 @@ class DesktopAppStateStore implements AppStateStore {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
   }
+
+  /** Cancel the debounce timer and write immediately (close / quit). */
+  async flush(): Promise<void> {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    await this.save();
+  }
 }
 
 function normalizeWorkspaceState(value: unknown): DesktopWorkspaceState {
@@ -198,6 +213,7 @@ function normalizeWorkspaceState(value: unknown): DesktopWorkspaceState {
     explorerWidth: width(value.explorerWidth),
     outlineWidth: width(value.outlineWidth),
     ...(value.panelLayout !== undefined ? { panelLayout: normalizeDesktopPanelLayout(value.panelLayout) } : {}),
+    ...(value.editorOnly === true ? { editorOnly: true } : {}),
   };
 }
 
@@ -261,6 +277,11 @@ function normalizeWindowBounds(value: unknown): WindowBounds | undefined {
     y: typeof value.y === 'number' && Number.isFinite(value.y) ? value.y : undefined,
     width,
     height,
+    ...(value.maximized === true ? { maximized: true } : {}),
+    ...(value.fullScreen === true ? { fullScreen: true } : {}),
+    ...(typeof value.displayId === 'number' && Number.isFinite(value.displayId)
+      ? { displayId: Math.trunc(value.displayId) }
+      : {}),
   };
 }
 

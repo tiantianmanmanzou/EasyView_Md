@@ -29,6 +29,14 @@ describe('browser URL history policy', () => {
     expect(suggestions[0]?.url).toBe('https://example.com/');
   });
 
+  it('keeps bookmark matches competitive with history', () => {
+    const suggestions = suggestFromHistory([
+      { url: 'https://other.test/lo', title: 'Other', visitCount: 1, lastVisitAt: Date.now(), source: 'chrome' },
+      { url: 'https://bookmark.test/lo', title: 'Local docs', visitCount: 3, lastVisitAt: Date.now(), source: 'bookmark' },
+    ], 'lo', 5);
+    expect(suggestions[0]?.source).toBe('bookmark');
+  });
+
   it('converts Chrome time to epoch ms', () => {
     expect(chromeTimeToEpochMs(0)).toBe(0);
     expect(chromeTimeToEpochMs(13_292_899_861_000_000)).toBeGreaterThan(1_600_000_000_000);

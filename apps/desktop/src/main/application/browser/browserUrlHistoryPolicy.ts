@@ -4,7 +4,7 @@ export interface BrowserHistoryEntry {
   visitCount: number;
   /** Epoch ms */
   lastVisitAt: number;
-  source: 'easyview' | 'chrome' | 'edge' | 'brave' | 'safari' | 'chromium';
+  source: 'easyview' | 'chrome' | 'edge' | 'brave' | 'safari' | 'chromium' | 'bookmark';
 }
 
 export function normalizeHistoryUrl(url: string): string | null {
@@ -64,7 +64,8 @@ export function suggestFromHistory(
     else continue;
     score += Math.min(80, entry.visitCount);
     score += Math.min(40, Math.floor((Date.now() - entry.lastVisitAt) / -86_400_000) + 40);
-    if (entry.source === 'easyview') score += 15;
+    if (entry.source === 'bookmark') score += 50;
+    else if (entry.source === 'easyview') score += 15;
     scored.push({ entry, score });
   }
   return scored

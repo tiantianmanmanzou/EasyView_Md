@@ -6,6 +6,12 @@
 import JSZip from 'jszip';
 import { buildEmptyXlsxBytes } from '@easyview/ooxml-xlsx';
 import { tPreview } from '../preview.i18n';
+import {
+  SPREADSHEET_MAX_CELLS,
+  SPREADSHEET_MAX_EXPANDED_BYTES,
+  SPREADSHEET_MAX_SHEETS,
+  SPREADSHEET_MAX_SHEET_BYTES,
+} from './spreadsheetBudget';
 import type { XsSheetData } from './xSpreadsheetTypes';
 
 const DEFAULT_ROWS = 100;
@@ -92,14 +98,14 @@ async function validateWorkbookBudget(bytes: ArrayBuffer): Promise<void> {
     const size = (entry as unknown as { _data: { uncompressedSize: number } })._data.uncompressedSize;
     if (!Number.isSafeInteger(size) || size < 0) reject();
     expanded += size;
-    if (expanded > 128 * 1024 * 1024) reject();
+    if (expanded > SPREADSHEET_MAX_EXPANDED_BYTES) reject();
     if (!/^xl\/worksheets\/[^/]+\.xml$/i.test(entry.name)) continue;
-    if (++sheets > 32 || size > 32 * 1024 * 1024) reject();
+    if (++sheets > SPREADSHEET_MAX_SHEETS || size > SPREADSHEET_MAX_SHEET_BYTES) reject();
     const xml = await entry.async('string');
     const counts = validateSheetXml(xml);
     cells += counts.cells;
     mergedCells += counts.mergedCells;
-    if (cells > 500_000 || mergedCells > 500_000) reject();
+    if (cells > SPREADSHEET_MAX_CELLS || mergedCells > SPREADSHEET_MAX_CELLS) reject();
   }
 }
 
@@ -137,12 +143,12 @@ export function validateSheetXml(xml: string): { cells: number; mergedCells: num
   const reject = () => {
     throw new Error(tPreview('spreadsheet.tooComplex'));
   };
-  for (const _ of xml.matchAll(/<c(?:\s|>)/g)) if (++cells > 500_000) reject();
+  for (const _ of xml.matchAll(/<c(?:\s|>)/g)) if (++cells > SPREADSHEET_MAX_CELLS) reject();
   for (const match of xml.matchAll(/<mergeCell\b[^>]*\bref=["']([^"']+)["']/g)) {
     const range = parseA1Range(match[1]);
     if (!range) reject();
     mergedCells += (range!.eri - range!.sri + 1) * (range!.eci - range!.sci + 1);
-    if (mergedCells > 500_000) reject();
+    if (mergedCells > SPREADSHEET_MAX_CELLS) reject();
   }
   return { cells, mergedCells };
 }

@@ -191,4 +191,35 @@ describe('EasyView table style metadata', () => {
 
     expect(applyEasyViewTableMeta(doc, meta).firstChild!.child(0).attrs.height).toBe(76);
   });
+
+  it('does not apply metadata by index after a table is removed', () => {
+    const doc = schema.nodes.doc.create(null, [
+      table([{ cells: [cell('keep'), cell('me')] }]),
+    ]);
+    const meta: EasyViewTableMeta = {
+      version: 1,
+      tables: [
+        { shape: [2], cells: [{ row: 0, cell: 0, colwidth: [240] }], filters: [{ col: 0, selected: ['gone'] }] },
+        { shape: [2], cells: [], rowHeights: [40] },
+      ],
+    };
+    expect(applyEasyViewTableMeta(doc, meta)).toBe(doc);
+  });
+
+  it('still applies each entry when the table count matches', () => {
+    const doc = schema.nodes.doc.create(null, [
+      table([{ cells: [cell('a'), cell('b')] }]),
+      table([{ cells: [cell('c')] }]),
+    ]);
+    const meta: EasyViewTableMeta = {
+      version: 1,
+      tables: [
+        { shape: [2], cells: [{ row: 0, cell: 1, colwidth: [180] }] },
+        { shape: [1], cells: [{ row: 0, cell: 0, colwidth: [90] }] },
+      ],
+    };
+    const restored = applyEasyViewTableMeta(doc, meta);
+    expect(restored.child(0).child(0).child(1).attrs.colwidth).toEqual([180]);
+    expect(restored.child(1).child(0).child(0).attrs.colwidth).toEqual([90]);
+  });
 });

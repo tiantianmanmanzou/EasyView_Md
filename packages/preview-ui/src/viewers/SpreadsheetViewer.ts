@@ -137,7 +137,10 @@ export function reserveToolbarChrome(toolbar: HTMLElement, slot: HTMLElement): v
  */
 export function SpreadsheetViewer({ descriptor, host }: SpreadsheetViewerProps): React.ReactElement {
   if (!isEditableSpreadsheetFile(descriptor.fileName) || !host?.writeBytes) {
-    return h(UniversalFilePreview, { descriptor, loadingLabel: tPreview('spreadsheet.loadingViewer') });
+    return h('div', { className: 'preview-readonly-office' },
+      h('p', { className: 'preview-notice', role: 'status' }, tPreview('spreadsheet.readonlyNotice')),
+      h(UniversalFilePreview, { descriptor, loadingLabel: tPreview('spreadsheet.loadingViewer') }),
+    );
   }
   return h(SpreadsheetEditor, { descriptor, host });
 }
@@ -488,7 +491,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
     setSaveMessage(null);
     try {
       const workbook = workbookRef.current;
-      if (!workbook) return;
+      if (!workbook) throw new Error(tPreview('spreadsheet.notReadyToSave'));
       workingSheets.current.set(activeSheet.current, spreadsheet.getData()[0]);
       const changes = [...workingSheets.current].map(([index, data]) => ({ index, data: structuredClone(data) }));
       const bytes = await workbook.save(changes);
@@ -533,7 +536,11 @@ html, body, .preview-root, .preview-shell, .preview-content {
       setFindIndex(0);
       findMatchesRef.current = [];
       findIndexRef.current = 0;
-    } catch (reason) { if (generation === generationRef.current) setSaveMessage(String(reason)); }
+    } catch (reason) {
+      if (generation === generationRef.current) {
+        setSaveMessage(reason instanceof Error && reason.message ? reason.message : tPreview('spreadsheet.switchFailed'));
+      }
+    }
     finally { switching.current = false; if (generation === generationRef.current) setLoading(false); }
   };
 
@@ -693,6 +700,10 @@ html, body, .preview-root, .preview-shell, .preview-content {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [closeFind, findOpen, openFind, stepFind]);
 
+  const reportSaveFailure = (reason: unknown) => {
+    setSaveMessage(reason instanceof Error && reason.message ? reason.message : tPreview('common.saveFailed'));
+  };
+
   const toolbarChrome = chromeSlot
     ? createPortal(
         h(DocumentChromeActions, {
@@ -703,7 +714,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
           dirty,
           saving,
           saveMessage,
-          onSave: () => { if (host.requestHostSave) host.requestHostSave(); else void save().catch(() => {}); },
+          onSave: () => { if (host.requestHostSave) host.requestHostSave(); else void save().catch(reportSaveFailure); },
           documentActions: h(SpreadsheetFindToolbarButton, {
             onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
               event.stopPropagation();

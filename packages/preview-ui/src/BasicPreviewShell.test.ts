@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { needsBasicPreviewToolbar } from './BasicPreviewShell';
+import { needsBasicPreviewToolbar, shouldUseBasicPreviewShell } from './BasicPreviewShell';
 import type { PreviewDescriptor } from '@easyview/contracts';
 
 function descriptor(fileName: string, route: PreviewDescriptor['route']): PreviewDescriptor {
@@ -29,5 +29,13 @@ describe('needsBasicPreviewToolbar', () => {
     expect(needsBasicPreviewToolbar(descriptor('a.ppt', 'powerpoint'))).toBe(false);
     expect(needsBasicPreviewToolbar(descriptor('a.xlsx', 'spreadsheet'))).toBe(false);
     expect(needsBasicPreviewToolbar(descriptor('a.docx', 'word'))).toBe(false);
+  });
+
+  it('wraps basic routes on every host, independent of compactToolbars', () => {
+    expect(shouldUseBasicPreviewShell(descriptor('a.svg', 'svg'))).toBe(true);
+    expect(shouldUseBasicPreviewShell(descriptor('a.html', 'html'))).toBe(true);
+    expect(shouldUseBasicPreviewShell(descriptor('a.mp4', 'video'))).toBe(true);
+    expect(shouldUseBasicPreviewShell(descriptor('a.py', 'text'))).toBe(false);
+    expect(shouldUseBasicPreviewShell(descriptor('a.pdf', 'pdf'))).toBe(false);
   });
 });

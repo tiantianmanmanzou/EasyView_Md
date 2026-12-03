@@ -57,7 +57,10 @@ export function DocViewer({ descriptor, host }: DocViewerProps): React.ReactElem
   }
   // .doc pages are fixed boxes the stage can lay out in pairs; the read-only DOCX renderer stretches
   // every page frame across the full width.
-  return h(UniversalFilePreview, { descriptor, loadingLabel: tPreview('word.loadingViewer'), twoPage: extension(descriptor.fileName) === '.doc' });
+  return h('div', { className: 'preview-readonly-office' },
+    h('p', { className: 'preview-notice', role: 'status' }, tPreview('word.readonlyNotice')),
+    h(UniversalFilePreview, { descriptor, loadingLabel: tPreview('word.loadingViewer'), twoPage: extension(descriptor.fileName) === '.doc' }),
+  );
 }
 
 const DOCX_PAGE_SELECTOR = '.paged-editor__pages > .layout-page';
@@ -465,7 +468,12 @@ html, body, .preview-root, .preview-shell, .preview-content, .preview-word-edito
       saving,
       saveDisabled: !buffer,
       saveMessage,
-      onSave: () => { if (host.requestHostSave) host.requestHostSave(); else void save().catch(() => {}); },
+      onSave: () => {
+        if (host.requestHostSave) host.requestHostSave();
+        else void save().catch((reason) => {
+          setSaveMessage(reason instanceof Error && reason.message ? reason.message : tPreview('common.saveFailed'));
+        });
+      },
       documentActions,
     })
   ), [buffer, cycleTheme, dirty, documentActions, save, saveMessage, saving, themeMode, togglePinned]);

@@ -132,3 +132,11 @@ export function needsBasicPreviewToolbar(descriptor: PreviewDescriptor): boolean
   if (!definition || definition.chrome !== 'basic') return false;
   return definition.route !== 'text';
 }
+
+/**
+ * PreviewShell wraps html/svg/video/audio on every host.
+ * `compactToolbars` only hides the collapse control inside the shell.
+ */
+export function shouldUseBasicPreviewShell(descriptor: PreviewDescriptor): boolean {
+  return needsBasicPreviewToolbar(descriptor);
+}

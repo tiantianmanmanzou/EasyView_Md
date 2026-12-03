@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   disk: undefined as unknown as Map<string, Uint8Array>,
   mtime: 1234,
   watchers: [] as Array<{ change: WatchListener[]; create: WatchListener[] }>,
+  externalChoice: 'keep' as 'keep' | 'reload',
+  warningCalls: 0,
 }));
 
 vi.mock('vscode', () => {
@@ -26,7 +28,14 @@ vi.mock('vscode', () => {
       dispose() {}
     },
     RelativePattern: class { constructor(readonly base: unknown, readonly pattern: string) {} },
-    window: { registerCustomEditorProvider: vi.fn() },
+    window: {
+      registerCustomEditorProvider: vi.fn(),
+      showWarningMessage: async (_message: string, _options: unknown, reload: string, _keep: string) => {
+        mocks.warningCalls += 1;
+        return mocks.externalChoice === 'reload' ? reload : _keep;
+      },
+    },
+    commands: { executeCommand: vi.fn(async () => undefined) },
     workspace: {
       getWorkspaceFolder: () => ({ uri: uri('/ws') }),
       asRelativePath: (u: { fsPath: string }) => u.fsPath.replace('/ws/', ''),
@@ -85,13 +94,14 @@ async function open(file: string) {
   const provider = new FilePreviewProvider(context as any);
   const { panel, posted, setVisible, send } = fakePanel();
   const uri = (vscode.Uri as any).file(`/ws/${file}`);
-  await provider.resolveCustomEditor(await provider.openCustomDocument(uri, {} as any, {} as any), panel as any, {} as any);
+  const document = await provider.openCustomDocument(uri, {} as any, {} as any);
+  await provider.resolveCustomEditor(document, panel as any, {} as any);
   const watcher = mocks.watchers.at(-1)!;
   const fileEvent = (kind: 'change' | 'create') => { for (const listener of watcher[kind]) listener(uri); };
-  return { panel, posted, setVisible, send, fileEvent };
+  return { panel, posted, setVisible, send, fileEvent, provider, document };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
+const settle = (ms = 200) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function seedBook(): Promise<ArrayBuffer> {
   const book = new ExcelJS.Workbook(); const sheet = book.addWorksheet('Data');
@@ -101,7 +111,15 @@ async function seedBook(): Promise<ArrayBuffer> {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
-beforeEach(() => { mocks.disk = disk; mocks.mtime = 1234; mocks.watchers.length = 0; disk.clear(); workspaceState.clear(); });
+beforeEach(() => {
+  mocks.disk = disk;
+  mocks.mtime = 1234;
+  mocks.watchers.length = 0;
+  mocks.externalChoice = 'keep';
+  mocks.warningCalls = 0;
+  disk.clear();
+  workspaceState.clear();
+});
 
 describe('VS Code preview toolbar bridge', () => {
   it('Save: toolbar edits serialised by the webview reach disk intact (bold, fill, border, merge, freeze, filter)', async () => {
@@ -190,5 +208,42 @@ describe('VS Code preview lifecycle', () => {
     expect(pdf.panel.webview.html).not.toContain('a.pdf');
     pdf.setVisible(true);
     expect(pdf.panel.webview.html).toContain('a.pdf');
+  });
+
+  it('keeps unsaved preview edits when the file changes on disk', async () => {
+    await seedBook();
+    const preview = await open('book.xlsx');
+    const before = preview.panel.webview.html;
+    await preview.send({ type: 'setDirty', dirty: true });
+    mocks.mtime = 7777;
+    disk.set('/ws/book.xlsx', new Uint8Array([9]));
+    mocks.externalChoice = 'keep';
+    preview.fileEvent('change');
+    await settle(400);
+    expect(mocks.warningCalls).toBe(1);
+    expect(preview.panel.webview.html).toBe(before);
+  });
+
+  it('reloads a dirty preview after the user confirms', async () => {
+    await seedBook();
+    const preview = await open('book.xlsx');
+    await preview.send({ type: 'setDirty', dirty: true });
+    mocks.mtime = 7777;
+    disk.set('/ws/book.xlsx', new Uint8Array([9]));
+    mocks.externalChoice = 'reload';
+    preview.fileEvent('change');
+    await settle(400);
+    expect(preview.panel.webview.html).toContain('book.xlsx?v=7777');
+  });
+
+  it('refreshes the content URL on revert', async () => {
+    await seedBook();
+    const preview = await open('book.xlsx');
+    mocks.mtime = 9999;
+    await preview.provider.revertCustomDocument(preview.document, {
+      isCancellationRequested: false,
+      onCancellationRequested: () => ({ dispose() {} }),
+    } as any);
+    expect(preview.panel.webview.html).toContain('book.xlsx?v=9999');
   });
 });

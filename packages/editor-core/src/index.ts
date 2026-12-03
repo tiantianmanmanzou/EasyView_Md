@@ -61,7 +61,7 @@ import { tContextMenu } from './ui/contextMenu.i18n';
 import { createPasteParser, extractTextblockLineMap, extractBlockLineMap } from './editor/lib/MarkdownParser';
 import { stripSettingsComment } from '@easyview/markdown-core/editor-settings';
 import { LazyExportController } from './controllers/lazyExportController';
-import { SourceModeController } from './controllers/SourceModeController';
+import { SourceModeController, sourceModeShortcutTarget } from './controllers/SourceModeController';
 import { LayoutController } from './controllers/LayoutController';
 import { ChangeViewController } from './controllers/ChangeViewController';
 import { ExternalFollowController } from './controllers/ExternalFollowController';
@@ -234,18 +234,22 @@ let canPostEditsToHost = false;
 let editorSync: EditorSyncAdapter | null = null;
 let sourceEditor: ReturnType<typeof createSourceEditor> | null = null;
 let sourceModeController: SourceModeController | null = null;
+const openSourceDocument = (): void => { sourceModeController?.openSourceDocument(); };
 const toggleSourceMode = (): void => {
-  if (imagePasteTasks.size) {
-    void Promise.all(imagePasteTasks).then(() => { if (!disposed) sourceModeController?.toggleSourceMode(); });
+  const run = (): void => {
+    if (disposed) return;
+    if (sourceModeShortcutTarget(host.capabilities.sourceMode) === 'native-document') openSourceDocument();
+    else sourceModeController?.toggleSourceMode();
+  };
+  if (imagePasteTasks.size === 0) {
+    run();
     return;
   }
-  sourceModeController?.toggleSourceMode();
+  const pending = Promise.all(imagePasteTasks).then(() => undefined);
+  const timeout = new Promise<void>((resolve) => { setTimeout(resolve, 8000); });
+  void Promise.race([pending, timeout]).catch(() => undefined).finally(run);
 };
-const openSourceDocument = (): void => { sourceModeController?.openSourceDocument(); };
-const openPreferredSourceMode = (): void => {
-  if (host.capabilities.sourceMode === 'embedded') toggleSourceMode();
-  else openSourceDocument();
-};
+const openPreferredSourceMode = (): void => { toggleSourceMode(); };
 let terminalAppearance: TerminalAppearance = {};
 const dualHistory = new DualModeHistory();
 const editOperationLog = new EditOperationLog();

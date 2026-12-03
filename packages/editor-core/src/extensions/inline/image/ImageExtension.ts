@@ -7,7 +7,8 @@
 
 import type { NodeViewConstructor, EditorView } from 'prosemirror-view';
 import type { NodeSpec, Schema } from 'prosemirror-model';
-import { Plugin, PluginKey } from 'prosemirror-state';
+import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
+import { pasteImage, type ClipboardImage } from '../../../editor/ImagePaste';
 import { ImageView } from './ImageView';
 import type { ImageToolbar } from './ImageToolbar';
 import {
@@ -23,6 +24,27 @@ const IMAGE_MIME_TYPES = new Set([
 ]);
 
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i;
+
+/** Electron exposes `File.path`. Webviews (VS Code) do not, so those files are read as data URLs. */
+export function partitionDroppedImages(files: readonly File[]): { paths: string[]; inline: File[] } {
+  const paths: string[] = [];
+  const inline: File[] = [];
+  for (const file of files) {
+    const filePath = (file as File & { path?: unknown }).path;
+    if (typeof filePath === 'string' && filePath.length > 0) paths.push(filePath);
+    else inline.push(file);
+  }
+  return { paths, inline };
+}
+
+function readDroppedImage(file: File): Promise<ClipboardImage> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ dataUrl: String(reader.result), name: file.name || 'image.png' });
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read dropped image'));
+    reader.readAsDataURL(file);
+  });
+}
 
 /**
  * Plugin that handles drag & drop of image files from the file system.
@@ -55,19 +77,16 @@ function imageDropPlugin(): Plugin {
           const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
           const pos = coords?.pos ?? view.state.selection.from;
 
-          // Extract file paths (available in Electron via File.path)
-          const paths: string[] = [];
-          for (const file of imageFiles) {
-            const filePath = (file as any).path;
-            if (filePath && typeof filePath === 'string') {
-              paths.push(filePath);
-            }
-          }
-
+          const { paths, inline } = partitionDroppedImages(imageFiles);
           if (paths.length > 0) {
             window.dispatchEvent(new CustomEvent('inlinemd:dropImages', {
               detail: { paths, pos },
             }));
+          }
+          if (inline.length > 0) {
+            const clamped = Math.max(0, Math.min(pos, view.state.doc.content.size));
+            view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(clamped))));
+            for (const file of inline) pasteImage(view, readDroppedImage(file));
           }
 
           return true;

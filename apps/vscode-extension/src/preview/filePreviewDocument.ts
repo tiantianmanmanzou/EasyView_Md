@@ -10,7 +10,7 @@ export class FilePreviewDocument implements vscode.CustomDocument {
   readonly onDidChangeCustomDocument = this.onDidChange.event;
   private markedDirty = false;
   private panel: vscode.WebviewPanel | undefined;
-  private reloader: (() => void) | undefined;
+  private reloader: (() => void | Promise<void>) | undefined;
   private saveWaiters = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
 
   constructor(readonly uri: vscode.Uri) {}
@@ -23,7 +23,7 @@ export class FilePreviewDocument implements vscode.CustomDocument {
     this.saveWaiters.clear();
   }
 
-  setReloader(reloader: (() => void) | undefined): void {
+  setReloader(reloader: (() => void | Promise<void>) | undefined): void {
     this.reloader = reloader;
   }
 
@@ -34,6 +34,10 @@ export class FilePreviewDocument implements vscode.CustomDocument {
 
   attachPanel(panel: vscode.WebviewPanel): void {
     this.panel = panel;
+  }
+
+  isDirty(): boolean {
+    return this.markedDirty;
   }
 
   /** Webview reports unsaved edits — make the tab dirty (once until save/revert). */
@@ -85,7 +89,7 @@ export class FilePreviewDocument implements vscode.CustomDocument {
   }
 
   async revert(): Promise<void> {
-    this.reloader?.();
+    await this.reloader?.();
     const panel = this.panel;
     if (!panel) return;
     await panel.webview.postMessage({ type: 'hostRevertRequest' });

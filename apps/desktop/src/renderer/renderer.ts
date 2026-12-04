@@ -276,6 +276,11 @@ function updateAiChatVisible(visible: boolean): void {
     aiChatVisible = visible;
     workspaceExplorer.setAiChatVisible(visible);
   }
+  // Standalone / non-document shell: keep the document-tab inheritance seed aligned
+  // so the next editor/preview restores the same AI visibility.
+  if (!panelVisibilityTab || !isDocumentLikeTab(panelVisibilityTab)) {
+    lastDocumentPanelVisibility = { ...lastDocumentPanelVisibility, aiChatVisible: visible };
+  }
   syncAiChatToggle(visible);
 }
 
@@ -332,10 +337,13 @@ function bindActiveEditor(editor: EasyViewEditorInstance | null): void {
   // Apply the persisted outline layout before subscribing: subscribeUiState emits
   // the editor's current state immediately, and a freshly created editor starts
   // with its outline closed, which would otherwise overwrite the saved preference.
-  // AI visibility is owned by syncTabPanelVisibility (per-tab cache), not copied here.
+  // Also mirror shell AI visibility onto a newly bound editor: restoreTabPanelVisibility
+  // may skip applyPanelVisibility when the shell already matches, leaving a fresh
+  // editor stuck closed.
   if (editor) {
     editor.setOutlineVisible(lastOutlineVisible);
     editor.setOutlineWidth(lastOutlineWidth);
+    editor.setAiChatVisible(aiChatVisible);
   }
   syncStandaloneAiChat();
   syncAiChatToggle(aiChatVisible);

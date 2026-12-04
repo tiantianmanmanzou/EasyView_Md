@@ -96,14 +96,24 @@ test('opens, navigates, goes back, and recomputes bounds when the tab or sidebar
     expect(Math.abs(shown!.bounds.width - Math.round(slot.width * zoom))).toBeLessThanOrEqual(2);
     expect(Math.abs(shown!.bounds.height - Math.round(slot.height * zoom))).toBeLessThanOrEqual(2);
 
+    // Browser tabs default explorer off; show it so the workspace resizer can shift the slot.
+    const explorerToggle = page.locator('#workspace-toggle');
+    if (!(await explorerToggle.evaluate((el) => el.classList.contains('active')))) {
+      await explorerToggle.click();
+    }
+    await expect(page.locator('.workspace-tree')).toBeVisible();
+    const slotBeforeResize = await page.locator('.desktop-browser-slot').evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    });
     const handle = page.locator('.workspace-resizer');
     const handleBox = await handle.boundingBox();
     expect(handleBox).toBeTruthy();
     await page.mouse.move(handleBox!.x + 2, handleBox!.y + 40);
     await page.mouse.down();
-    await page.mouse.move(handleBox!.x + 140, handleBox!.y + 40);
+    await page.mouse.move(handleBox!.x + 140, handleBox!.y + 40, { steps: 12 });
     await page.mouse.up();
-    const slotXBeforeDrag = Math.round(slot.x);
+    const slotXBeforeDrag = Math.round(slotBeforeResize.x);
     await expect.poll(async () => {
       const next = await page.locator('.desktop-browser-slot').evaluate((element) => element.getBoundingClientRect().x);
       return Math.round(next);

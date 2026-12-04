@@ -7,7 +7,7 @@ import { resumeRestoredSession, terminateElectron } from './support/electronApp'
 // Grid geometry for the generated book: row header 60px, column 100px, rows at the file's 15pt default (20px).
 const cell = (col: number, row: number) => ({ x: 60 + col * 100 + 50, y: 20 + row * 20 + 10 });
 const button = (page: Page, icon: string) => page.locator(`.x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-icon-img.${icon})`).first();
-const openMenu = (page: Page) => page.locator('.x-spreadsheet-toolbar .x-spreadsheet-dropdown-content').filter({ visible: true }).first();
+const openMenu = (page: Page) => page.locator('.x-spreadsheet-dropdown-content').filter({ visible: true }).first();
 
 async function launch(width: number) {
   const temporary = await mkdtemp(path.join(process.cwd(), '.xlsx-toolbar-e2e-'));
@@ -57,12 +57,20 @@ test('every working xlsx toolbar button changes the cell and survives save', asy
     await button(page, 'merge').click(); // B4:C4
     await select(3, 2); await button(page, 'font-bold').click(); await button(page, 'clearformat').click(); // D3 bold then cleared
 
-    const tip = (name: string) => page.locator(`.x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn[data-tooltip="${name}"]`).first();
-    const pickTip = async (name: string, nth: number) => { await tip(name).click(); const menu = openMenu(page); await expect(menu).toBeVisible(); await menu.locator('.x-spreadsheet-item').nth(nth).click(); };
+    // Value dropdowns use split hit-targets: title re-applies last value, arrow opens menu.
+    const tip = (...labels: string[]) => page.locator(
+      labels.map((label) => `.x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn[data-tooltip="${label}"]`).join(', '),
+    ).first();
+    const pickTip = async (labels: string[], nth: number) => {
+      await tip(...labels).locator('.x-spreadsheet-icon.arrow-right').click();
+      const menu = openMenu(page);
+      await expect(menu).toBeVisible();
+      await menu.locator('.x-spreadsheet-item').nth(nth).click();
+    };
     await select(0, 2); // A3
-    await pickTip('Format', 4); // percent
-    await pickTip('Font', 2);
-    await pickTip('Font size', 7);
+    await pickTip(['Format', '数据格式'], 4); // percent
+    await pickTip(['Font', '字体'], 2);
+    await pickTip(['Font size', '字号'], 7);
     await select(1, 1); await button(page, 'paintformat').click(); await overlay.click({ position: cell(1, 5) }); // B2 format -> B6
     await select(2, 2); await button(page, 'freeze').click(); // freeze at C3
     await select(0, 0); await button(page, 'autofilter').click(); // filter on A1

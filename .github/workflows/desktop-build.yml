@@ -24,8 +24,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # macos-14 has been cancelling before runner assignment on this repo;
+          # keep the push job on a current image so release gate can go green.
           - name: macOS
-            os: macos-14
+            os: macos-latest
           - name: Windows
             os: windows-latest
     runs-on: ${{ matrix.os }}

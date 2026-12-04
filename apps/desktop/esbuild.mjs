@@ -32,7 +32,36 @@ const common = {
   logLevel: 'info',
 };
 
-const [, , , , rendererBuild] = await Promise.all([
+// Keep the renderer build as a named promise so preload additions cannot shift
+// the metafile result index (that previously skipped dist/renderer/build-meta.json).
+const rendererBuildPromise = build({
+  bundle: true,
+  entryPoints: {
+    renderer: path.join(appDir, 'src/renderer/renderer.ts'),
+    'workers/doc-worker': path.join(appDir, 'src/renderer/preview/workers/doc-worker.ts'),
+  },
+  outdir: rendererDir,
+  entryNames: '[name]',
+  chunkNames: 'chunks/[name]-[hash]',
+  assetNames: 'assets/[name]-[hash]',
+  format: 'esm',
+  splitting: true,
+  platform: 'browser',
+  target: 'chrome128',
+  sourcemap: !production,
+  metafile: production,
+  logLevel: 'info',
+  plugins: [spreadsheetLifecyclePlugin(), cssInjectPlugin()],
+  loader: {
+    '.svg': 'dataurl',
+    '.png': 'dataurl',
+    '.woff': 'dataurl',
+    '.woff2': 'dataurl',
+    '.ttf': 'dataurl',
+    '.eot': 'dataurl',
+  },
+});
+await Promise.all([
   build({
     ...common,
     entryPoints: [path.join(appDir, 'src/main/entry/main.ts')],
@@ -73,40 +102,18 @@ const [, , , , rendererBuild] = await Promise.all([
     sourcemap: !production,
     logLevel: 'info',
   }),
-  build({
-    bundle: true,
-    entryPoints: {
-      renderer: path.join(appDir, 'src/renderer/renderer.ts'),
-      'workers/doc-worker': path.join(appDir, 'src/renderer/preview/workers/doc-worker.ts'),
-    },
-    outdir: rendererDir,
-    entryNames: '[name]',
-    chunkNames: 'chunks/[name]-[hash]',
-    assetNames: 'assets/[name]-[hash]',
-    format: 'esm',
-    splitting: true,
-    platform: 'browser',
-    target: 'chrome128',
-    sourcemap: !production,
-    metafile: production,
-    logLevel: 'info',
-    plugins: [spreadsheetLifecyclePlugin(), cssInjectPlugin()],
-    loader: {
-      '.svg': 'dataurl',
-      '.png': 'dataurl',
-      '.woff': 'dataurl',
-      '.woff2': 'dataurl',
-      '.ttf': 'dataurl',
-      '.eot': 'dataurl',
-    },
-  }),
+  rendererBuildPromise,
 ]);
+const rendererBuild = await rendererBuildPromise;
 
 await build({ bundle: true, entryPoints: [path.join(workspaceDir, 'packages/editor-core/src/timeline/history-diff-worker.ts')], outfile: path.join(rendererDir, 'history-diff-worker.js'), platform: 'browser', format: 'iife', target: 'chrome128', minify: production });
 
 await build({ bundle: true, entryPoints: [path.join(workspaceDir, 'packages/preview-ui/src/workers/spreadsheet-worker.ts')], outfile: path.join(rendererDir, 'workers/spreadsheet-worker.js'), platform: 'browser', format: 'iife', target: 'chrome128', minify: production });
 
-if (production && rendererBuild.metafile) {
+if (production) {
+  if (!rendererBuild.metafile) {
+    throw new Error('production renderer build must emit metafile for dist/renderer/build-meta.json');
+  }
   // The npm Word editor shipped pre-minified. Minify chunks containing its vendored source.
   for (const [output, metadata] of Object.entries(rendererBuild.metafile.outputs)) {
     if (!output.endsWith('.js') || !Object.keys(metadata.inputs).some((input) => /packages\/docx-(?:core|react|i18n|agents)\//.test(input))) continue;

@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resumeRestoredSession, terminateElectron } from './support/electronApp';
+import { visibleAiChatPanels } from './support/workspaceTree';
 
 const appDir = process.cwd();
 
@@ -32,7 +33,7 @@ test('AI chat toggle reflects the panel and its visibility survives a restart', 
     await resumeRestoredSession(page);
     return { application, page };
   };
-  const visiblePanels = (page: Page) => page.locator('#desktop-ai-chat-host .ai-chat-panel:not(.hidden):not(.suspended)');
+  const visiblePanels = (page: Page) => visibleAiChatPanels(page);
 
   let application: ElectronApplication | undefined;
   try {
@@ -41,7 +42,7 @@ test('AI chat toggle reflects the panel and its visibility survives a restart', 
     const toggle = page.locator('#ai-chat-toggle');
     await expect(toggle).not.toHaveClass(/\bactive\b/);
     await toggle.click();
-    await expect(visiblePanels(page)).toHaveCount(1);
+    await expect(visiblePanels(page)).toHaveCount(1, { timeout: 20_000 });
     await expect(toggle).toHaveClass(/\bactive\b/);
 
     await page.locator('.desktop-tab', { hasText: 'other.md' }).click();
@@ -52,7 +53,7 @@ test('AI chat toggle reflects the panel and its visibility survives a restart', 
     await expect.poll(async () => (await savedWorkspace()).aiChatVisible, { timeout: 10000 }).toBe(true);
     await terminateElectron(application);
     ({ application, page } = await launch());
-    await expect(visiblePanels(page)).toHaveCount(1);
+    await expect(visiblePanels(page)).toHaveCount(1, { timeout: 20_000 });
     await expect(page.locator('#ai-chat-toggle')).toHaveClass(/\bactive\b/);
     await page.locator('#ai-chat-toggle').click();
     await expect(visiblePanels(page)).toHaveCount(0);
@@ -84,7 +85,7 @@ test('the full welcome page hides a remembered AI chat until the user opens it t
     await expect(toggle).not.toHaveClass(/\bactive\b/);
 
     await toggle.click();
-    await expect(host.locator('.ai-chat-panel:not(.hidden):not(.suspended)')).toBeVisible();
+    await expect(visibleAiChatPanels(page)).toBeVisible({ timeout: 20_000 });
     await expect(toggle).toHaveClass(/\bactive\b/);
   } finally {
     await terminateElectron(application);
@@ -108,11 +109,11 @@ test('AI chat opens without an open Markdown file and hands over to the editor p
   const application = await electron.launch({ args: [appDir, `--user-data-dir=${userData}`] });
   try {
     const page = await application.firstWindow();
-    const visiblePanels = page.locator('#desktop-ai-chat-host .ai-chat-panel:not(.hidden):not(.suspended)');
+    const visiblePanels = visibleAiChatPanels(page);
     const toggle = page.locator('#ai-chat-toggle');
     await expect(page.locator('.desktop-tab')).toHaveCount(0);
     await toggle.click();
-    await expect(visiblePanels).toHaveCount(1);
+    await expect(visiblePanels).toHaveCount(1, { timeout: 20_000 });
     await expect(toggle).toHaveClass(/\bactive\b/);
     await expect(visiblePanels.locator('.ai-chat-input')).toBeVisible();
 

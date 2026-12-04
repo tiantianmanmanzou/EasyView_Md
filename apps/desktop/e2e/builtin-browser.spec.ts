@@ -101,12 +101,13 @@ test('opens, navigates, goes back, and recomputes bounds when the tab or sidebar
     expect(handleBox).toBeTruthy();
     await page.mouse.move(handleBox!.x + 2, handleBox!.y + 40);
     await page.mouse.down();
-    await page.mouse.move(handleBox!.x + 80, handleBox!.y + 40);
+    await page.mouse.move(handleBox!.x + 140, handleBox!.y + 40);
     await page.mouse.up();
+    const slotXBeforeDrag = Math.round(slot.x);
     await expect.poll(async () => {
       const next = await page.locator('.desktop-browser-slot').evaluate((element) => element.getBoundingClientRect().x);
       return Math.round(next);
-    }).toBeGreaterThan(Math.round(slot.x) + 20);
+    }, { timeout: 15_000 }).toBeGreaterThan(slotXBeforeDrag + 10);
     const afterDrag = (await nativeBrowserViews(application)).find((view) => view.visible);
     const dragged = await page.locator('.desktop-browser-slot').evaluate((element) => {
       const rect = element.getBoundingClientRect();

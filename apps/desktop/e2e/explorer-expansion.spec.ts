@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resumeRestoredSession, terminateElectron } from './support/electronApp';
+import { expandWorkspaceFolder } from './support/workspaceTree';
 
 const appDir = process.cwd();
 
@@ -31,14 +32,19 @@ test('the tree remembers expanded folders when the folder is reopened or the app
     application = await electron.launch({ args: [appDir, `--user-data-dir=${userData}`] });
     const page = await application.firstWindow();
     await resumeRestoredSession(page);
-    await page.locator('.workspace-entry[data-relative-path="docs"]').click();
+    await expandWorkspaceFolder(page, 'docs');
     await expect(page.locator('.workspace-entry[data-relative-path="docs/guide.md"]')).toBeVisible();
+    await expect.poll(async () => (JSON.parse(await readFile(join(userData, 'desktop-state.json'), 'utf8')) as {
+      workspace: { expandedRelativePaths: string[] };
+    }).workspace.expandedRelativePaths).toEqual(['docs']);
 
     const newWindow = application.waitForEvent('window');
     await page.evaluate(() => (window as unknown as { easyViewDesktop: { app: { newWindow(): Promise<unknown> } } }).easyViewDesktop.app.newWindow());
     const second = await newWindow;
     await second.locator('#desktop-welcome .desktop-welcome-recent-item').first().click();
-    await expect(second.locator('.workspace-entry[data-relative-path="docs/guide.md"]')).toBeVisible();
+    const resume = second.locator('#desktop-welcome [data-action="resume"]');
+    if (await resume.isVisible().catch(() => false)) await resume.click();
+    await expect(second.locator('.workspace-entry[data-relative-path="docs/guide.md"]')).toBeVisible({ timeout: 15_000 });
 
     // The window state is saved on a debounce and the process is killed below.
     await expect.poll(async () => (JSON.parse(await readFile(join(userData, 'desktop-state.json'), 'utf8')) as {

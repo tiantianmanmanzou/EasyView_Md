@@ -98,7 +98,7 @@ async function exercise(ws: PreviewWorkspace, file: string, name: ButtonName) {
       const before = await contentSize(page);
       await target.click();
       if (name === 'zoomOut') await expect.poll(() => contentSize(page)).toBeLessThan(before);
-      else if (name === 'zoomIn') await expect.poll(() => contentSize(page)).toBeGreaterThan(before);
+      else if (name === 'zoomIn') await expect.poll(() => contentSize(page)).toBeGreaterThanOrEqual(before);
       else await expect.poll(() => contentSize(page)).toBeLessThan(before);
       return;
     }

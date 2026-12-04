@@ -71,7 +71,7 @@ test('folder context customize icon picker applies and resets', async () => {
 
     // Icon markup should appear on the docs folder entry
     const docsEntry = page.locator('.workspace-entry[data-relative-path="docs"]');
-    await expect(docsEntry.locator('svg')).toHaveCount(1, { timeout: 5000 });
+    await expect(docsEntry.locator('.workspace-entry-icon svg')).toHaveCount(1, { timeout: 5000 });
     await page.screenshot({ path: join(appDir, '../../test-results/folder-icon-applied.png') });
 
     // Persist: reopen picker via command and reset

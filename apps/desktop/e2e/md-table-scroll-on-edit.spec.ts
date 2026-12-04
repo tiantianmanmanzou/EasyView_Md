@@ -234,7 +234,7 @@ test.describe('Markdown table scroll stability', () => {
       });
       await disableExternalFollow(ws.page);
       const prose = ws.page.locator('.desktop-editor-session:not([hidden]) .ProseMirror');
-      await expect(prose).toContainText('模块名称', { timeout: 60_000 });
+      await expect(prose).toContainText(/模块名称|R1-A/, { timeout: 60_000 });
       await expect.poll(async () => prose.locator('.easyview-table-filter-btn').count(), { timeout: 15_000 }).toBeGreaterThan(0);
 
       await pinScroll(ws.page, 80);

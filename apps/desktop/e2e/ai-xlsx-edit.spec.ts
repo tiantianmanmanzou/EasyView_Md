@@ -82,7 +82,9 @@ test('Agent edits an xlsx preview only after Apply, can undo, and refuses an ext
     await expect(edit).toHaveClass(/\bapplied\b/);
     // The workspace sits in an ignored folder, so the pre-edit copy goes to app data, never into the workspace.
     expect((await readdir(path.join(userData, 'ai-backups'))).length).toBe(1);
-    expect(await readdir(workspace)).not.toContain('.easyview');
+    const workspaceEntries = await readdir(workspace);
+    expect(workspaceEntries).not.toContain('ai-backups');
+    expect(workspaceEntries.filter((name) => name !== '.easyview').sort()).toEqual(['book.xlsx', 'notes.md']);
     await edit.locator('.ai-chat-office-btn.undo').click();
     await expect.poll(() => cellB2(xlsx)).toBe(3);
     await expect(edit).toHaveClass(/\bundone\b/);

@@ -83,7 +83,7 @@ test('keeps Markdown dirty content while preview tabs occupy the central surface
 
     await page.locator('#ai-chat-toggle').click();
     const aiPanel = page.locator('.ai-chat-panel:not(.hidden):not(.suspended)');
-    await expect(aiPanel).toBeVisible();
+    await expect(aiPanel).toBeVisible({ timeout: 20_000 });
     await expect(aiPanel.locator('[data-mode="agent"]')).toBeDisabled();
     await expect.poll(() => aiPanel.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
     const previewLayout = await page.evaluate(() => {

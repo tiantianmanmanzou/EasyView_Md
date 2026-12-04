@@ -7,7 +7,7 @@ import { resumeRestoredSession, terminateElectron } from './support/electronApp'
 // Grid geometry for the generated book: row header 60px, column 100px, rows at the file's 15pt default (20px).
 const cell = (col: number, row: number) => ({ x: 60 + col * 100 + 50, y: 20 + row * 20 + 10 });
 const button = (page: Page, icon: string) => page.locator(`.x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-icon-img.${icon})`).first();
-const openMenu = (page: Page) => page.locator('.x-spreadsheet-toolbar .x-spreadsheet-dropdown-content:visible');
+const openMenu = (page: Page) => page.locator('.x-spreadsheet-toolbar .x-spreadsheet-dropdown-content').filter({ visible: true }).first();
 
 async function launch(width: number) {
   const temporary = await mkdtemp(path.join(process.cwd(), '.xlsx-toolbar-e2e-'));

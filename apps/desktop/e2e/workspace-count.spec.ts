@@ -47,12 +47,13 @@ test('shows directory child counts in the tree and on hover', async () => {
     await expect(folder.locator('.workspace-entry-count')).toHaveCount(0);
     await expect.poll(async () => JSON.parse(await readFile(join(workspace, '.easyview/tree-order.json'), 'utf8')))
       .toMatchObject({ showCount: false, showCountHover: true });
-    // Leave the row first so pointerenter re-runs after the settings-queue re-render.
+    // Leave the row first so pointerenter re-runs after the settings-queue / watcher re-render.
     await page.mouse.move(0, 0);
     await folder.hover();
-    await expect(page.locator('.workspace-timestamp-tooltip')).toBeVisible();
-    await expect(page.locator('.workspace-timestamp-tooltip')).toContainText('当前：2');
-    await expect(page.locator('.workspace-timestamp-tooltip')).toContainText('全部：3');
+    const tip = page.locator('.workspace-timestamp-tooltip');
+    await expect(tip).toBeVisible();
+    await expect.poll(async () => (await tip.innerText()).replace(/\s+/g, ' ')).toMatch(/当前：2/);
+    await expect.poll(async () => (await tip.innerText()).replace(/\s+/g, ' ')).toMatch(/全部：3/);
   } finally {
     await terminateElectron(application);
     await rm(temporaryDirectory, { recursive: true, force: true });

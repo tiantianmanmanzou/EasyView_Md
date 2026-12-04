@@ -1353,8 +1353,16 @@ export class WorkspaceExplorer {
     let request = this.countRequests.get(entry.relativePath);
     if (!request) {
       request = this.options.api.workspace.getEntryChildCount(entry.relativePath)
-        .then((result) => result.ok ? result.value : undefined)
-        .catch(() => undefined);
+        .then((result) => {
+          if (result.ok) return result.value;
+          // Do not cache failures — a later hover/badge refresh should retry.
+          this.countRequests.delete(entry.relativePath);
+          return undefined;
+        })
+        .catch(() => {
+          this.countRequests.delete(entry.relativePath);
+          return undefined;
+        });
       this.countRequests.set(entry.relativePath, request);
     }
     return request;
@@ -1508,7 +1516,9 @@ export class WorkspaceExplorer {
       if (this.showCountHover && entry.kind === 'directory') {
         const request = this.getEntryChildCount(entry);
         void request.then((counts) => {
-          if (!hovering || !target.isConnected || !this.showCountHover || this.countRequests.get(entry.relativePath) !== request || counts === undefined) return;
+          // Ignore request-identity after clear(): refresh/settings may replace the map while the
+          // pointer is still on this row; still show counts if hover + showCountHover hold.
+          if (!hovering || !target.isConnected || !this.showCountHover || counts === undefined) return;
           lines.push(tExplorer('countImmediateLabel', { count: String(counts.immediate) }));
           lines.push(tExplorer('countTotalLabel', { count: String(counts.total) }));
           this.showTimestampTooltip(lines.join('\n'), event.clientX, event.clientY);

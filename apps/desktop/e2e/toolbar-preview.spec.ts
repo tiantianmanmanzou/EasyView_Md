@@ -91,17 +91,19 @@ async function exercise(ws: PreviewWorkspace, file: string, name: ButtonName) {
     case 'zoomIn': case 'zoomOut': case 'zoomReset': {
       // Spreadsheet/table previews often keep a viewport-sized canvas; assert the
       // chrome zoom control when present instead of content box width.
-      const zoomSelect = root(page).locator('.preview-zoom-controls select');
+      const zoomControls = root(page).locator('.preview-zoom-controls');
+      const zoomSelect = zoomControls.locator('select');
       if (await zoomSelect.count()) {
         const before = Number(await zoomSelect.inputValue());
+        const step = zoomControls.getByRole('button', { name: labels[name === 'zoomReset' ? 'zoomIn' : name]!, exact: true });
         if (name === 'zoomReset') {
-          await button(page, 'zoomIn').click();
+          await step.click();
           await expect.poll(async () => Number(await zoomSelect.inputValue())).toBeGreaterThan(before);
-          await target.click();
+          await zoomControls.getByRole('button', { name: labels.zoomReset!, exact: true }).click();
           await expect(zoomSelect).toHaveValue('100');
           return;
         }
-        await target.click();
+        await step.click();
         if (name === 'zoomIn') await expect.poll(async () => Number(await zoomSelect.inputValue())).toBeGreaterThan(before);
         else await expect.poll(async () => Number(await zoomSelect.inputValue())).toBeLessThan(before);
         return;

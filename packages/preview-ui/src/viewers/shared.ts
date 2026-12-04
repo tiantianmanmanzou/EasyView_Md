@@ -680,10 +680,11 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
     const scale = state.zoom?.scale;
     if (typeof scale !== 'number' || scale <= 0) return;
     // Opening scale is usually fit-width for PDF/PPT; keep it so window grow can re-fit.
-    if (captureFitWidthRef.current) {
-      fitWidthScaleRef.current = scale;
-      captureFitWidthRef.current = false;
-    }
+    // After the user owns zoom via the status bar, do not clobber chrome percent when the
+    // viewer echoes a stale scale (pptx applyViewState / zoomIn often lags or no-ops).
+    if (!captureFitWidthRef.current) return;
+    fitWidthScaleRef.current = scale;
+    captureFitWidthRef.current = false;
     const next = Math.round(scale * 100);
     setZoomPercentRef.current((current) => (current === next ? current : next));
   }, []);

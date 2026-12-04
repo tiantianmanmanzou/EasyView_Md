@@ -104,12 +104,12 @@ test('copy actions in the context menu apply to every selected entry', async () 
     };
     const clipboardText = () => application!.evaluate(({ clipboard }) => clipboard.readText());
 
-    // Meta/Ctrl on the first click selects without expanding the folder (deferred expand
-    // would re-layout and can make the second click miss the row / clear selection).
-    const toggle = process.platform === 'darwin' ? 'Meta' : 'Control';
-    await entry('docs').locator('.workspace-entry-name').click({ modifiers: [toggle] });
+    // Plain click replaces the restored notes.md selection; wait for deferred expand so the
+    // Meta toggle click does not land on a shifting row or toggle the already-selected file off.
+    await entry('docs').locator('.workspace-entry-name').click();
     await expect(entry('docs')).toHaveClass(/selected/);
-    await entry('notes.md').locator('.workspace-entry-name').click({ modifiers: [toggle] });
+    await expect(page.locator('.workspace-entry[data-relative-path="docs/guide.md"]')).toBeVisible();
+    await entry('notes.md').locator('.workspace-entry-name').click({ modifiers: ['Meta'] });
     await expect(page.locator('.workspace-entry.selected')).toHaveCount(2);
 
     await clickMenuItem('notes.md', '复制路径');

@@ -985,18 +985,23 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
           h(ZoomControls, {
             percent: clampZoom(zoomPercent),
             onPercent: (percent) => {
+              captureFitWidthRef.current = false;
+              fitWidthScaleRef.current = null;
               setZoomPercent(percent);
               void viewerRef.current?.applyViewState({ scale: percent / 100 });
             },
-            onStep: (direction) => {
-              void (direction < 0 ? viewerRef.current?.zoomOut() : viewerRef.current?.zoomIn());
-            },
+            onStep: stepDocumentZoom,
             onReset: () => {
-              void viewerRef.current?.resetZoom();
+              captureFitWidthRef.current = false;
+              fitWidthScaleRef.current = null;
+              setZoomPercent(100);
+              void viewerRef.current?.applyViewState({ scale: 1 });
             },
             onFit: () => {
               void viewerRef.current?.fitToView('width').then(() => {
                 const scale = viewerRef.current?.getZoomState()?.scale;
+                fitWidthScaleRef.current = scale ?? null;
+                captureFitWidthRef.current = false;
                 if (typeof scale === 'number' && scale > 0) setZoomPercent(Math.round(scale * 100));
               });
             },

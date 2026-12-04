@@ -454,6 +454,8 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
       showUpdatedAt: this.treeService.getShowUpdatedAt(),
       showSize: this.treeService.getShowSize(),
       showSizeHover: this.treeService.getShowSizeHover(),
+      showCount: this.treeService.getShowCount(),
+      showCountHover: this.treeService.getShowCountHover(),
       showDotEntries: this.treeService.getShowDotEntries(),
       showTimestampHover: this.treeService.getShowTimestampHover(),
     };
@@ -752,12 +754,29 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
         } catch (error) { this.postEvent({ type: 'opResult', requestId: message.requestId, ok: false, message: errorMessage(error) }); }
         return;
       }
+      case 'getEntryChildCount': {
+        const root = this.rootFolder?.uri;
+        if (!root) { this.postEvent({ type: 'opResult', requestId: message.requestId, ok: false, message: tWorkspace('noRoot.active') }); return; }
+        try {
+          const childCounts = await this.treeService.getEntryChildCount(root, message.relativePath);
+          this.postEvent({ type: 'opResult', requestId: message.requestId, ok: true, childCounts });
+        } catch (error) { this.postEvent({ type: 'opResult', requestId: message.requestId, ok: false, message: errorMessage(error) }); }
+        return;
+      }
       case 'setShowSizeHover':
         await this.treeService.setShowSizeHover(message.showSizeHover);
         this.postEvent({ type: 'opResult', requestId: message.requestId, ok: true, sort: this.currentSort() });
         return;
       case 'setShowSize':
         await this.treeService.setShowSize(message.showSize);
+        this.postEvent({ type: 'opResult', requestId: message.requestId, ok: true, sort: this.currentSort() });
+        return;
+      case 'setShowCountHover':
+        await this.treeService.setShowCountHover(message.showCountHover);
+        this.postEvent({ type: 'opResult', requestId: message.requestId, ok: true, sort: this.currentSort() });
+        return;
+      case 'setShowCount':
+        await this.treeService.setShowCount(message.showCount);
         this.postEvent({ type: 'opResult', requestId: message.requestId, ok: true, sort: this.currentSort() });
         return;
       case 'setShowCreatedAt':

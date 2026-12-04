@@ -11,6 +11,8 @@ export interface WorkspaceExplorerSortConfig {
   showUpdatedAt: boolean;
   showSize: boolean;
   showSizeHover: boolean;
+  showCount: boolean;
+  showCountHover: boolean;
   showDotEntries: boolean;
   showTimestampHover: boolean;
 }
@@ -55,8 +57,11 @@ export type WorkspaceExplorerRequest =
   | { type: 'getSortConfig'; requestId: string }
   | { type: 'setSortMode'; requestId: string; sortMode: WorkspaceTreeSortMode }
   | { type: 'getEntrySize'; requestId: string; relativePath: string }
+  | { type: 'getEntryChildCount'; requestId: string; relativePath: string }
   | { type: 'setShowSizeHover'; requestId: string; showSizeHover: boolean }
   | { type: 'setShowSize'; requestId: string; showSize: boolean }
+  | { type: 'setShowCountHover'; requestId: string; showCountHover: boolean }
+  | { type: 'setShowCount'; requestId: string; showCount: boolean }
   | { type: 'setShowCreatedAt'; requestId: string; showCreatedAt: boolean }
   | { type: 'setShowUpdatedAt'; requestId: string; showUpdatedAt: boolean }
   | { type: 'setShowDotEntries'; requestId: string; showDotEntries: boolean }
@@ -109,6 +114,7 @@ export type WorkspaceExplorerEvent =
       sort?: WorkspaceExplorerSortConfig;
       siblingNames?: string[];
       sizeBytes?: number;
+      childCounts?: import('@easyview/contracts').WorkspaceEntryChildCounts;
     }
   | { type: 'opResult'; requestId: string; ok: false; message: string };
 

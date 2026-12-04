@@ -17,6 +17,8 @@ export interface WorkspaceSettingsValues {
   showUpdatedAt: boolean;
   showSize: boolean;
   showSizeHover: boolean;
+  showCount: boolean;
+  showCountHover: boolean;
   showTimestampHover: boolean;
   showNameHover: boolean;
   showDotEntries: boolean;
@@ -38,7 +40,7 @@ export interface WorkspaceSettingsDialogHandle {
   close(): void;
 }
 
-type ShowKey = 'showSizeHover' | 'showSize' | 'showCreatedAt' | 'showUpdatedAt' | 'showTimestampHover' | 'showNameHover' | 'showDotEntries';
+type ShowKey = 'showSizeHover' | 'showSize' | 'showCountHover' | 'showCount' | 'showCreatedAt' | 'showUpdatedAt' | 'showTimestampHover' | 'showNameHover' | 'showDotEntries';
 
 /** Settings for the workspace file panel, shared by Desktop and the Extension sidebar; edits preview live and revert unless saved. */
 export function openWorkspaceSettingsDialog(options: WorkspaceSettingsDialogOptions): WorkspaceSettingsDialogHandle {
@@ -79,8 +81,8 @@ export function openWorkspaceSettingsDialog(options: WorkspaceSettingsDialogOpti
         ),
       },
       { label: tWorkspaceSettings('fontSize'), control: fontSizeStepper(draft, options.baseFontSize, changed) },
-      { label: tWorkspaceSettings('show'), control: checkboxes(draft, ['showCreatedAt', 'showUpdatedAt', 'showSize'], changed) },
-      { label: tWorkspaceSettings('hoverInfo'), control: checkboxes(draft, ['showTimestampHover', 'showNameHover', 'showSizeHover'], changed) },
+      { label: tWorkspaceSettings('show'), control: checkboxes(draft, ['showCreatedAt', 'showUpdatedAt', 'showSize', 'showCount'], changed) },
+      { label: tWorkspaceSettings('hoverInfo'), control: checkboxes(draft, ['showTimestampHover', 'showNameHover', 'showSizeHover', 'showCountHover'], changed) },
       { label: tWorkspaceSettings('showTypes'), control: checkboxes(draft, ['showDotEntries'], changed) },
     ],
     onSave: () => {

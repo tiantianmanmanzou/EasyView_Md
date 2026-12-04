@@ -24,10 +24,16 @@ it('persists independent display and hover settings', () => {
   const state = new WorkspaceTreeOrderState();
   expect(state.getShowSize()).toBe(false);
   expect(state.getShowSizeHover()).toBe(false);
+  expect(state.getShowCount()).toBe(false);
+  expect(state.getShowCountHover()).toBe(false);
   state.setShowSize(true);
   state.setShowSizeHover(true);
+  state.setShowCount(true);
+  state.setShowCountHover(true);
   const restored = new WorkspaceTreeOrderState();
   restored.loadFromJson(state.toJson());
   expect(restored.getShowSize()).toBe(true);
   expect(restored.getShowSizeHover()).toBe(true);
+  expect(restored.getShowCount()).toBe(true);
+  expect(restored.getShowCountHover()).toBe(true);
 });

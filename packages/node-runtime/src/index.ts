@@ -32,3 +32,4 @@ export * from './archive/extract-archive';
 export * from './git/flush-editor';
 
 export { workspaceEntrySize } from './workspace/workspace-entry-size';
+export { workspaceEntryChildCount } from './workspace/workspace-entry-count';

@@ -10,8 +10,10 @@ import type { TimelineClient, WorkspaceSearchResult } from '@easyview/contracts'
 import { extractableArchiveSuffix } from '@easyview/contracts/preview';
 import {
   describeWorkspaceEntryTimestamps,
+  formatWorkspaceEntryCount,
   formatWorkspaceSize,
   getCustomFolderIcon,
+  type WorkspaceEntryChildCounts,
   setCustomFolderIcon,
   getFolderIconDefinition,
   type FolderIconTheme,
@@ -50,6 +52,12 @@ import type {
 } from './workspace-explorer-messages';
 import { tExplorer } from './workspaceExplorer.i18n';
 
+/** Same glyph as VS Code `$(new-file)` / toolbar new-file. */
+const WORKSPACE_NEW_FILE_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M5 14C4.448 14 4 13.552 4 13V3C4 2.448 4.448 2 5 2H8V4.5C8 5.328 8.672 6 9.5 6H12V6.025C12.344 6.056 12.677 6.121 13 6.213V5.414C13 5.016 12.842 4.635 12.561 4.353L9.647 1.439C9.366 1.158 8.984 1 8.586 1H5C3.895 1 3 1.895 3 3V13C3 14.105 3.895 15 5 15H7.261C7.008 14.693 6.791 14.357 6.607 14H5ZM9 2.207L11.793 5H9.5C9.224 5 9 4.776 9 4.5V2.207ZM11.5 7C9.015 7 7 9.015 7 11.5C7 13.985 9.015 16 11.5 16C13.985 16 16 13.985 16 11.5C16 9.015 13.985 7 11.5 7ZM14 12H12V14C12 14.276 11.776 14.5 11.5 14.5C11.224 14.5 11 14.276 11 14V12H9C8.724 12 8.5 11.776 8.5 11.5C8.5 11.224 8.724 11 9 11H11V9C11 8.724 11.224 8.5 11.5 8.5C11.776 8.5 12 8.724 12 9V11H14C14.276 11 14.5 11.224 14.5 11.5C14.5 11.776 14.276 12 14 12Z"/></svg>';
+/** Same glyph as VS Code `$(new-folder)` / toolbar new-folder. */
+const WORKSPACE_NEW_FOLDER_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M2 4.5V6H5.58579C5.71839 6 5.84557 5.94732 5.93934 5.85355L7.29289 4.5L5.93934 3.14645C5.84557 3.05268 5.71839 3 5.58579 3H3.5C2.67157 3 2 3.67157 2 4.5ZM1 4.5C1 3.11929 2.11929 2 3.5 2H5.58579C5.98361 2 6.36514 2.15804 6.64645 2.43934L8.20711 4H12.5C13.8807 4 15 5.11929 15 6.5V7.25716C14.6929 7.00353 14.3578 6.78261 14 6.59971V6.5C14 5.67157 13.3284 5 12.5 5H8.20711L6.64645 6.56066C6.36514 6.84197 5.98361 7 5.58579 7H2V11.5C2 12.3284 2.67157 13 3.5 13H6.20703C6.30564 13.3486 6.43777 13.6832 6.59971 14H3.5C2.11929 14 1 12.8807 1 11.5V4.5ZM16 11.5C16 13.9853 13.9853 16 11.5 16C9.01472 16 7 13.9853 7 11.5C7 9.01472 9.01472 7 11.5 7C13.9853 7 16 9.01472 16 11.5ZM12 9C12 8.72386 11.7761 8.5 11.5 8.5C11.2239 8.5 11 8.72386 11 9V11H9C8.72386 11 8.5 11.2239 8.5 11.5C8.5 11.7761 8.72386 12 9 12H11V14C11 14.2761 11.2239 14.5 11.5 14.5C11.7761 14.5 12 14.2761 12 14V12H14C14.2761 12 14.5 11.7761 14.5 11.5C14.5 11.2239 14.2761 11 14 11H12V9Z"/></svg>';
+/** Scope/crop corners + folder: focus this directory as the list-mode top level. */
+const WORKSPACE_FOCUS_FOLDER_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 5.2V3.2h2M13.8 5.2V3.2h-2M2.2 10.8v2h2M13.8 10.8v2h-2"/><path d="M4.4 6.3h5.1l1.2 1.15H11.6v3.9H4.4z"/><path d="M4.4 6.3h2.1l.7.55H4.4z" fill="currentColor" stroke="none"/></svg>';
 /** Scheme G: location pin (copy absolute path). */
 const WORKSPACE_COPY_PATH_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8a3.6 3.6 0 0 1 3.6 3.6c0 2.7-3.6 7.4-3.6 7.4S4.4 8.1 4.4 5.4A3.6 3.6 0 0 1 8 1.8z"/><circle cx="8" cy="5.3" r="1.25"/></svg>';
 /** Scheme G: origin + arrow (copy relative path). */
@@ -78,6 +86,7 @@ type WorkspaceDisplayMode = 'list' | 'icons';
 interface SavedDisplayState {
   displayMode?: WorkspaceDisplayMode;
   iconDirectory?: string;
+  focusedDirectory?: string;
   rootUri?: string | null;
   fontSizeOffset?: number;
   showNameHover?: boolean;
@@ -114,9 +123,13 @@ export class WorkspaceExplorerView {
   private sortMode: WorkspaceTreeSortMode = 'name';
   private displayMode: WorkspaceDisplayMode = 'list';
   private iconDirectory = '';
+  private focusedDirectory = '';
   private showSize = false;
   private showSizeHover = false;
+  private showCount = false;
+  private showCountHover = false;
   private sizeRequests = new Map<string, Promise<number | undefined>>();
+  private countRequests = new Map<string, Promise<WorkspaceEntryChildCounts | undefined>>();
   private showCreatedAt = false;
   private showUpdatedAt = false;
   private showDotEntries = true;
@@ -302,6 +315,8 @@ export class WorkspaceExplorerView {
     this.sortMode = sort.sortMode;
     this.showSize = sort.showSize === true;
     this.showSizeHover = sort.showSizeHover === true;
+    this.showCount = sort.showCount === true;
+    this.showCountHover = sort.showCountHover === true;
     this.showCreatedAt = sort.showCreatedAt;
     this.showUpdatedAt = sort.showUpdatedAt;
     this.showDotEntries = sort.showDotEntries !== false;
@@ -315,10 +330,17 @@ export class WorkspaceExplorerView {
       ...state,
       displayMode: this.displayMode,
       iconDirectory: this.iconDirectory,
+      focusedDirectory: this.focusedDirectory,
       rootUri: this.rootUri,
       fontSizeOffset: this.fontSizeOffset,
       showNameHover: this.showNameHover,
     });
+  }
+
+  /** Folder that list/icons viewport actions target (new file, paste, drop, tree root). */
+  private currentDirectory(): string {
+    if (this.displayMode === 'icons') return this.iconDirectory;
+    return this.focusedDirectory;
   }
 
   private onBootstrap(event: Extract<WorkspaceExplorerEvent, { type: 'bootstrap' }>): void {
@@ -326,11 +348,14 @@ export class WorkspaceExplorerView {
     this.rootName = event.rootName;
     this.rootUri = event.rootUri;
     const saved = this.vscodeApi.getState() as SavedDisplayState | undefined;
-    this.iconDirectory = saved?.rootUri === event.rootUri ? normalizeRelativePath(saved?.iconDirectory ?? '') : '';
+    const sameRoot = saved?.rootUri === event.rootUri;
+    this.iconDirectory = sameRoot ? normalizeRelativePath(saved?.iconDirectory ?? '') : '';
+    this.focusedDirectory = sameRoot ? normalizeRelativePath(saved?.focusedDirectory ?? '') : '';
     this.rootLoadError = null;
     this.applySortConfig(event.sort);
     this.hasClipboard = event.hasClipboard;
     this.sizeRequests.clear();
+    this.countRequests.clear();
     this.entriesByDirectory.clear();
     this.expanded.clear();
     for (const relativePath of event.expandedRelativePaths) this.expanded.add(relativePath);
@@ -357,8 +382,10 @@ export class WorkspaceExplorerView {
     this.rootName = null;
     this.rootUri = null;
     this.iconDirectory = '';
+    this.focusedDirectory = '';
     this.rootLoadError = null;
     this.sizeRequests.clear();
+    this.countRequests.clear();
     this.entriesByDirectory.clear();
     this.expanded.clear();
     this.selected.clear();
@@ -378,9 +405,10 @@ export class WorkspaceExplorerView {
   private async onFsChanged(relativePaths: string[]): Promise<void> {
     if (!this.hasRoot()) return;
     this.sizeRequests.clear();
+    this.countRequests.clear();
     if (this.searchOpen) this.searchPanel?.refresh();
     if (this.editing || this.pendingCreate || this.renamePath) return;
-    if (this.showSize) this.render();
+    if (this.showSize || this.showCount) this.render();
     const targets = [...new Set(relativePaths.map(normalizeRelativePath))].filter(
       (value) => value === '' || this.expanded.has(value) || (this.displayMode === 'icons' && value === this.iconDirectory),
     );
@@ -433,16 +461,16 @@ export class WorkspaceExplorerView {
         if (this.primarySelected) this.beginRename(this.primarySelected);
         break;
       case 'paste':
-        await this.pasteAt(this.primarySelected ?? (this.displayMode === 'icons' ? this.iconDirectory : ''));
+        await this.pasteAt(this.primarySelected ?? this.currentDirectory());
         break;
       case 'beginCreateFile': {
-        const parent = relativePath ?? this.primarySelectedDirectory() ?? (this.displayMode === 'icons' ? this.iconDirectory : '');
+        const parent = relativePath ?? this.primarySelectedDirectory() ?? this.currentDirectory();
         if (extension) this.beginCreate(parent, 'file', extension);
         else this.openNewFileTypeMenuForParent(parent);
         break;
       }
       case 'beginCreateFolder':
-        this.beginCreate(relativePath ?? this.primarySelectedDirectory() ?? (this.displayMode === 'icons' ? this.iconDirectory : ''), 'directory');
+        this.beginCreate(relativePath ?? this.primarySelectedDirectory() ?? this.currentDirectory(), 'directory');
         break;
       case 'toggleSortMenu':
         if (this.settingsDialog) this.settingsDialog.close();
@@ -474,6 +502,7 @@ export class WorkspaceExplorerView {
   private async expandAllDirectories(): Promise<void> {
     if (!this.hasRoot()) return;
     const paths = await collectWorkspaceExpandAllPaths({
+      rootRelativePath: this.currentDirectory(),
       listChildren: async (relativePath) => {
         await this.loadDirectory(relativePath);
         return filterWorkspaceEntriesByDotVisibility(
@@ -486,6 +515,78 @@ export class WorkspaceExplorerView {
     for (const relativePath of paths) this.expanded.add(relativePath);
     this.post({ type: 'replaceExpanded', relativePaths: paths });
     this.render();
+  }
+
+  private async focusFolder(relativePath: string): Promise<void> {
+    const next = normalizeRelativePath(relativePath);
+    if (!next || this.displayMode === 'icons') return;
+    this.focusedDirectory = next;
+    this.saveDisplayState();
+    await this.loadDirectory(next);
+    this.render();
+  }
+
+  private clearFolderFocus(): void {
+    if (!this.focusedDirectory) return;
+    this.focusedDirectory = '';
+    this.saveDisplayState();
+    this.render();
+  }
+
+  private appendFocusBreadcrumb(container: HTMLElement): void {
+    if (this.displayMode === 'icons' || !this.focusedDirectory || !this.hasRoot()) return;
+    const segments = this.focusedDirectory.split('/').filter(Boolean);
+    if (segments.length === 0) return;
+    const crumb = document.createElement('nav');
+    crumb.className = 'workspace-focus-crumb';
+    crumb.setAttribute('aria-label', tExplorer('focus.breadcrumbAria'));
+    const root = document.createElement('button');
+    root.type = 'button';
+    root.className = 'workspace-focus-crumb-link';
+    root.textContent = this.rootName || tExplorer('icons.rootFallback');
+    root.title = tExplorer('focus.exit');
+    root.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.clearFolderFocus();
+    });
+    crumb.appendChild(root);
+    for (let index = 0; index < segments.length; index += 1) {
+      const sep = document.createElement('span');
+      sep.className = 'workspace-focus-crumb-sep';
+      sep.textContent = '/';
+      crumb.appendChild(sep);
+      const path = segments.slice(0, index + 1).join('/');
+      const isCurrent = index === segments.length - 1;
+      if (isCurrent) {
+        const current = document.createElement('span');
+        current.className = 'workspace-focus-crumb-current';
+        current.textContent = segments[index];
+        current.title = path;
+        crumb.appendChild(current);
+      } else {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'workspace-focus-crumb-link';
+        button.textContent = segments[index];
+        button.title = path;
+        button.addEventListener('click', (event) => {
+          event.stopPropagation();
+          void this.focusFolder(path);
+        });
+        crumb.appendChild(button);
+      }
+    }
+    const exit = document.createElement('button');
+    exit.type = 'button';
+    exit.className = 'workspace-focus-crumb-exit';
+    exit.textContent = tExplorer('focus.exit');
+    exit.title = tExplorer('focus.exit');
+    exit.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.clearFolderFocus();
+    });
+    crumb.appendChild(exit);
+    container.appendChild(crumb);
   }
 
   private clearPendingDirectoryClick(): void {
@@ -571,6 +672,12 @@ export class WorkspaceExplorerView {
         this.render();
       } else if (result.missing) {
         this.forgetEntries([relativePath]);
+        if (relativePath && relativePath === this.focusedDirectory) {
+          const parent = parentRelativePath(relativePath);
+          if (parent) void this.focusFolder(parent);
+          else this.clearFolderFocus();
+          return;
+        }
         this.render();
         return;
       }
@@ -578,15 +685,21 @@ export class WorkspaceExplorerView {
       return;
     }
     if (relativePath === '') this.rootLoadError = null;
-    for (const entry of result.entries) this.sizeRequests.delete(entry.relativePath);
+    for (const entry of result.entries) {
+      this.sizeRequests.delete(entry.relativePath);
+      this.countRequests.delete(entry.relativePath);
+    }
     this.entriesByDirectory.set(result.relativePath, result.entries);
     this.render();
   }
 
   private async refreshExpanded(): Promise<void> {
     if (!this.hasRoot()) return;
-    await Promise.all([...new Set(['', ...this.expanded, ...(this.displayMode === 'icons' ? [this.iconDirectory] : [])])]
-      .map((relativePath) => this.loadDirectory(relativePath)));
+    await Promise.all([...new Set([
+      '',
+      ...this.expanded,
+      ...(this.displayMode === 'icons' ? [this.iconDirectory] : [this.focusedDirectory]),
+    ])].map((relativePath) => this.loadDirectory(relativePath)));
   }
 
   private toggleDirectory(relativePath: string): void {
@@ -681,7 +794,7 @@ export class WorkspaceExplorerView {
       return;
     }
     if (action === 'paste') {
-      void this.pasteAt(this.primarySelected ?? (this.displayMode === 'icons' ? this.iconDirectory : ''));
+      void this.pasteAt(this.primarySelected ?? this.currentDirectory());
       return;
     }
     if (action === 'delete') void this.deleteEntries([...this.selected]);
@@ -752,6 +865,8 @@ export class WorkspaceExplorerView {
       if (this.searchPanel.hasQuery) return;
     }
 
+    this.appendFocusBreadcrumb(this.container);
+
     const tree = document.createElement('div');
     tree.className = `workspace-tree${this.displayMode === 'icons' ? ' workspace-icon-view' : ''}`;
     if (this.displayMode === 'icons') {
@@ -761,7 +876,7 @@ export class WorkspaceExplorerView {
       // Shared-width row shell: grows with the widest name, keeps every hover/selection fill full-bleed.
       const rows = document.createElement('div');
       rows.className = 'workspace-tree-rows';
-      rows.appendChild(this.renderDirectory('', 0));
+      rows.appendChild(this.renderDirectory(this.focusedDirectory, 0));
       tree.appendChild(rows);
     }
     const dropHint = document.createElement('div');
@@ -778,8 +893,7 @@ export class WorkspaceExplorerView {
         && event.target.closest('.workspace-entry, .workspace-icon-tile, .workspace-create-row, .workspace-icon-navigation')) return;
       event.preventDefault();
       this.selectionFollowsActive = false;
-      const parent = this.displayMode === 'icons' ? this.iconDirectory : '';
-      void this.openBackgroundContextMenu(event.clientX, event.clientY, parent);
+      void this.openBackgroundContextMenu(event.clientX, event.clientY, this.currentDirectory());
     });
     this.container.appendChild(tree);
     tree.scrollTop = previousScrollTop;
@@ -855,6 +969,8 @@ export class WorkspaceExplorerView {
         showUpdatedAt: this.showUpdatedAt,
         showSize: this.showSize,
         showSizeHover: this.showSizeHover,
+        showCount: this.showCount,
+        showCountHover: this.showCountHover,
         showTimestampHover: this.showTimestampHover,
         showNameHover: this.showNameHover,
         showDotEntries: this.showDotEntries,
@@ -877,6 +993,8 @@ export class WorkspaceExplorerView {
     if (values.showUpdatedAt !== this.showUpdatedAt) await this.changeShowUpdatedAt(values.showUpdatedAt);
     if (values.showSize !== this.showSize) await this.changeShowSize(values.showSize);
     if (values.showSizeHover !== this.showSizeHover) await this.changeShowSizeHover(values.showSizeHover);
+    if (values.showCount !== this.showCount) await this.changeShowCount(values.showCount);
+    if (values.showCountHover !== this.showCountHover) await this.changeShowCountHover(values.showCountHover);
     if (values.showTimestampHover !== this.showTimestampHover) await this.changeShowTimestampHover(values.showTimestampHover);
     if (values.showNameHover !== this.showNameHover) this.changeShowNameHover(values.showNameHover);
     if (values.showDotEntries !== this.showDotEntries) await this.changeShowDotEntries(values.showDotEntries);
@@ -981,6 +1099,7 @@ export class WorkspaceExplorerView {
       }
       this.appendEntryTimestamps(tile, entry);
     this.appendEntrySize(tile, entry);
+    this.appendEntryCount(tile, entry);
       tile.addEventListener('click', (event) => {
         this.selectionFollowsActive = false;
         this.select(entry.relativePath, {
@@ -1202,7 +1321,8 @@ export class WorkspaceExplorerView {
           && event.target.closest('.workspace-entry-actions, .workspace-rename-input')) return;
         if (entry.kind !== 'directory') return;
         event.preventDefault();
-        void this.expandNextLevel(entry.relativePath);
+        this.clearPendingDirectoryClick();
+        void this.focusFolder(entry.relativePath);
       });
       row.addEventListener('contextmenu', (event) => {
         event.preventDefault();
@@ -1215,6 +1335,7 @@ export class WorkspaceExplorerView {
       if (this.renamePath !== entry.relativePath) this.attachHoverInfo(row, entry, name);
       this.appendEntryTimestamps(row, entry);
       this.appendEntrySize(row, entry);
+      this.appendEntryCount(row, entry);
       this.appendEntryHoverActions(row, entry);
       fragment.appendChild(row);
       if (entry.kind === 'directory' && expanded) {
@@ -1282,19 +1403,43 @@ export class WorkspaceExplorerView {
     actions.append(copyRelative, copyPath);
 
     if (entry.kind === 'directory') {
-      const create = document.createElement('button');
-      create.type = 'button';
-      create.className = 'workspace-entry-create';
-      create.textContent = '＋';
-      create.title = tExplorer('entry.newFile');
-      create.disabled = !entry.writable;
-      create.setAttribute('aria-haspopup', 'menu');
-      create.addEventListener('click', (event) => {
+      const createFile = document.createElement('button');
+      createFile.type = 'button';
+      createFile.className = 'workspace-entry-create';
+      createFile.innerHTML = WORKSPACE_NEW_FILE_ICON_SVG;
+      createFile.title = tExplorer('entry.newFile');
+      createFile.setAttribute('aria-label', tExplorer('entry.newFile'));
+      createFile.disabled = !entry.writable;
+      createFile.setAttribute('aria-haspopup', 'menu');
+      createFile.addEventListener('click', (event) => {
         event.stopPropagation();
-        this.flashEntryAction(create);
-        this.openNewFileTypeMenuAt(create, entry.relativePath);
+        this.flashEntryAction(createFile);
+        this.openNewFileTypeMenuAt(createFile, entry.relativePath);
       });
-      actions.appendChild(create);
+      const createFolder = document.createElement('button');
+      createFolder.type = 'button';
+      createFolder.className = 'workspace-entry-create';
+      createFolder.innerHTML = WORKSPACE_NEW_FOLDER_ICON_SVG;
+      createFolder.title = tExplorer('entry.newFolder');
+      createFolder.setAttribute('aria-label', tExplorer('entry.newFolder'));
+      createFolder.disabled = !entry.writable;
+      createFolder.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.flashEntryAction(createFolder);
+        this.beginCreate(entry.relativePath, 'directory');
+      });
+      const focusFolder = document.createElement('button');
+      focusFolder.type = 'button';
+      focusFolder.className = 'workspace-entry-create';
+      focusFolder.innerHTML = WORKSPACE_FOCUS_FOLDER_ICON_SVG;
+      focusFolder.title = tExplorer('entry.focusFolder');
+      focusFolder.setAttribute('aria-label', tExplorer('entry.focusFolder'));
+      focusFolder.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.flashEntryAction(focusFolder);
+        void this.focusFolder(entry.relativePath);
+      });
+      actions.append(createFile, createFolder, focusFolder);
     }
 
     row.appendChild(actions);
@@ -1316,6 +1461,37 @@ export class WorkspaceExplorerView {
     const request = this.getEntrySize(entry);
     void request.then((size) => {
       if (this.sizeRequests.get(entry.relativePath) === request && size !== undefined) value.textContent = formatWorkspaceSize(size);
+    });
+  }
+
+  private getEntryChildCount(entry: WorkspaceExplorerEntry): Promise<WorkspaceEntryChildCounts | undefined> {
+    let request = this.countRequests.get(entry.relativePath);
+    if (!request) {
+      request = this.requestOp((requestId) => ({ type: 'getEntryChildCount', requestId, relativePath: entry.relativePath }))
+        .then((result) => result.ok ? result.childCounts : undefined)
+        .catch(() => undefined);
+      this.countRequests.set(entry.relativePath, request);
+    }
+    return request;
+  }
+
+  private appendEntryCount(row: HTMLElement, entry: WorkspaceExplorerEntry): void {
+    if (!this.showCount || entry.kind !== 'directory') return;
+    const value = document.createElement('span');
+    value.className = 'workspace-entry-count';
+    row.classList.add('has-timestamps', 'has-directory-count');
+    let meta = row.querySelector<HTMLElement>('.workspace-entry-timestamps');
+    if (!meta) {
+      meta = document.createElement('span');
+      meta.className = 'workspace-entry-timestamps';
+      row.appendChild(meta);
+    }
+    meta.appendChild(value);
+    const request = this.getEntryChildCount(entry);
+    void request.then((counts) => {
+      if (this.countRequests.get(entry.relativePath) === request && counts !== undefined) {
+        value.textContent = formatWorkspaceEntryCount(counts);
+      }
     });
   }
 
@@ -1358,6 +1534,15 @@ export class WorkspaceExplorerView {
         void request.then((size) => {
           if (!hovering || !target.isConnected || !this.showSizeHover || this.sizeRequests.get(entry.relativePath) !== request || size === undefined) return;
           lines.push(tExplorer('sizeLabel', { size: formatWorkspaceSize(size) }));
+          this.showTimestampTooltip(lines.join('\n'), event.clientX, event.clientY);
+        });
+      }
+      if (this.showCountHover && entry.kind === 'directory') {
+        const request = this.getEntryChildCount(entry);
+        void request.then((counts) => {
+          if (!hovering || !target.isConnected || !this.showCountHover || this.countRequests.get(entry.relativePath) !== request || counts === undefined) return;
+          lines.push(tExplorer('countImmediateLabel', { count: String(counts.immediate) }));
+          lines.push(tExplorer('countTotalLabel', { count: String(counts.total) }));
           this.showTimestampTooltip(lines.join('\n'), event.clientX, event.clientY);
         });
       }
@@ -1465,9 +1650,11 @@ export class WorkspaceExplorerView {
       { label: '---', action: () => undefined },
       {
         label: tExplorer('context.expandNextLevel'),
-        shortcut: tExplorer('context.expandNextLevelHint'),
         action: () => { void this.expandNextLevel(parentRelativePath); },
       },
+      ...(this.focusedDirectory
+        ? [{ label: tExplorer('context.clearFolderFocus'), action: () => this.clearFolderFocus() }]
+        : []),
     ];
     const menu = document.createElement('div');
     menu.className = 'workspace-file-context-menu';
@@ -1686,13 +1873,25 @@ export class WorkspaceExplorerView {
       items.push({ label: '---', action: () => undefined });
       items.push({
         label: tExplorer('context.expandNextLevel'),
-        shortcut: tExplorer('context.expandNextLevelHint'),
         action: () => { void this.expandNextLevel(entry.relativePath); },
       });
       items.push({
         label: tExplorer('context.customizeIcon'),
         action: () => this.openIconPicker(entry.relativePath),
       });
+      if (entry.relativePath !== this.focusedDirectory) {
+        items.push({
+          label: tExplorer('context.focusFolder'),
+          shortcut: tExplorer('context.focusFolderHint'),
+          action: () => { void this.focusFolder(entry.relativePath); },
+        });
+      }
+      if (this.focusedDirectory) {
+        items.push({
+          label: tExplorer('context.clearFolderFocus'),
+          action: () => this.clearFolderFocus(),
+        });
+      }
     }
     
     items.push({ label: '---', action: () => undefined });
@@ -2172,6 +2371,25 @@ export class WorkspaceExplorerView {
     if (result.sort) this.applySortConfig(result.sort);
     else this.showSize = showSize;
     this.sizeRequests.clear();
+    this.countRequests.clear();
+    this.render();
+  }
+
+  private async changeShowCountHover(showCountHover: boolean): Promise<void> {
+    this.hideTimestampTooltip();
+    const result = await this.requestOp((requestId) => ({ type: 'setShowCountHover', requestId, showCountHover }));
+    if (!result.ok) { this.showError(result.message); return; }
+    if (result.sort) this.applySortConfig(result.sort);
+    else this.showCountHover = showCountHover;
+    this.render();
+  }
+
+  private async changeShowCount(showCount: boolean): Promise<void> {
+    const result = await this.requestOp((requestId) => ({ type: 'setShowCount', requestId, showCount }));
+    if (!result.ok) { this.showError(result.message); return; }
+    if (result.sort) this.applySortConfig(result.sort);
+    else this.showCount = showCount;
+    this.countRequests.clear();
     this.render();
   }
 
@@ -2237,6 +2455,7 @@ export class WorkspaceExplorerView {
     }
     if (result.sort) this.applySortConfig(result.sort);
     else this.showDotEntries = showDotEntries;
+    this.countRequests.clear();
     this.render();
   }
 
@@ -2408,7 +2627,7 @@ export class WorkspaceExplorerView {
     if (!isExternalWorkspaceFileDrag(event.dataTransfer, this.dragRelativePath !== null)) return;
     event.preventDefault();
     this.clearDropVisuals();
-    void this.importExternalDrop(event.dataTransfer, this.displayMode === 'icons' ? this.iconDirectory : '');
+    void this.importExternalDrop(event.dataTransfer, this.currentDirectory());
   };
 
   private setRootDropHighlight(active: boolean): void {

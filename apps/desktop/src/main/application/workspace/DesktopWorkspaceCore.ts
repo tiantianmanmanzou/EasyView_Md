@@ -9,6 +9,7 @@ import {
   type WorkspaceEntry,
   type WorkspaceMoveRequest,
   type WorkspaceRenameRequest,
+  type WorkspaceEntryChildCounts,
   type WorkspaceSearchResult,
   type WorkspaceTreeSortMode,
   WorkspaceOperationError,
@@ -25,6 +26,7 @@ import {
   WorkspaceTabPanelVisibilityState,
   WorkspaceTreeModel,
   WorkspaceTreeOrderState,
+  workspaceEntryChildCount,
   workspaceEntrySize,
 } from '@easyview/node-runtime';
 import type { WorkspaceCopyRequest, WorkspaceResourcePaths } from '../../../contracts/workspace';
@@ -108,6 +110,8 @@ export class DesktopWorkspaceCore {
       showUpdatedAt: false,
       showSize: false,
       showSizeHover: false,
+      showCount: false,
+      showCountHover: false,
       showDotEntries: true,
       showTimestampHover: true,
       orders: {},
@@ -135,6 +139,13 @@ export class DesktopWorkspaceCore {
   async getEntrySize(relativePath: string): Promise<number> {
     this.requireRoot();
     return workspaceEntrySize(this.gateway, DESKTOP_WORKSPACE_ROOT_ID, relativePath);
+  }
+
+  async getEntryChildCount(relativePath: string): Promise<WorkspaceEntryChildCounts> {
+    this.requireRoot();
+    return workspaceEntryChildCount(this.gateway, DESKTOP_WORKSPACE_ROOT_ID, relativePath, {
+      showDotEntries: this.getShowDotEntries(),
+    });
   }
 
   async search(query: string): Promise<WorkspaceSearchResult> {
@@ -177,6 +188,24 @@ export class DesktopWorkspaceCore {
     this.orderState.setShowSize(showSize);
     await this.persistOrderConfig();
     return showSize;
+  }
+
+  getShowCountHover(): boolean { return this.orderState.getShowCountHover(); }
+
+  async setShowCountHover(showCountHover: boolean): Promise<boolean> {
+    this.requireRoot();
+    this.orderState.setShowCountHover(showCountHover);
+    await this.persistOrderConfig();
+    return showCountHover;
+  }
+
+  getShowCount(): boolean { return this.orderState.getShowCount(); }
+
+  async setShowCount(showCount: boolean): Promise<boolean> {
+    this.requireRoot();
+    this.orderState.setShowCount(showCount);
+    await this.persistOrderConfig();
+    return showCount;
   }
 
   getShowDotEntries(): boolean {
@@ -474,6 +503,8 @@ export class DesktopWorkspaceCore {
         showUpdatedAt: false,
         showSize: false,
         showSizeHover: false,
+        showCount: false,
+        showCountHover: false,
         showDotEntries: true,
         showTimestampHover: true,
         orders: {},

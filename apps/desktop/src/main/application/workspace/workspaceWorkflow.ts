@@ -163,6 +163,7 @@ async function bindWorkspaceRootForEditorOnlyWindow(rootPath: string): Promise<O
       openTabs: [],
       activeTabId: null,
       explorerIconDirectory: '',
+      explorerFocusedDirectory: '',
       explorerVisible: false,
       outlineVisible: false,
       aiChatVisible: false,
@@ -433,7 +434,7 @@ export async function openWorkspaceFolder(folderPath?: string): Promise<Operatio
     // Opening a folder always promotes an auxiliary tear-off into a full workbench window.
     getWindowContext().editorOnly = false;
     const next = setWorkspaceState({
-      rootPath, openTabs: [], activeTabId: null, explorerIconDirectory: '', explorerVisible: true,
+      rootPath, openTabs: [], activeTabId: null, explorerIconDirectory: '', explorerFocusedDirectory: '', explorerVisible: true,
       editorOnly: false,
       expandedRelativePaths: await explorerExpansionStore().get(rootPath),
     });
@@ -884,6 +885,10 @@ export function showWorkspaceContextMenu(
       sender.send('workspace.contextCommand', 'expandNextLevel', relativePath);
       return;
     }
+    if (command === 'focusFolder' || command === 'clearFolderFocus') {
+      sender.send('workspace.contextCommand', command, relativePath);
+      return;
+    }
     if (command === 'openPreview') { void openWorkspacePreview(relativePath); return; }
     if (command === 'openWith') { showOpenWithPicker(relativePath, owner); return; }
     if (command === 'openDefault') { void shell.openPath(workspaceEntryAbsolutePath(relativePath)); return; }
@@ -928,15 +933,27 @@ export function showWorkspaceContextMenu(
     },
     { type: 'separator' },
   ] : [];
+  const focusedDirectory = getWorkspaceState().explorerFocusedDirectory ?? '';
   const directoryActionItems: Electron.MenuItemConstructorOptions[] = isDirectory ? [
     {
       label: tWorkspace('menu.expandNextLevel'),
-      // Display-only hint (not a real accelerator).
-      accelerator: tWorkspace('menu.expandNextLevelHint'),
-      registerAccelerator: false,
       click: () => run('expandNextLevel'),
     },
-    ...(isRoot ? [] : [{ label: tWorkspace('menu.customizeIcon'), click: () => run('customizeIcon') }]),
+    ...(isRoot ? [] : [
+      { label: tWorkspace('menu.customizeIcon'), click: () => run('customizeIcon') },
+      ...(relativePath === focusedDirectory
+        ? []
+        : [{
+          label: tWorkspace('menu.focusFolder'),
+          // Display-only hint (not a real accelerator).
+          accelerator: tWorkspace('menu.focusFolderHint'),
+          registerAccelerator: false,
+          click: () => run('focusFolder'),
+        }]),
+    ]),
+    ...(focusedDirectory
+      ? [{ label: tWorkspace('menu.clearFolderFocus'), click: () => run('clearFolderFocus') }]
+      : []),
     { type: 'separator' },
   ] : [];
   const template: Electron.MenuItemConstructorOptions[] = [

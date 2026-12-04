@@ -206,3 +206,11 @@ export function formatWorkspaceSize(bytes: number): string {
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
   return `${unit === 0 ? value : Number(value.toFixed(1))} ${units[unit]}`;
 }
+
+/** Immediate children vs all descendants under a directory. */
+export type WorkspaceEntryChildCounts = { immediate: number; total: number };
+
+/** List display: direct children first, then recursive total. */
+export function formatWorkspaceEntryCount(counts: WorkspaceEntryChildCounts): string {
+  return `${counts.immediate} / ${counts.total}`;
+}

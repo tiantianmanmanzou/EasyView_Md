@@ -12,6 +12,45 @@ body {
   font-size: var(--vscode-font-size, 13px);
 }
 
+.workspace-focus-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--vscode-sideBar-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--vscode-descriptionForeground, inherit);
+  background: inherit;
+}
+.workspace-focus-crumb-sep { opacity: .55; }
+.workspace-focus-crumb-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  opacity: .92;
+}
+.workspace-focus-crumb-link,
+.workspace-focus-crumb-exit {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--vscode-textLink-foreground, var(--vscode-focusBorder, #3794ff));
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.workspace-focus-crumb-exit {
+  margin-inline-start: auto;
+  color: var(--vscode-descriptionForeground, inherit);
+  opacity: .8;
+}
+.workspace-focus-crumb-exit:hover { opacity: 1; }
+
 .workspace-explorer {
   position: relative;
   display: flex;
@@ -538,8 +577,11 @@ body {
   transition: opacity 80ms ease, color 80ms ease, transform 80ms ease;
 }
 
-.workspace-entry-action svg {
+.workspace-entry-action svg,
+.workspace-entry-create svg {
   display: block;
+  width: 14px;
+  height: 14px;
 }
 
 .workspace-entry .workspace-entry-action:hover,
@@ -975,13 +1017,15 @@ body {
   .folder-icon-picker-tile svg { width: 26px; height: 26px; }
 }
 
-.workspace-entry-size {
+.workspace-entry-size,
+.workspace-entry-count {
   flex: none;
   margin-inline-start: 8px;
   font-size: 10px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.workspace-icon-tile .workspace-entry-size { margin-inline-start: 0; }
+.workspace-icon-tile .workspace-entry-size,
+.workspace-icon-tile .workspace-entry-count { margin-inline-start: 0; }
 
 /* Timestamps stay in the content box; entry padding keeps them clear of hover actions. */

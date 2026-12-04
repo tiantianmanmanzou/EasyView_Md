@@ -27,6 +27,8 @@ export class WorkspaceTreeOrderState implements WorkspaceTreeSortProvider {
       showUpdatedAt: this.config.showUpdatedAt,
       showSize: this.config.showSize,
       showSizeHover: this.config.showSizeHover,
+      showCount: this.config.showCount,
+      showCountHover: this.config.showCountHover,
       showDotEntries: this.config.showDotEntries,
       showTimestampHover: this.config.showTimestampHover,
       orders: { ...this.config.orders },
@@ -59,6 +61,20 @@ export class WorkspaceTreeOrderState implements WorkspaceTreeSortProvider {
     return this.getConfig();
   }
 
+  getShowCountHover(): boolean { return this.config.showCountHover === true; }
+
+  setShowCountHover(showCountHover: boolean): WorkspaceTreeOrderConfig {
+    this.config = { ...this.config, showCountHover };
+    return this.getConfig();
+  }
+
+  getShowCount(): boolean { return this.config.showCount === true; }
+
+  setShowCount(showCount: boolean): WorkspaceTreeOrderConfig {
+    this.config = { ...this.config, showCount };
+    return this.getConfig();
+  }
+
   getShowDotEntries(): boolean {
     return this.config.showDotEntries !== false;
   }
@@ -85,6 +101,8 @@ export class WorkspaceTreeOrderState implements WorkspaceTreeSortProvider {
       showUpdatedAt: config.showUpdatedAt === true,
       showSize: config.showSize === true,
       showSizeHover: config.showSizeHover === true,
+      showCount: config.showCount === true,
+      showCountHover: config.showCountHover === true,
       showDotEntries: config.showDotEntries !== false,
       showTimestampHover: config.showTimestampHover !== false,
       orders: { ...config.orders },

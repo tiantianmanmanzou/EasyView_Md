@@ -1,7 +1,7 @@
 {
   "name": "@easyview/desktop",
-  "version": "2.2.60",
-  "releaseDate": "2026-11-03",
+  "version": "2.2.61",
+  "releaseDate": "2026-12-04",
   "private": true,
   "description": "EasyView desktop application",
   "main": "dist/main/main.js",

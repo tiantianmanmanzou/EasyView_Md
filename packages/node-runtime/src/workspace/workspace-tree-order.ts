@@ -18,6 +18,10 @@ export interface WorkspaceTreeOrderConfig {
   showUpdatedAt: boolean;
   showSize: boolean;
   showSizeHover: boolean;
+  /** Show immediate child counts beside directory rows. */
+  showCount: boolean;
+  /** Show immediate child counts on row hover. */
+  showCountHover: boolean;
   /** When false, hide entries whose name starts with `.`. Default true. */
   showDotEntries: boolean;
   /** When false, hide created/updated time on row hover. Default true. */
@@ -33,6 +37,8 @@ export const DEFAULT_WORKSPACE_TREE_ORDER_CONFIG: WorkspaceTreeOrderConfig = {
   showUpdatedAt: false,
   showSize: false,
   showSizeHover: false,
+  showCount: false,
+  showCountHover: false,
   showDotEntries: true,
   showTimestampHover: true,
   orders: {},
@@ -72,6 +78,8 @@ export function parseWorkspaceTreeOrderConfig(raw: unknown): WorkspaceTreeOrderC
     showUpdatedAt: value.showUpdatedAt === true || (value.showUpdatedAt === undefined && value.showTimestamps === true),
     showSize: value.showSize === true,
     showSizeHover: value.showSizeHover === true,
+    showCount: value.showCount === true,
+    showCountHover: value.showCountHover === true,
     // Absent key → show (legacy configs); explicit false hides.
     showDotEntries: value.showDotEntries !== false,
     showTimestampHover: value.showTimestampHover !== false,
@@ -87,6 +95,8 @@ export function serializeWorkspaceTreeOrderConfig(config: WorkspaceTreeOrderConf
     showUpdatedAt: config.showUpdatedAt === true,
     showSize: config.showSize === true,
     showSizeHover: config.showSizeHover === true,
+    showCount: config.showCount === true,
+    showCountHover: config.showCountHover === true,
     showDotEntries: config.showDotEntries !== false,
     showTimestampHover: config.showTimestampHover !== false,
     orders: config.orders,

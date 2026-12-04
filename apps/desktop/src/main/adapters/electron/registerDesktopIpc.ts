@@ -977,6 +977,7 @@ export function registerDesktopIpc(): void {
         : getWorkspaceState().expandedRelativePaths,
       ...(value.explorerDisplayMode === 'icons' || value.explorerDisplayMode === 'list' ? { explorerDisplayMode: value.explorerDisplayMode } : {}),
       ...(typeof value.explorerIconDirectory === 'string' ? { explorerIconDirectory: value.explorerIconDirectory } : {}),
+      ...(typeof value.explorerFocusedDirectory === 'string' ? { explorerFocusedDirectory: value.explorerFocusedDirectory } : {}),
       versionGuardVisible: typeof value.versionGuardVisible === 'boolean' ? value.versionGuardVisible : getWorkspaceState().versionGuardVisible,
       aiChatVisible: typeof value.aiChatVisible === 'boolean' ? value.aiChatVisible : getWorkspaceState().aiChatVisible,
       versionGuardWidth: typeof value.versionGuardWidth === 'number' ? Math.max(280, Math.min(8000, value.versionGuardWidth)) : getWorkspaceState().versionGuardWidth,
@@ -1005,6 +1006,14 @@ export function registerDesktopIpc(): void {
     } catch (error) {
       return failure('INVALID_ARGUMENT', desktopWorkspaceErrorMessage(error));
     }
+  });
+
+  registerHandle('workspace.getEntryChildCount', async (event, relativePath: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (typeof relativePath !== 'string') return failure('INVALID_ARGUMENT', tIpc('workspace.invalidPath'));
+    try { return success(await workspaceCore.getEntryChildCount(relativePath)); }
+    catch (error) { return failure('UNKNOWN', desktopWorkspaceErrorMessage(error)); }
   });
 
   registerHandle('workspace.getEntrySize', async (event, relativePath: unknown) => {
@@ -1077,6 +1086,8 @@ export function registerDesktopIpc(): void {
 
   booleanWorkspaceSetting('workspace.getShowSizeHover', 'workspace.setShowSizeHover', () => workspaceCore.getShowSizeHover(), (value) => workspaceCore.setShowSizeHover(value), 'workspace.invalidShowCreatedAt');
   booleanWorkspaceSetting('workspace.getShowSize', 'workspace.setShowSize', () => workspaceCore.getShowSize(), (value) => workspaceCore.setShowSize(value), 'workspace.invalidShowCreatedAt');
+  booleanWorkspaceSetting('workspace.getShowCountHover', 'workspace.setShowCountHover', () => workspaceCore.getShowCountHover(), (value) => workspaceCore.setShowCountHover(value), 'workspace.invalidShowCreatedAt');
+  booleanWorkspaceSetting('workspace.getShowCount', 'workspace.setShowCount', () => workspaceCore.getShowCount(), (value) => workspaceCore.setShowCount(value), 'workspace.invalidShowCreatedAt');
   booleanWorkspaceSetting('workspace.getShowCreatedAt', 'workspace.setShowCreatedAt', () => workspaceCore.getShowCreatedAt(), (value) => workspaceCore.setShowCreatedAt(value), 'workspace.invalidShowCreatedAt');
   booleanWorkspaceSetting('workspace.getShowUpdatedAt', 'workspace.setShowUpdatedAt', () => workspaceCore.getShowUpdatedAt(), (value) => workspaceCore.setShowUpdatedAt(value), 'workspace.invalidShowUpdatedAt');
   booleanWorkspaceSetting('workspace.getShowDotEntries', 'workspace.setShowDotEntries', () => workspaceCore.getShowDotEntries(), (value) => workspaceCore.setShowDotEntries(value), 'workspace.invalidShowDotEntries');

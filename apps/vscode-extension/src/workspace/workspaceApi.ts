@@ -24,6 +24,7 @@ import {
   WorkspaceFileOperationService,
   WorkspaceTreeModel,
   WorkspaceTreeOrderState,
+  workspaceEntryChildCount,
   workspaceEntrySize,
 } from '@easyview/node-runtime';
 import { tWorkspace } from './workspace.i18n';
@@ -256,6 +257,8 @@ export class WorkspaceTreeService {
       showUpdatedAt: false,
       showSize: false,
       showSizeHover: false,
+      showCount: false,
+      showCountHover: false,
       showDotEntries: true,
       showTimestampHover: true,
       orders: {},
@@ -292,6 +295,20 @@ export class WorkspaceTreeService {
 
   async setShowSize(showSize: boolean): Promise<void> {
     this.orderState.setShowSize(showSize);
+    await this.persistOrderConfig();
+  }
+
+  getShowCountHover(): boolean { return this.orderState.getShowCountHover(); }
+
+  async setShowCountHover(showCountHover: boolean): Promise<void> {
+    this.orderState.setShowCountHover(showCountHover);
+    await this.persistOrderConfig();
+  }
+
+  getShowCount(): boolean { return this.orderState.getShowCount(); }
+
+  async setShowCount(showCount: boolean): Promise<void> {
+    this.orderState.setShowCount(showCount);
     await this.persistOrderConfig();
   }
 
@@ -348,6 +365,12 @@ export class WorkspaceTreeService {
 
   async getEntrySize(root: vscode.Uri, relativePath: string): Promise<number> {
     return workspaceEntrySize(this.gateway, this.gateway.registerRoot(root), relativePath);
+  }
+
+  async getEntryChildCount(root: vscode.Uri, relativePath: string): Promise<import('@easyview/contracts').WorkspaceEntryChildCounts> {
+    return workspaceEntryChildCount(this.gateway, this.gateway.registerRoot(root), relativePath, {
+      showDotEntries: this.getShowDotEntries(),
+    });
   }
 
   async readChildren(root: vscode.Uri, relativePath: string): Promise<VscodeWorkspaceEntry[]> {
@@ -553,6 +576,8 @@ export class WorkspaceTreeService {
         showUpdatedAt: false,
         showSize: false,
         showSizeHover: false,
+        showCount: false,
+        showCountHover: false,
         showDotEntries: true,
         showTimestampHover: true,
         orders: {},

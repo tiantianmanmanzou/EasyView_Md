@@ -3,6 +3,8 @@ import { defineMessages } from '@easyview/contracts/i18n';
 export const tExplorer = defineMessages({
   'zh-CN': {
     'sizeLabel': '大小：{size}',
+    'countImmediateLabel': '当前：{count}',
+    'countTotalLabel': '全部：{count}',
     'openFolder': '打开文件夹',
     'panelTitle': '目录树',
     'dragToDock': '拖动以停靠到窗口左侧或右侧，或与其他面板交换位置',
@@ -18,6 +20,9 @@ export const tExplorer = defineMessages({
     'create.defaultFileStem': '未命名',
     'create.defaultFolderName': '未命名文件夹',
     'newFolder': '新建文件夹',
+    'focusFolder': '仅显示此文件夹',
+    'focus.exit': '退出',
+    'focus.breadcrumbAria': '当前聚焦路径',
     'refresh': '刷新',
     'collapseAll': '全部折叠',
     'expandAll': '全部展开',
@@ -43,6 +48,8 @@ export const tExplorer = defineMessages({
   },
   en: {
     'sizeLabel': 'Size: {size}',
+    'countImmediateLabel': 'Current: {count}',
+    'countTotalLabel': 'Total: {count}',
     'openFolder': 'Open Folder',
     'panelTitle': 'Folder Tree',
     'dragToDock': 'Drag to dock on the left or right of the window, or swap with another panel',
@@ -58,6 +65,9 @@ export const tExplorer = defineMessages({
     'create.defaultFileStem': 'Untitled',
     'create.defaultFolderName': 'Untitled Folder',
     'newFolder': 'New Folder',
+    'focusFolder': 'Focus on This Folder',
+    'focus.exit': 'Exit',
+    'focus.breadcrumbAria': 'Focused folder path',
     'refresh': 'Refresh',
     'collapseAll': 'Collapse All',
     'expandAll': 'Expand All',

@@ -14,13 +14,16 @@ export interface WorkspaceExpandAllEntry {
 export async function collectWorkspaceExpandAllPaths(options: {
   listChildren(relativePath: string): Promise<readonly WorkspaceExpandAllEntry[]>;
   budget?: number;
+  /** When set, expand only under this folder instead of the workspace root. */
+  rootRelativePath?: string;
 }): Promise<string[]> {
   const budget = options.budget ?? WORKSPACE_EXPAND_ALL_ENTRY_BUDGET;
+  const root = options.rootRelativePath ?? '';
   const expanded: string[] = [];
   const queue: string[] = [];
   const seenDirs = new Set<string>();
 
-  const rootEntries = await options.listChildren('');
+  const rootEntries = await options.listChildren(root);
   let seenEntries = rootEntries.length;
   for (const entry of rootEntries) {
     if (entry.kind === 'directory' && !seenDirs.has(entry.relativePath)) {

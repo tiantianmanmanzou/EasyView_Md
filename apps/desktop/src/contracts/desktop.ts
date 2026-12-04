@@ -234,10 +234,15 @@ export interface WorkspaceApi {
   getSortMode(): Promise<import('@easyview/contracts').OperationResult<import('./workspace').WorkspaceTreeSortMode>>;
   setSortMode(sortMode: import('./workspace').WorkspaceTreeSortMode): Promise<import('@easyview/contracts').OperationResult<import('./workspace').WorkspaceTreeSortMode>>;
   getEntrySize(relativePath: string): Promise<import('@easyview/contracts').OperationResult<number>>;
+  getEntryChildCount(relativePath: string): Promise<import('@easyview/contracts').OperationResult<import('@easyview/contracts').WorkspaceEntryChildCounts>>;
   getShowSizeHover(): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   setShowSizeHover(showSizeHover: boolean): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   getShowSize(): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   setShowSize(showSize: boolean): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  getShowCountHover(): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  setShowCountHover(showCountHover: boolean): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  getShowCount(): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  setShowCount(showCount: boolean): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   getShowCreatedAt(): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   setShowCreatedAt(showCreatedAt: boolean): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   getShowUpdatedAt(): Promise<import('@easyview/contracts').OperationResult<boolean>>;

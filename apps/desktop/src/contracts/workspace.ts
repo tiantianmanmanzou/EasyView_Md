@@ -170,6 +170,8 @@ export interface DesktopWorkspaceState {
   explorerDisplayMode?: DesktopExplorerDisplayMode;
   /** Folder shown by the icon view; '' is the workspace root. */
   explorerIconDirectory?: string;
+  /** List-mode focus root; '' shows the full workspace tree. */
+  explorerFocusedDirectory?: string;
   explorerVisible: boolean;
   outlineVisible: boolean;
   explorerWidth: number;
@@ -306,7 +308,9 @@ export type WorkspaceContextCommand =
   | 'beginCreateFile'
   | 'beginCreateFolder'
   | 'customizeIcon'
-  | 'expandNextLevel';
+  | 'expandNextLevel'
+  | 'focusFolder'
+  | 'clearFolderFocus';
 
 export type DesktopTabContextCommand =
   | 'close'

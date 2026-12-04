@@ -540,6 +540,40 @@ body.tab-tear-off .dock-ghost-tab { outline: 1px solid color-mix(in srgb, var(--
 #workspace-explorer { display: flex; flex-direction: column; position: relative; flex: 0 0 auto; min-width: 220px; overflow: hidden; color: var(--vscode-editorWidget-foreground); background: var(--vscode-editorWidget-background); border-right: 1px solid var(--vscode-panel-border); }
 #workspace-explorer.is-hidden { width: 0 !important; min-width: 0; border-right: 0; }
 .workspace-header { flex: 0 0 30px; box-sizing: border-box; height: 30px; display: flex; align-items: center; gap: 4px; padding: 0 6px; border-bottom: 1px solid var(--vscode-panel-border); font-size: 12px; font-weight: 600; }
+.workspace-focus-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--vscode-descriptionForeground, inherit);
+  background: var(--vscode-sideBar-background, transparent);
+}
+.workspace-focus-crumb-sep { opacity: .55; }
+.workspace-focus-crumb-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  opacity: .92;
+}
+.workspace-focus-crumb-link,
+.workspace-focus-crumb-exit {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--mdpre-accent, var(--vscode-focusBorder, #3794ff));
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.workspace-focus-crumb-exit { margin-inline-start: auto; color: var(--vscode-descriptionForeground, inherit); opacity: .8; }
+.workspace-focus-crumb-exit:hover { opacity: 1; }
 .workspace-header span { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .workspace-header span.workspace-header-icon { flex: 0 0 16px; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-right: 2px; opacity: .85; cursor: default; }
 .workspace-header-icon svg { display: block; width: 15px; height: 15px; }
@@ -762,7 +796,8 @@ body.tab-tear-off .dock-ghost-tab { outline: 1px solid color-mix(in srgb, var(--
   border-radius: 3px;
   transition: opacity 80ms ease, color 80ms ease, transform 80ms ease;
 }
-.workspace-entry-action svg { display: block; }
+.workspace-entry-action svg,
+.workspace-entry-create svg { display: block; width: 14px; height: 14px; }
 .workspace-entry .workspace-entry-action:hover,
 .workspace-entry .workspace-entry-create:hover {
   opacity: 1;
@@ -1143,14 +1178,16 @@ body.desktop-welcome-active:not(.desktop-welcome-full) #version-guard-host { bac
 }
 .folder-icon-picker-reset:hover { background: var(--vscode-button-secondaryHoverBackground); }
 
-.workspace-entry-size {
+.workspace-entry-size,
+.workspace-entry-count {
   flex: none;
   margin-inline-start: 8px;
   font-size: 10px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.workspace-icon-tile .workspace-entry-size { margin-inline-start: 0; }
+.workspace-icon-tile .workspace-entry-size,
+.workspace-icon-tile .workspace-entry-count { margin-inline-start: 0; }
 
 /* Keep timestamps clear of the hover action strip (2×22, or 3×22 with new-file). */
 /* Timestamps stay in the content box; entry padding keeps them clear of hover actions. */

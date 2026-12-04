@@ -186,6 +186,10 @@ const api: EasyViewDesktopApi = {
       assertRelativePath(relativePath);
       return ipcRenderer.invoke('workspace.getEntrySize', relativePath) as Promise<OperationResult<number>>;
     },
+    getEntryChildCount: (relativePath: string) => {
+      assertRelativePath(relativePath);
+      return ipcRenderer.invoke('workspace.getEntryChildCount', relativePath) as Promise<OperationResult<import('@easyview/contracts').WorkspaceEntryChildCounts>>;
+    },
     getShowSizeHover: () => ipcRenderer.invoke('workspace.getShowSizeHover') as Promise<OperationResult<boolean>>,
     setShowSizeHover: (showSizeHover: boolean) => {
       if (typeof showSizeHover !== 'boolean') throw new TypeError(tPreload('invalidArgument', { name: 'showSizeHover' }));
@@ -195,6 +199,16 @@ const api: EasyViewDesktopApi = {
     setShowSize: (showSize: boolean) => {
       if (typeof showSize !== 'boolean') throw new TypeError(tPreload('invalidArgument', { name: 'showSize' }));
       return ipcRenderer.invoke('workspace.setShowSize', showSize) as Promise<OperationResult<boolean>>;
+    },
+    getShowCountHover: () => ipcRenderer.invoke('workspace.getShowCountHover') as Promise<OperationResult<boolean>>,
+    setShowCountHover: (showCountHover: boolean) => {
+      if (typeof showCountHover !== 'boolean') throw new TypeError(tPreload('invalidArgument', { name: 'showCountHover' }));
+      return ipcRenderer.invoke('workspace.setShowCountHover', showCountHover) as Promise<OperationResult<boolean>>;
+    },
+    getShowCount: () => ipcRenderer.invoke('workspace.getShowCount') as Promise<OperationResult<boolean>>,
+    setShowCount: (showCount: boolean) => {
+      if (typeof showCount !== 'boolean') throw new TypeError(tPreload('invalidArgument', { name: 'showCount' }));
+      return ipcRenderer.invoke('workspace.setShowCount', showCount) as Promise<OperationResult<boolean>>;
     },
     getShowCreatedAt: () => ipcRenderer.invoke('workspace.getShowCreatedAt') as Promise<OperationResult<boolean>>,
     setShowCreatedAt: (showCreatedAt: boolean) => {

@@ -28,6 +28,8 @@ it('restores the saved font size offset and persists the value saved from the se
     showUpdatedAt: boolean;
     showSize: boolean;
     showSizeHover: boolean;
+    showCount: boolean;
+    showCountHover: boolean;
     showTimestampHover: boolean;
     showNameHover: boolean;
     showDotEntries: boolean;
@@ -41,6 +43,8 @@ it('restores the saved font size offset and persists the value saved from the se
     showUpdatedAt: view.showUpdatedAt,
     showSize: view.showSize,
     showSizeHover: view.showSizeHover,
+    showCount: view.showCount,
+    showCountHover: view.showCountHover,
     showTimestampHover: view.showTimestampHover,
     showNameHover: view.showNameHover,
     showDotEntries: view.showDotEntries,
@@ -68,6 +72,8 @@ it('restores and persists the full-name hover setting locally', async () => {
     showUpdatedAt: view.showUpdatedAt,
     showSize: view.showSize,
     showSizeHover: view.showSizeHover,
+    showCount: view.showCount,
+    showCountHover: view.showCountHover,
     showTimestampHover: view.showTimestampHover,
     showNameHover: true,
     showDotEntries: view.showDotEntries,

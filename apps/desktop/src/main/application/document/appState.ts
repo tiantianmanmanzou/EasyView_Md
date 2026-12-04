@@ -205,6 +205,7 @@ function normalizeWorkspaceState(value: unknown): DesktopWorkspaceState {
       : [],
     ...(value.explorerDisplayMode === 'icons' || value.explorerDisplayMode === 'list' ? { explorerDisplayMode: value.explorerDisplayMode } : {}),
     ...(typeof value.explorerIconDirectory === 'string' ? { explorerIconDirectory: value.explorerIconDirectory } : {}),
+    ...(typeof value.explorerFocusedDirectory === 'string' ? { explorerFocusedDirectory: value.explorerFocusedDirectory } : {}),
     versionGuardVisible: value.versionGuardVisible === true,
     ...(value.aiChatVisible === true ? { aiChatVisible: true } : {}),
     versionGuardWidth: typeof value.versionGuardWidth === 'number' ? Math.max(280, Math.min(8000, value.versionGuardWidth)) : 360,

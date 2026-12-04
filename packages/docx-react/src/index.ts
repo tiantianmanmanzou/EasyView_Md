@@ -35,7 +35,8 @@ export {
   type CreateEmptyDocumentOptions,
 } from '@easyview/docx-core';
 
-// i18n contract — runtime only. Locale string types (LocaleStrings,
-// Translations, PartialLocaleStrings, TranslationKey) live in
-// `@easyview/docx-i18n`; import them from there.
+// i18n contract for product hosts. Locale *types* still live in
+// `@easyview/docx-i18n`; product code must take locale packs from this
+// public adapter instead of importing `@easyview/docx-i18n` directly.
 export { LocaleProvider, useTranslation, type LocaleProviderProps } from './i18n';
+export { zhCN } from '@easyview/docx-i18n';

@@ -1,12 +1,11 @@
 import * as React from 'react';
-import { LocaleProvider } from '@easyview/docx-react';
+import { LocaleProvider, zhCN } from '@easyview/docx-react';
 import {
   FindReplaceDialog,
   type FindMatch,
   type FindOptions,
   type FindResult,
 } from '@easyview/docx-react/ui';
-import { zhCN } from '@easyview/docx-i18n';
 import { getLocale } from '@easyview/contracts/i18n';
 import { h } from '../viewers/shared';
 import { tPreview } from '../preview.i18n';

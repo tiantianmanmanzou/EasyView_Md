@@ -669,18 +669,33 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
   // Zoom the last two-page / fit-width scale; resize re-fits only while the user has not zoomed since.
   const spreadScaleRef = React.useRef<number | null>(null);
   const fitWidthScaleRef = React.useRef<number | null>(null);
+  // Opening (and Fit Width) may arm auto re-fit; user +/- / percent / reset must not re-arm via onStateChange.
+  const captureFitWidthRef = React.useRef(true);
   React.useEffect(() => {
     fitWidthScaleRef.current = null;
     spreadScaleRef.current = null;
+    captureFitWidthRef.current = true;
   }, [descriptor.contentUrl]);
   const onViewerState = React.useCallback((state: ViewerState) => {
     const scale = state.zoom?.scale;
     if (typeof scale !== 'number' || scale <= 0) return;
     // Opening scale is usually fit-width for PDF/PPT; keep it so window grow can re-fit.
-    if (fitWidthScaleRef.current === null) fitWidthScaleRef.current = scale;
+    if (captureFitWidthRef.current) {
+      fitWidthScaleRef.current = scale;
+      captureFitWidthRef.current = false;
+    }
     const next = Math.round(scale * 100);
     setZoomPercentRef.current((current) => (current === next ? current : next));
   }, []);
+  const stepDocumentZoom = React.useCallback((direction: -1 | 1) => {
+    captureFitWidthRef.current = false;
+    fitWidthScaleRef.current = null;
+    setZoomPercent((current) => {
+      const next = clampZoom(current + direction * 10);
+      void viewerRef.current?.applyViewState({ scale: next / 100 });
+      return next;
+    });
+  }, [viewerRef]);
   const needsPptxWorker = descriptor.route === 'powerpoint';
   const needsArchiveWorker = descriptor.route === 'archive';
   const pages = useDocumentPages(rootRef, Viewer && (!needsPptxWorker || pptxWorkerUrl) ? pageSelector : null);
@@ -939,17 +954,17 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
       pages,
       percent: zoomPercent,
       onPercent: (percent) => {
+        captureFitWidthRef.current = false;
         fitWidthScaleRef.current = null;
         setZoomPercent(percent);
         void viewerRef.current?.applyViewState({ scale: percent / 100 });
       },
-      onStep: (direction) => {
-        fitWidthScaleRef.current = null;
-        void (direction < 0 ? viewerRef.current?.zoomOut() : viewerRef.current?.zoomIn());
-      },
+      onStep: stepDocumentZoom,
       onReset: () => {
+        captureFitWidthRef.current = false;
         fitWidthScaleRef.current = null;
-        void viewerRef.current?.resetZoom();
+        setZoomPercent(100);
+        void viewerRef.current?.applyViewState({ scale: 1 });
       },
       onFit: () => {
         if (spread) {
@@ -957,7 +972,10 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
           return;
         }
         void viewerRef.current?.fitToView('width').then(() => {
-          fitWidthScaleRef.current = viewerRef.current?.getZoomState()?.scale ?? null;
+          const scale = viewerRef.current?.getZoomState()?.scale ?? null;
+          fitWidthScaleRef.current = scale;
+          captureFitWidthRef.current = false;
+          if (typeof scale === 'number' && scale > 0) setZoomPercent(Math.round(scale * 100));
         });
       },
     }) : null,

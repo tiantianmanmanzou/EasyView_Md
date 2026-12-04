@@ -45,7 +45,12 @@ test('shows directory child counts in the tree and on hover', async () => {
     await page.getByText('数量', { exact: true }).click();
     await page.getByRole('button', { name: '保存' }).click();
     await expect(folder.locator('.workspace-entry-count')).toHaveCount(0);
+    await expect.poll(async () => JSON.parse(await readFile(join(workspace, '.easyview/tree-order.json'), 'utf8')))
+      .toMatchObject({ showCount: false, showCountHover: true });
+    // Leave the row first so pointerenter re-runs after the settings-queue re-render.
+    await page.mouse.move(0, 0);
     await folder.hover();
+    await expect(page.locator('.workspace-timestamp-tooltip')).toBeVisible();
     await expect(page.locator('.workspace-timestamp-tooltip')).toContainText('当前：2');
     await expect(page.locator('.workspace-timestamp-tooltip')).toContainText('全部：3');
   } finally {

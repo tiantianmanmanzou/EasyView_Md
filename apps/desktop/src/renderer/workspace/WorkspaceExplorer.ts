@@ -1858,16 +1858,33 @@ export class WorkspaceExplorer {
   }
 
   private async changeShowCountHover(showCountHover: boolean): Promise<void> {
+    // Set before await so a second live-preview/save in the settings queue does not re-enter.
+    if (this.showCountHover === showCountHover) return;
     this.hideTimestampTooltip();
+    this.showCountHover = showCountHover;
     const result = await this.options.api.workspace.setShowCountHover(showCountHover);
-    if (!result.ok) { window.alert(result.message); return; }
+    if (!result.ok) {
+      window.alert(result.message);
+      this.showCountHover = !showCountHover;
+      this.render();
+      return;
+    }
     this.showCountHover = result.value;
     this.render();
   }
 
   private async changeShowCount(showCount: boolean): Promise<void> {
+    // Set before await so overlapping settings-queue calls do not clear in-flight hover counts twice.
+    if (this.showCount === showCount) return;
+    this.showCount = showCount;
+    this.countRequests.clear();
     const result = await this.options.api.workspace.setShowCount(showCount);
-    if (!result.ok) { window.alert(result.message); return; }
+    if (!result.ok) {
+      window.alert(result.message);
+      this.showCount = !showCount;
+      this.render();
+      return;
+    }
     this.showCount = result.value;
     this.countRequests.clear();
     this.render();

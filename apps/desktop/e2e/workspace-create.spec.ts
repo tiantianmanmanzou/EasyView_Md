@@ -44,6 +44,7 @@ test('new files and folders start in name editing, then end selected on Enter or
       const tree = (await page.locator('.workspace-tree').boundingBox())!;
       await page.mouse.click(tree.x + tree.width / 2, tree.y + tree.height - 10);
     };
+    const toolbarNewFolder = page.locator('.workspace-header .workspace-action[title="新建文件夹"]');
 
     await beginCreate('beginCreateFile', 'docs', '.md');
     await expect(input).toBeFocused();
@@ -62,7 +63,7 @@ test('new files and folders start in name editing, then end selected on Enter or
     await expect(entry('docs/计划.md')).not.toHaveClass(/selected/);
 
     // Toolbar create targets the selected folder.
-    await page.getByTitle('新建文件夹').click();
+    await toolbarNewFolder.click();
     await expect(input).toBeFocused();
     await expect(page.locator('.workspace-create-row .workspace-entry-icon')).toHaveCount(1);
     await input.fill('子目录');
@@ -70,7 +71,7 @@ test('new files and folders start in name editing, then end selected on Enter or
     await expect(entry('docs/资料/子目录')).toHaveClass(/selected/);
 
     await clickBlank();
-    await page.getByTitle('新建文件夹').click();
+    await toolbarNewFolder.click();
     await expect(input).toBeFocused();
     await input.fill('归档');
     await page.keyboard.press('Enter');

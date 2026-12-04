@@ -1,16 +1,33 @@
-import { copyFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import ExcelJS from 'exceljs';
+import { join } from 'node:path';
 import { launchPreviewWorkspace } from './support/previewWorkspace';
+
+async function writeWrapWorkbook(target: string) {
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('Data');
+  sheet.getCell('A1').value = 'ZoomProbeCell';
+  sheet.getCell('A1').font = { name: 'Arial', size: 10 };
+  sheet.getCell('A1').alignment = { wrapText: true, vertical: 'bottom' };
+  sheet.getColumn(1).width = 28;
+  sheet.getColumn(5).width = 36;
+  for (let r = 2; r <= 12; r += 1) {
+    sheet.getCell(r, 1).value = `row-${r}-ABCDEFG`;
+    sheet.getCell(r, 1).font = { name: 'Arial', size: 10 };
+    sheet.getCell(r, 5).value = `area line-${r} ${'wrap-content-'.repeat(3)}`;
+    sheet.getCell(r, 5).font = { name: 'Arial', size: 10 };
+    sheet.getCell(r, 5).alignment = { wrapText: true, vertical: 'bottom' };
+  }
+  await book.xlsx.writeFile(target);
+}
 
 /**
  * Regression for "tall wrap rows + microscopic text": at 200% zoom, Arial fillText
  * must roughly double AND remain a meaningful fraction of the selected row height.
  */
-test('desktop wrap cells keep readable text-to-row ratio when zoomed', async () => {
+test('desktop wrap cells keep readable text-to-row ratio when zoomed', async ({}, testInfo) => {
   test.setTimeout(120_000);
-  const ws = await launchPreviewWorkspace({}, 1600, (workspace) => {
-    copyFileSync('/tmp/easyview-wrap-zoom/wrap.xlsx', `${workspace}/wrap.xlsx`);
-  });
+  const ws = await launchPreviewWorkspace({}, 1600, (workspace) => writeWrapWorkbook(join(workspace, 'wrap.xlsx')));
   try {
     await ws.open('wrap.xlsx');
     const page = ws.page;
@@ -60,9 +77,9 @@ test('desktop wrap cells keep readable text-to-row ratio when zoomed', async () 
     };
 
     const at100 = await sample('100');
-    await page.locator('.preview-spreadsheet-editor').screenshot({ path: '/tmp/wrap-zoom-100.png' });
+    await page.locator('.preview-spreadsheet-editor').screenshot({ path: testInfo.outputPath('wrap-zoom-100.png') });
     const at200 = await sample('200');
-    await page.locator('.preview-spreadsheet-editor').screenshot({ path: '/tmp/wrap-zoom-200.png' });
+    await page.locator('.preview-spreadsheet-editor').screenshot({ path: testInfo.outputPath('wrap-zoom-200.png') });
     console.log('WRAP_RATIO', JSON.stringify({ at100, at200 }, null, 2));
 
     expect(at100.maxArial).toBeTruthy();

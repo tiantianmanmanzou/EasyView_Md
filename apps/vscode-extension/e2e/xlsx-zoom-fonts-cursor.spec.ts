@@ -140,20 +140,15 @@ test('Cursor webview: xlsx cell canvas fonts scale with spreadsheet zoom', async
       });
       await frame.locator('.x-spreadsheet-overlayer').click({ position: { x: 90, y: 50 } });
       await page.waitForTimeout(250);
-      const info = await frame.evaluate(() => {
+      const info = await frame.evaluate((sampleLabel) => {
         const w = window as unknown as { __evFonts?: string[] };
         const fonts = [...new Set(w.__evFonts ?? [])];
         const arial = fonts.filter((f) => /Arial/i.test(f));
         const sizes = arial
           .map((f) => Number(/([\d.]+)px/.exec(f)?.[1] ?? NaN))
           .filter((n) => Number.isFinite(n));
-        const draw = (document.querySelector('canvas') as (HTMLCanvasElement & {
-          __easyviewTextZoom?: boolean;
-          __easyviewCtxFontZoom?: boolean;
-        }) | null);
-        // draw flags live on the Draw instance, not the canvas — expose via dataset.
         return {
-          label,
+          label: sampleLabel,
           zoomSelect: (document.querySelector('.preview-zoom-controls select') as HTMLSelectElement | null)?.value ?? null,
           fonts,
           arial,
@@ -162,7 +157,7 @@ test('Cursor webview: xlsx cell canvas fonts scale with spreadsheet zoom', async
           dpr: window.devicePixelRatio,
           canvasZoom: document.querySelector('canvas')?.dataset.easyviewZoom ?? null,
         };
-      });
+      }, label);
       return info;
     };
 

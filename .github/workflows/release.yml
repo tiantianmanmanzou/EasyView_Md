@@ -90,7 +90,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          # macos-14 has been cancelling before runner assignment on this repo
+          # (same issue as desktop-build.yml); use macos-latest for release builds.
+          - os: macos-latest
             platform: darwin
             arch: arm64
           - os: windows-latest

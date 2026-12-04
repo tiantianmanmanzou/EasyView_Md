@@ -124,7 +124,7 @@ describe('spreadsheet zoom', () => {
         return this;
       },
       line() { return this; },
-      text(_t: string, _b: unknown, _a?: Record<string, unknown>) { return this; },
+      text(_t: string, _b: unknown, _a?: Record<string, unknown>, _wrap?: boolean) { return this; },
     };
     const zoom = { scale: 2 };
     const cols = { width: 100, indexWidth: 60, _: {}, isHide: () => false, getWidth: () => 100, setWidth: () => undefined };

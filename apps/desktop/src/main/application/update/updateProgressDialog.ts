@@ -1,6 +1,8 @@
-import { BrowserWindow, ipcMain } from 'electron';
-import path from 'node:path';
+import { BrowserWindow, ipcMain, nativeTheme } from 'electron';
+import { existsSync } from 'node:fs';
+import { log } from '../help/appLogger';
 import { tUpdate } from './updateService.i18n';
+import { resolveUpdateDialogPreload } from './updateProgressDialogPaths';
 
 export type UpdateDialogPhase = 'downloading' | 'preparing' | 'ready' | 'failed';
 export type UpdateDialogAction = 'cancel' | 'restart' | 'install' | 'later' | 'website' | 'close';
@@ -23,45 +25,93 @@ let onCancel: (() => void) | undefined;
 let lastState: UpdateDialogState | undefined;
 let ipcBound = false;
 
-const PRELOAD = path.join(__dirname, '../../preload/updateDialogPreload.js');
+const PRELOAD = resolveUpdateDialogPreload(__dirname);
 
 function dialogHtml(): string {
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title></title>
 <style>
-  :root { color-scheme: light dark; }
-  html, body { margin: 0; height: 100%; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    background: Canvas; color: CanvasText; user-select: none; }
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f7;
+    --fg: #1d1d1f;
+    --muted: rgba(29, 29, 31, 0.65);
+    --track: rgba(29, 29, 31, 0.12);
+    --fill: #0a84ff;
+    --btn-border: rgba(29, 29, 31, 0.18);
+    --btn-bg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1e1e;
+      --fg: #f2f2f2;
+      --muted: rgba(242, 242, 242, 0.65);
+      --track: rgba(255, 255, 255, 0.14);
+      --fill: #0a84ff;
+      --btn-border: rgba(255, 255, 255, 0.18);
+      --btn-bg: #2a2a2a;
+    }
+  }
+  html, body { margin: 0; height: 100%; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg); color: var(--fg); user-select: none; }
   body { display: flex; flex-direction: column; padding: 18px 20px 16px; box-sizing: border-box; }
   h1 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
   #message { margin: 0; font-size: 13px; }
-  #detail { margin: 8px 0 0; font-size: 12px; opacity: 0.75; white-space: pre-wrap; word-break: break-word; max-height: 72px; overflow: auto; }
-  #progressWrap { margin-top: 14px; }
-  progress { width: 100%; height: 8px; }
-  #percent { margin-top: 6px; font-size: 12px; opacity: 0.75; text-align: right; }
+  #detail { margin: 8px 0 0; font-size: 12px; color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 72px; overflow: auto; }
+  #progressWrap { margin-top: 16px; }
+  #track {
+    width: 100%; height: 10px; border-radius: 999px; background: var(--track); overflow: hidden;
+    position: relative;
+  }
+  #fill {
+    height: 100%; width: 0%; border-radius: inherit; background: var(--fill);
+    transition: width 120ms linear;
+  }
+  #fill.indeterminate {
+    width: 36% !important;
+    animation: slide 1.1s ease-in-out infinite;
+  }
+  @keyframes slide {
+    0% { transform: translateX(-120%); }
+    100% { transform: translateX(320%); }
+  }
+  #percent { margin-top: 8px; font-size: 12px; color: var(--muted); text-align: right; min-height: 1.2em; }
   #actions { margin-top: auto; display: flex; justify-content: flex-end; gap: 8px; padding-top: 14px; }
-  button { min-width: 72px; padding: 5px 12px; font: inherit; border-radius: 6px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
-    background: color-mix(in srgb, Canvas 92%, CanvasText); color: CanvasText; cursor: pointer; }
-  button.primary { background: #0a84ff; border-color: #0a84ff; color: #fff; }
+  button { min-width: 72px; padding: 5px 12px; font: inherit; border-radius: 6px; border: 1px solid var(--btn-border);
+    background: var(--btn-bg); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--fill); border-color: var(--fill); color: #fff; }
   button:active { filter: brightness(0.95); }
-  button:focus-visible { outline: 2px solid #0a84ff; outline-offset: 1px; }
+  button:focus-visible { outline: 2px solid var(--fill); outline-offset: 1px; }
   .hidden { display: none !important; }
+  #bootError { margin: 0; color: #ff453a; font-size: 12px; }
 </style></head>
 <body>
   <h1 id="title"></h1>
   <p id="message"></p>
   <p id="detail" class="hidden"></p>
-  <div id="progressWrap" class="hidden"><progress id="bar" max="100" value="0"></progress><div id="percent"></div></div>
+  <div id="progressWrap" class="hidden">
+    <div id="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="fill"></div>
+    </div>
+    <div id="percent"></div>
+  </div>
   <div id="actions"></div>
+  <p id="bootError" class="hidden"></p>
   <script>
     const api = window.easyviewUpdateDialog;
     const title = document.getElementById('title');
     const message = document.getElementById('message');
     const detail = document.getElementById('detail');
     const progressWrap = document.getElementById('progressWrap');
-    const bar = document.getElementById('bar');
+    const track = document.getElementById('track');
+    const fill = document.getElementById('fill');
     const percent = document.getElementById('percent');
     const actions = document.getElementById('actions');
+    const bootError = document.getElementById('bootError');
+    if (!api) {
+      bootError.textContent = 'Update dialog failed to load (preload missing).';
+      bootError.classList.remove('hidden');
+    }
     function button(label, action, primary) {
       const el = document.createElement('button');
       el.textContent = label;
@@ -70,6 +120,7 @@ function dialogHtml(): string {
       return el;
     }
     function render(state) {
+      if (!state) return;
       title.textContent = state.title || '';
       message.textContent = state.message || '';
       if (state.detail) { detail.textContent = state.detail; detail.classList.remove('hidden'); }
@@ -78,12 +129,15 @@ function dialogHtml(): string {
       progressWrap.classList.toggle('hidden', !showProgress);
       if (showProgress) {
         const indeterminate = state.phase === 'preparing' && !(Number(state.percent) > 0);
+        fill.classList.toggle('indeterminate', indeterminate);
         if (indeterminate) {
-          bar.removeAttribute('value');
+          fill.style.width = '';
+          track.removeAttribute('aria-valuenow');
           percent.textContent = '';
         } else {
           const value = Math.max(0, Math.min(100, Math.round(Number(state.percent) || 0)));
-          bar.value = value;
+          fill.style.width = value + '%';
+          track.setAttribute('aria-valuenow', String(value));
           percent.textContent = value + '%';
         }
       }
@@ -99,7 +153,10 @@ function dialogHtml(): string {
         actions.append(button(state.websiteLabel || 'Website', 'website', true));
       }
     }
-    api.onState(render);
+    if (api) {
+      api.onState(render);
+      api.getState().then(render).catch(() => undefined);
+    }
   </script>
 </body></html>`;
 }
@@ -110,6 +167,10 @@ function ensureIpc(): void {
   ipcMain.on('easyview-update-dialog-action', (_event, action: UpdateDialogAction) => {
     if (action === 'cancel') onCancel?.();
     onAction?.(action);
+  });
+  ipcMain.handle('easyview-update-dialog-get-state', () => {
+    if (!lastState) return null;
+    return { ...lastState, ...labelsFor(lastState) };
   });
 }
 
@@ -139,9 +200,13 @@ export async function openUpdateProgressDialog(parent?: BrowserWindow): Promise<
     window.focus();
     return;
   }
+  if (!existsSync(PRELOAD)) {
+    log('error', 'update', `update dialog preload missing: ${PRELOAD}`);
+  }
+  const dark = nativeTheme.shouldUseDarkColors;
   window = new BrowserWindow({
-    width: 400,
-    height: 200,
+    width: 420,
+    height: 220,
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -149,6 +214,7 @@ export async function openUpdateProgressDialog(parent?: BrowserWindow): Promise<
     show: false,
     autoHideMenuBar: true,
     title: tUpdate('prompt.title'),
+    backgroundColor: dark ? '#1e1e1e' : '#f5f5f7',
     parent: parent && !parent.isDestroyed() ? parent : undefined,
     modal: Boolean(parent && !parent.isDestroyed()),
     webPreferences: {

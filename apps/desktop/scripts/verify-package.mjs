@@ -35,6 +35,7 @@ async function collectSymlinks(root) {
 const requiredAsarFiles = [
   '/dist/main/main.js',
   '/dist/preload/preload.js',
+  '/dist/preload/updateDialogPreload.js',
   '/node_modules/electron-chrome-extensions/package.json',
   '/node_modules/electron-chrome-extensions/dist/chrome-extension-api.preload.js',
   '/node_modules/electron-chrome-extensions/dist/cjs/index.js',

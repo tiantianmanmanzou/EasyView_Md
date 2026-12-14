@@ -19,6 +19,19 @@
 /**
  * Text watermark (e.g. "CONFIDENTIAL", "DRAFT").
  */
+/** One tiled stamp from a multi-shape VML watermark (enterprise / DRM style). */
+export interface TextWatermarkStamp {
+  text: string;
+  /** Page-relative left edge in CSS pixels. */
+  x: number;
+  /** Page-relative top edge in CSS pixels. */
+  y: number;
+  width: number;
+  height: number;
+  /** Clockwise degrees (Word/CSS). */
+  rotationDeg: number;
+}
+
 export interface TextWatermark {
   kind: 'text';
   /** The watermark text. */
@@ -33,6 +46,31 @@ export interface TextWatermark {
   layout: 'diagonal' | 'horizontal';
   /** Font size in points. When undefined the renderer auto-sizes to the page (Word's "Auto"). */
   fontSize?: number;
+  /**
+   * Exact rotation in degrees when known from VML (e.g. -45 from `rotation:-2949120f`).
+   * When set, the renderer prefers this over the layout preset angle.
+   */
+  rotationDeg?: number;
+  /**
+   * Extra stamps when the header carries multiple watermark shapes (tiled).
+   * When present, each stamp is painted at its own position/angle.
+   */
+  stamps?: TextWatermarkStamp[];
+}
+
+/** One tiled picture stamp (enterprise/DRM headers place many absolute VML images). */
+export interface PictureWatermarkStamp {
+  /** Page-relative left edge in CSS pixels. */
+  x: number;
+  /** Page-relative top edge in CSS pixels. */
+  y: number;
+  width: number;
+  height: number;
+  /** Clockwise degrees (Word/CSS). */
+  rotationDeg: number;
+  /** Per-stamp image when tiles differ; omit to use the parent `dataUrl`. */
+  dataUrl?: string;
+  relId?: string;
 }
 
 /**
@@ -58,6 +96,13 @@ export interface PictureWatermark {
   widthEmu?: number;
   /** Natural height in EMUs (when known). */
   heightEmu?: number;
+  /** Exact rotation in degrees when known from VML (e.g. -20 from `rotation:-1310720f`). */
+  rotationDeg?: number;
+  /**
+   * Extra stamps when the header carries multiple absolute picture shapes (tiled).
+   * When present, each stamp is painted at its own position/angle.
+   */
+  stamps?: PictureWatermarkStamp[];
 }
 
 /**

@@ -86,10 +86,11 @@ body { font-family: var(--easyview-document-font-family); }
 #desktop-root { position: relative; height: 100%; display: flex; flex-direction: column; --desktop-chrome-height: 29px; }
 /* One continuous bottom edge across tabs, side panels and window controls. */
 #desktop-root::after { content: ''; position: absolute; inset: 0 0 auto; z-index: 81; box-sizing: border-box; height: var(--desktop-chrome-height); border-bottom: 1px solid var(--vscode-panel-border); pointer-events: none; }
-/* Window controls share the top tab row. Their entire overlay is non-draggable,
- * so the scaled parent cannot intercept native clicks on its buttons. */
+/* Title overlays sit above the side-panel drag strips; keep the strip itself
+ * draggable (traffic-light padding / gaps) and only mark the toggle buttons
+ * no-drag so clicks still reach them under page zoom. */
 #desktop-window-chrome { display: contents; }
-#desktop-title-left, #desktop-title-actions { position: absolute; top: 0; z-index: 80; height: var(--desktop-chrome-height); min-width: 0; display: flex; align-items: center; gap: 2px; background: var(--vscode-editorWidget-background); -webkit-app-region: no-drag; }
+#desktop-title-left, #desktop-title-actions { position: absolute; top: 0; z-index: 80; height: var(--desktop-chrome-height); min-width: 0; display: flex; align-items: center; gap: 2px; background: var(--vscode-editorWidget-background); -webkit-app-region: drag; }
 /* Native window controls keep their screen size, so the space reserved for them shrinks as the page zooms in. */
 #desktop-title-left { left: 0; padding: 0 6px 0 calc(76px / var(--desktop-page-zoom, 1)); }
 #desktop-title-actions { right: 0; padding: 0 8px 0 4px; }

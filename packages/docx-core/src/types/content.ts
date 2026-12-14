@@ -104,7 +104,13 @@ export type {
   Endnote,
 } from './content/headerFooter';
 
-export type { TextWatermark, PictureWatermark, Watermark } from './content/watermark';
+export type {
+  TextWatermark,
+  TextWatermarkStamp,
+  PictureWatermark,
+  PictureWatermarkStamp,
+  Watermark,
+} from './content/watermark';
 export { pictureWatermarkDisplayEmu, DEFAULT_WATERMARK_PRESETS } from './content/watermark';
 
 export type {

@@ -24,7 +24,15 @@
  * additive and non-destructive to header `content`.
  */
 
-import type { Watermark, RelationshipMap, MediaFile } from '../types/document';
+import type {
+  Watermark,
+  TextWatermark,
+  TextWatermarkStamp,
+  PictureWatermark,
+  PictureWatermarkStamp,
+  RelationshipMap,
+  MediaFile,
+} from '../types/document';
 import { findAllDeep, getChildElements, getAttribute, type XmlElement } from './xmlParser';
 
 /** Parse a VML/CSS `style` attribute ("k:v;k:v") into a lookup. */
@@ -39,6 +47,34 @@ export function parseStyleAttr(style: string | null): Record<string, string> {
     if (key) out[key] = value;
   }
   return out;
+}
+
+/**
+ * VML/Office angle: plain degrees, or fixed-point with an `f`/`fd` suffix
+ * (units of 1/65536 degree — Word emits e.g. `rotation:-2949120f` for -45°).
+ */
+export function parseVmlAngle(raw: string | undefined): number {
+  if (!raw) return 0;
+  const trimmed = raw.trim().toLowerCase();
+  const m = trimmed.match(/^(-?[0-9.]+)(fd?)?$/);
+  if (!m) return parseFloat(trimmed) || 0;
+  const n = parseFloat(m[1]);
+  if (!Number.isFinite(n)) return 0;
+  return m[2] ? n / 65536 : n;
+}
+
+/**
+ * VML opacity: `0..1`, or fixed-point `Nf` where N/65536 is the fraction
+ * (Word washout / semitransparent fill uses e.g. `32768f` = 0.5).
+ */
+export function parseVmlOpacity(raw: string | null | undefined): number | undefined {
+  if (raw == null || raw === '') return undefined;
+  const trimmed = raw.trim().toLowerCase();
+  const m = trimmed.match(/^([0-9.]+)(f)?$/);
+  if (!m) return undefined;
+  const n = parseFloat(m[1]);
+  if (!Number.isFinite(n)) return undefined;
+  return m[2] ? n / 65536 : n;
 }
 
 /** Normalize a VML color (`silver`, `#C0C0C0`, `C0C0C0`) to a CSS color string. */
@@ -115,18 +151,30 @@ export function isWatermarkShape(shape: XmlElement, idLower: string): boolean {
   // Text watermarks use the WordArt preset t136.
   const type = getAttribute(shape, null, 'type') ?? '';
   if (type.includes('_t136')) return true;
+  const imagedata = getChildElements(shape).find(
+    (c) => c.name === 'v:imagedata' || c.name?.endsWith(':imagedata')
+  );
+  if (!imagedata) return false;
   // Picture watermarks wash the image out via `v:imagedata` gain/blacklevel — a
   // fingerprint an ordinary inline logo never carries. Catch these even when the
   // shape id doesn't contain "watermark" (e.g. non-Word generators), so they
   // aren't mis-rendered as a full-opacity inline picture (#777 follow-up).
-  const imagedata = getChildElements(shape).find(
-    (c) => c.name === 'v:imagedata' || c.name?.endsWith(':imagedata')
-  );
   if (
-    imagedata &&
-    (getAttribute(imagedata, null, 'gain') ||
-      getAttribute(imagedata, 'o', 'gain') ||
-      getAttribute(imagedata, null, 'blacklevel'))
+    getAttribute(imagedata, null, 'gain') ||
+    getAttribute(imagedata, 'o', 'gain') ||
+    getAttribute(imagedata, null, 'blacklevel')
+  ) {
+    return true;
+  }
+  // Enterprise/DRM tiles: absolute-positioned picture stamps with a real
+  // rotation (e.g. `rotation:-1310720f` = -20°). Plain header logos are
+  // unrotated and must stay with the VML image parser (#777).
+  const shapeStyle = parseStyleAttr(getAttribute(shape, null, 'style'));
+  const rotationDeg = parseVmlAngle(shapeStyle['rotation']);
+  if (
+    shapeStyle['position'] === 'absolute' &&
+    Number.isFinite(rotationDeg) &&
+    Math.abs(rotationDeg) > 5
   ) {
     return true;
   }
@@ -149,6 +197,24 @@ export function extractWatermark(
   if (!hdrRoot) return undefined;
 
   const shapes = findAllDeep(hdrRoot, 'v', 'shape');
+  const textStamps: Array<{
+    text: string;
+    font: string;
+    color: string;
+    semitransparent: boolean;
+    rotationDeg: number;
+    stamp: TextWatermarkStamp;
+  }> = [];
+  const pictureStamps: Array<{
+    washout: boolean;
+    rotationDeg: number;
+    relId: string;
+    dataUrl?: string;
+    mediaPath?: string;
+    contentType?: string;
+    stamp: PictureWatermarkStamp;
+  }> = [];
+
   for (const shape of shapes) {
     const idLower = (getAttribute(shape, null, 'id') ?? '').toLowerCase();
     const children = getChildElements(shape);
@@ -165,10 +231,9 @@ export function extractWatermark(
     if (!isWatermarkShape(shape, idLower) && !textpath) continue;
 
     const shapeStyle = parseStyleAttr(getAttribute(shape, null, 'style'));
-    const rotation = parseFloat(shapeStyle['rotation'] ?? '0') || 0;
-    const isDiagonal = Math.abs(rotation) > 5; // Word uses 315° (≈ -45°)
+    const rotationDeg = parseVmlAngle(shapeStyle['rotation']);
 
-    // ---- Text watermark ----
+    // ---- Text watermark (collect every stamp — enterprise tiles use many) ----
     if (textpath) {
       const text = getAttribute(textpath, null, 'string') ?? '';
       const tpStyle = parseStyleAttr(getAttribute(textpath, null, 'style'));
@@ -179,25 +244,38 @@ export function extractWatermark(
           .replace(/^&quot;|&quot;$/g, '')
           .trim() || 'Calibri';
 
-      // Semitransparent: Word emits <v:fill opacity=".5"/> when checked.
+      // Semitransparent: Word emits <v:fill opacity=".5"/> or fixed-point `32768f`.
       const fill = children.find((c) => c.name === 'v:fill' || c.name?.endsWith(':fill'));
       const opacityRaw = fill ? getAttribute(fill, null, 'opacity') : null;
-      const semitransparent = opacityRaw != null && parseFloat(opacityRaw) < 1;
+      const opacity = parseVmlOpacity(opacityRaw);
+      const semitransparent = opacity != null && opacity < 0.999;
 
-      return {
-        kind: 'text',
+      const widthPx = vmlLengthToPx(shapeStyle['width']) ?? 200;
+      const heightPx = vmlLengthToPx(shapeStyle['height']) ?? 100;
+      const leftPx =
+        vmlLengthToPx(shapeStyle['margin-left']) ?? vmlLengthToPx(shapeStyle['left']) ?? 0;
+      const topPx =
+        vmlLengthToPx(shapeStyle['margin-top']) ?? vmlLengthToPx(shapeStyle['top']) ?? 0;
+
+      textStamps.push({
         text,
         font,
         color: normalizeColor(getAttribute(shape, null, 'fillcolor')),
         semitransparent,
-        layout: isDiagonal ? 'diagonal' : 'horizontal',
-        // Word's textpath font-size is a 1pt placeholder; real size comes from
-        // the shape box, so we auto-size at render time.
-        fontSize: undefined,
-      };
+        rotationDeg,
+        stamp: {
+          text,
+          x: leftPx,
+          y: topPx,
+          width: widthPx,
+          height: heightPx,
+          rotationDeg,
+        },
+      });
+      continue;
     }
 
-    // ---- Picture watermark ----
+    // ---- Picture watermark (collect every stamp — DRM headers tile many) ----
     if (imagedata) {
       const rId =
         getAttribute(imagedata, 'r', 'id') ??
@@ -211,21 +289,70 @@ export function extractWatermark(
       const blacklevel = getAttribute(imagedata, null, 'blacklevel');
       const washout = gain != null || blacklevel != null;
 
-      const widthPx = vmlLengthToPx(shapeStyle['width']);
-      const heightPx = vmlLengthToPx(shapeStyle['height']);
+      const widthPx = vmlLengthToPx(shapeStyle['width']) ?? 200;
+      const heightPx = vmlLengthToPx(shapeStyle['height']) ?? 100;
+      const leftPx =
+        vmlLengthToPx(shapeStyle['margin-left']) ?? vmlLengthToPx(shapeStyle['left']) ?? 0;
+      const topPx =
+        vmlLengthToPx(shapeStyle['margin-top']) ?? vmlLengthToPx(shapeStyle['top']) ?? 0;
 
-      return {
-        kind: 'picture',
-        relId: rId || undefined,
+      pictureStamps.push({
+        washout,
+        rotationDeg,
+        relId: rId,
+        dataUrl,
         mediaPath,
         contentType,
-        dataUrl,
-        scale: 1,
-        washout,
-        widthEmu: widthPx != null ? Math.round(widthPx * PX_PER_EMU) : undefined,
-        heightEmu: heightPx != null ? Math.round(heightPx * PX_PER_EMU) : undefined,
-      };
+        stamp: {
+          x: leftPx,
+          y: topPx,
+          width: widthPx,
+          height: heightPx,
+          rotationDeg,
+          dataUrl,
+          relId: rId || undefined,
+        },
+      });
     }
+  }
+
+  if (textStamps.length > 0) {
+    const first = textStamps[0]!;
+    const isDiagonal = textStamps.some((s) => Math.abs(s.rotationDeg) > 5);
+    const wm: TextWatermark = {
+      kind: 'text',
+      text: first.text,
+      font: first.font,
+      color: first.color,
+      semitransparent: first.semitransparent,
+      layout: isDiagonal ? 'diagonal' : 'horizontal',
+      rotationDeg: first.rotationDeg,
+      fontSize: undefined,
+    };
+    if (textStamps.length > 1) {
+      wm.stamps = textStamps.map((s) => s.stamp);
+    }
+    return wm;
+  }
+
+  if (pictureStamps.length > 0) {
+    const first = pictureStamps[0]!;
+    const wm: PictureWatermark = {
+      kind: 'picture',
+      relId: first.relId || undefined,
+      mediaPath: first.mediaPath,
+      contentType: first.contentType,
+      dataUrl: first.dataUrl,
+      scale: 1,
+      washout: pictureStamps.some((s) => s.washout),
+      widthEmu: Math.round(first.stamp.width * PX_PER_EMU),
+      heightEmu: Math.round(first.stamp.height * PX_PER_EMU),
+      rotationDeg: first.rotationDeg,
+    };
+    if (pictureStamps.length > 1) {
+      wm.stamps = pictureStamps.map((s) => s.stamp);
+    }
+    return wm;
   }
 
   return undefined;

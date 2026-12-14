@@ -44,6 +44,7 @@ import {
   unusedWorkspaceCreateFileName,
   unusedWorkspaceCreateFolderName,
   type WorkspaceCreatableFileTypeId,
+  isMarkdownFilePath,
 } from '@easyview/contracts';
 import type {
   WorkspaceExplorerEntry,
@@ -68,6 +69,8 @@ const WORKSPACE_FOCUS_FOLDER_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" hei
 const WORKSPACE_COPY_PATH_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8a3.6 3.6 0 0 1 3.6 3.6c0 2.7-3.6 7.4-3.6 7.4S4.4 8.1 4.4 5.4A3.6 3.6 0 0 1 8 1.8z"/><circle cx="8" cy="5.3" r="1.25"/></svg>';
 /** Scheme G: origin + arrow (copy relative path). */
 const WORKSPACE_COPY_RELATIVE_PATH_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4" cy="12" r="1.35" fill="currentColor" stroke="none"/><path d="M5.3 10.8 12.2 3.9"/><path d="M8.6 3.6h4v4"/></svg>';
+/** Box + outbound arrow: open with the OS default application (non-markdown files). */
+const WORKSPACE_OPEN_DEFAULT_APP_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.2 3.5H3.8A1.3 1.3 0 0 0 2.5 4.8v7.4A1.3 1.3 0 0 0 3.8 13.5h7.4a1.3 1.3 0 0 0 1.3-1.3V9.3"/><path d="M9.2 2.5h4.3v4.3"/><path d="M7.8 8.2 13.5 2.5"/></svg>';
 
 export interface WorkspaceExplorerVsCodeApi {
   postMessage(msg: unknown): void;
@@ -1393,7 +1396,7 @@ export class WorkspaceExplorerView {
     window.setTimeout(() => button.classList.remove('is-activated'), 420);
   }
 
-  /** Hover strip: copy path / relative path (+ new-file for directories), same as context menu. */
+  /** Hover strip: copy path / relative path (+ new-file for directories; open-default for non-md files). */
   private appendEntryHoverActions(row: HTMLElement, entry: WorkspaceExplorerEntry): void {
     const actions = document.createElement('div');
     actions.className = 'workspace-entry-actions';
@@ -1464,6 +1467,20 @@ export class WorkspaceExplorerView {
         void this.focusFolder(entry.relativePath);
       });
       actions.append(createFile, createFolder, focusFolder);
+    } else if (!isMarkdownFilePath(entry.name)) {
+      // Far right: open with the OS default app (Word/Excel/etc.).
+      const openDefault = document.createElement('button');
+      openDefault.type = 'button';
+      openDefault.className = 'workspace-entry-action';
+      openDefault.title = tExplorer('context.openWithDefaultApp');
+      openDefault.setAttribute('aria-label', tExplorer('context.openWithDefaultApp'));
+      openDefault.innerHTML = WORKSPACE_OPEN_DEFAULT_APP_ICON_SVG;
+      openDefault.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.flashEntryAction(openDefault);
+        this.post({ type: 'openExternal', relativePath: entry.relativePath });
+      });
+      actions.append(openDefault);
     }
 
     row.appendChild(actions);

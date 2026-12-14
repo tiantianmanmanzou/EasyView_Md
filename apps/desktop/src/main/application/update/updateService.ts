@@ -382,10 +382,31 @@ async function finishMacInPlaceUpdate(version: string, dmgPath: string, stagedAp
   return true;
 }
 
-/** Keeps the progress dialog open until the user installs or dismisses; then opens the downloaded installer. */
+/**
+ * Opens the downloaded installer. On Windows, launch it immediately after
+ * verification so a blank/stuck progress dialog cannot block install.
+ * Other platforms keep Install / Later in the dialog.
+ */
 async function finishInstallerUpdate(version: string, installerPath: string): Promise<void> {
   const title = tUpdate('prompt.title');
   setUpdateDialogCancelHandler(undefined);
+
+  if (process.platform === 'win32') {
+    setUpdateProgressState({
+      phase: 'ready',
+      title,
+      message: tUpdate('ready.opening', { version }),
+      detail: tUpdate('ready.installDetail'),
+      readyAction: 'install',
+    });
+    ulog('info', `auto-opening Windows installer for ${version}: ${installerPath}`);
+    const openError = await shell.openPath(installerPath);
+    closeUpdateProgressDialog();
+    if (openError) throw new Error(`failed to open installer: ${openError}`);
+    app.quit();
+    return;
+  }
+
   setUpdateProgressState({
     phase: 'ready',
     title,
@@ -398,7 +419,6 @@ async function finishInstallerUpdate(version: string, installerPath: string): Pr
   if (action !== 'install') return;
   const openError = await shell.openPath(installerPath);
   if (openError) throw new Error(`failed to open installer: ${openError}`);
-  if (process.platform === 'win32') app.quit();
 }
 
 export async function startUpdateService(): Promise<void> {

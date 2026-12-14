@@ -44,6 +44,9 @@ export const tWorkspace = defineMessages({
     'create.pickType': '选择要新建的文件类型',
     'op.defaultFileName': '未命名.md',
     'op.defaultFolderName': '新建文件夹',
+    'composer.unsupported': '当前环境不支持「添加到 Cursor 对话」（仅 Cursor 可用）。',
+    'composer.unsupportedNew': '当前环境不支持「添加到新 Cursor 对话」（仅 Cursor 可用）。',
+    'composer.failed': '添加到 Cursor 对话失败',
   },
   en: {
     'viewTitle': 'Files',
@@ -88,5 +91,8 @@ export const tWorkspace = defineMessages({
     'create.pickType': 'Select the file type to create',
     'op.defaultFileName': 'Untitled.md',
     'op.defaultFolderName': 'New Folder',
+    'composer.unsupported': 'Adding to Cursor Chat is only available in Cursor.',
+    'composer.unsupportedNew': 'Adding to a new Cursor Chat is only available in Cursor.',
+    'composer.failed': 'Failed to add files to Cursor Chat',
   },
 });

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { tWorkspace } from './workspace.i18n';
 
 /** Cursor registers these ids in lowercase (see workbench.desktop.main.js). */
 const ADD_TO_COMPOSER_CANDIDATES = [
@@ -33,9 +34,7 @@ export async function attachFilesToCursorComposer(
   const commandId = await resolveComposerCommand(candidates);
   if (!commandId) {
     void vscode.window.showWarningMessage(
-      options.newChat
-        ? '当前环境不支持「添加到新 Cursor 对话」（仅 Cursor 可用）。'
-        : '当前环境不支持「添加到 Cursor 对话」（仅 Cursor 可用）。',
+      options.newChat ? tWorkspace('composer.unsupportedNew') : tWorkspace('composer.unsupported'),
     );
     return;
   }
@@ -56,11 +55,9 @@ export async function attachFilesToCursorComposer(
   // Command missing / unknown → environment without Cursor Composer.
   if (/command|not found|unknown/i.test(message)) {
     void vscode.window.showWarningMessage(
-      options.newChat
-        ? '当前环境不支持「添加到新 Cursor 对话」（仅 Cursor 可用）。'
-        : '当前环境不支持「添加到 Cursor 对话」（仅 Cursor 可用）。',
+      options.newChat ? tWorkspace('composer.unsupportedNew') : tWorkspace('composer.unsupported'),
     );
     return;
   }
-  void vscode.window.showErrorMessage(message || '添加到 Cursor 对话失败');
+  void vscode.window.showErrorMessage(message || tWorkspace('composer.failed'));
 }

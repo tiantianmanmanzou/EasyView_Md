@@ -2,7 +2,7 @@
   "name": "easyview-md",
   "displayName": "EasyView_Md",
   "description": "%extension.description%",
-  "version": "2.2.233",
+  "version": "2.2.234",
   "publisher": "zhangxy",
   "license": "MIT",
   "private": true,

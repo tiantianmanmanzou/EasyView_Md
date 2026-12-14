@@ -4,6 +4,7 @@ import path from 'node:path';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { resumeRestoredSession, terminateElectron } from './support/electronApp';
+import { clickSpreadsheetChromeButton } from './support/spreadsheetToolbar';
 
 test('lazily switches worksheets, retains edits, saves and preserves unopened sheets in the real desktop', async () => {
   const temporary = await mkdtemp(path.join(process.cwd(), '.round-two-e2e-'));
@@ -52,8 +53,8 @@ test('lazily switches worksheets, retains edits, saves and preserves unopened sh
     await expect(input).toBeHidden();
     await first.click(); await expect(first).toHaveAttribute('aria-selected', 'true');
     await second.click(); await expect(second).toHaveAttribute('aria-selected', 'true'); await expect(first).toBeEnabled();
-    const expand = page.getByRole('button', { name: '展开预览工具栏' }); if (await expand.isVisible()) await expand.click();
-    await page.getByRole('button', { name: '保存', exact: true }).click();
+    // Save may sit in the RTL ··· menu when the strip is narrow.
+    await clickSpreadsheetChromeButton(page, '保存');
     await expect.poll(async () => {
       const saved = new ExcelJS.Workbook(); await saved.xlsx.readFile(xlsx);
       return saved.worksheets[1].getCell('A1').text;

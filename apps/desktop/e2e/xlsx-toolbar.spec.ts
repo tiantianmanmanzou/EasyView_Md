@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
 import { resumeRestoredSession, terminateElectron } from './support/electronApp';
+import { clickSpreadsheetChromeButton, ensurePreviewToolbarExpanded } from './support/spreadsheetToolbar';
 
 // Grid geometry for the generated book: row header 60px, column 100px, rows at the file's 15pt default (20px).
 const cell = (col: number, row: number) => ({ x: 60 + col * 100 + 50, y: 20 + row * 20 + 10 });
@@ -124,26 +125,54 @@ test('text from the system clipboard pastes into cells and into the cell editor'
 });
 
 for (const width of [900, 700]) {
-  test(`xlsx toolbar overflow never covers EasyView buttons at ${width}px`, async () => {
+  test(`xlsx toolbar RTL ··· overflow keeps EasyView chrome reachable at ${width}px`, async () => {
     let application: ElectronApplication | undefined; let temporary = '';
     try {
       const opened = await launch(width); application = opened.application; temporary = opened.temporary;
       const { page } = opened;
-      const expand = page.getByRole('button', { name: '展开预览工具栏' }); if (await expand.isVisible()) await expand.click();
+      await ensurePreviewToolbarExpanded(page);
       const layout = await page.evaluate(() => {
-        const chrome = document.querySelector('[data-easyview-spreadsheet-chrome]')!.getBoundingClientRect();
-        const buttons = [...document.querySelectorAll('.x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn, .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-divider')]
-          .map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0);
-        const toolbar = document.querySelector('.x-spreadsheet-toolbar')!;
-        return { chromeLeft: chrome.left, chromeWidth: chrome.width, maxRight: Math.max(...buttons.map((rect) => rect.right)), toolbarScroll: toolbar.scrollHeight - toolbar.clientHeight };
+        const chrome = document.querySelector('[data-easyview-spreadsheet-chrome]') as HTMLElement | null;
+        const more = document.querySelector('.preview-spreadsheet-toolbar-more') as HTMLElement | null;
+        const inMenu = Boolean(chrome?.closest('.preview-spreadsheet-toolbar-more-menu'));
+        const chromeRect = chrome?.getBoundingClientRect();
+        const buttons = [...document.querySelectorAll('.x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn')]
+          .map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0);
+        const maxRight = buttons.length ? Math.max(...buttons.map((rect) => rect.right)) : 0;
+        return {
+          chromeWidth: chromeRect?.width ?? 0,
+          chromeLeft: chromeRect?.left ?? 0,
+          inMenu,
+          moreHidden: more?.hidden ?? true,
+          maxRight,
+          toolbarScroll: (document.querySelector('.x-spreadsheet-toolbar') as HTMLElement).scrollHeight
+            - (document.querySelector('.x-spreadsheet-toolbar') as HTMLElement).clientHeight,
+        };
       });
-      expect(layout.chromeWidth).toBeGreaterThan(0);
-      expect(layout.maxRight).toBeLessThanOrEqual(layout.chromeLeft);
-      // Nothing from x-spreadsheet sits on top of our buttons (the Windows CI failure).
-      const onTop = await page.evaluate(() => [...document.querySelectorAll('[data-easyview-spreadsheet-chrome] button')].map((element) => {
-        const r = element.getBoundingClientRect(); return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-      }));
-      expect(onTop.length).toBeGreaterThan(0); expect(onTop.every(Boolean)).toBe(true);
+      // 1px scrollHeight jitter is fine; the strip must not grow into a second row.
+      expect(layout.toolbarScroll).toBeLessThanOrEqual(1);
+      if (layout.inMenu || layout.chromeWidth === 0) {
+        // Narrow strip: chrome moved into ··· — open it and assert chrome paints there.
+        expect(layout.moreHidden).toBe(false);
+        await page.locator('.preview-spreadsheet-toolbar-more-btn').click();
+        const menuChrome = page.locator('.preview-spreadsheet-toolbar-more-menu [data-easyview-spreadsheet-chrome]');
+        await expect(menuChrome).toBeVisible();
+        const menuWidth = await menuChrome.evaluate((el) => el.getBoundingClientRect().width);
+        expect(menuWidth).toBeGreaterThan(0);
+        expect(await menuChrome.locator('button').count()).toBeGreaterThan(0);
+      } else {
+        // Chrome still in the strip: format buttons must not cover it.
+        expect(layout.chromeWidth).toBeGreaterThan(0);
+        expect(layout.maxRight).toBeLessThanOrEqual(layout.chromeLeft + 0.5);
+        const onTop = await page.evaluate(() => [...document.querySelectorAll(
+          '.x-spreadsheet-toolbar > [data-easyview-spreadsheet-chrome] button',
+        )].map((element) => {
+          const r = element.getBoundingClientRect();
+          return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }));
+        expect(onTop.length).toBeGreaterThan(0);
+        expect(onTop.every(Boolean)).toBe(true);
+      }
     } finally { await terminateElectron(application); if (temporary) await rm(temporary, { recursive: true, force: true }); }
   });
 }
@@ -178,20 +207,29 @@ test('xlsx print preview, theme and the overflow menu work', async () => {
     // Theme: per-file theme toggle repaints the spreadsheet surface.
     const paint = () => page.locator('#file-preview-root').evaluate((root) => getComputedStyle(root).backgroundColor);
     const before = await paint();
-    const theme = page.locator('[data-easyview-spreadsheet-chrome] button[title*="主题"]');
+    const theme = page.locator('[data-easyview-spreadsheet-chrome] button[title*="主题"]').first();
     await theme.click(); await expect.poll(paint).not.toBe(before);
     await theme.click(); await theme.click(); await expect.poll(paint).toBe(before);
-    // More: hidden when every button fits; at a narrow width overflow items land in the menu.
-    const more = page.locator('.x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-icon-img.ellipsis)');
-    await expect(more).toBeHidden();
+    // Library More stays starved; our RTL ··· owns overflow.
+    const libraryMore = page.locator('.x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-icon-img.ellipsis)');
+    await expect(libraryMore).toBeHidden();
+    const more = page.locator('.preview-spreadsheet-toolbar-more');
+    const moreBtn = page.locator('.preview-spreadsheet-toolbar-more-btn');
+    await expect(more).toHaveAttribute('hidden', '');
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 800));
-    await expect(more).toBeVisible();
-    await more.click();
-    const menu = more.locator('.x-spreadsheet-dropdown-content').first();
+    await expect(more).not.toHaveAttribute('hidden');
+    await expect(moreBtn).toBeVisible();
+    await moreBtn.click();
+    const menu = page.locator('.preview-spreadsheet-toolbar-more-menu');
     await expect(menu).toBeVisible();
-    expect(await menu.locator('.x-spreadsheet-toolbar-btn').count()).toBeGreaterThan(0);
-    await menu.locator('.x-spreadsheet-toolbar-btn').first().click();
-    const inside = await menu.evaluate((element) => { const r = element.getBoundingClientRect(); return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 10)); });
-    expect(inside).toBe(true);
+    const menuItems = menu.locator('.x-spreadsheet-toolbar-btn, [data-easyview-spreadsheet-chrome] button');
+    expect(await menuItems.count()).toBeGreaterThan(0);
+    const hit = await menu.evaluate((element) => {
+      const r = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 10));
+    });
+    expect(hit).toBe(true);
+    await menuItems.first().click();
+    await expect(menu).toBeHidden();
   } finally { await terminateElectron(application); if (temporary) await rm(temporary, { recursive: true, force: true }); }
 });

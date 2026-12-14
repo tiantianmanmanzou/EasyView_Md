@@ -84,7 +84,9 @@ test('keeps Markdown dirty content while preview tabs occupy the central surface
     await page.locator('#ai-chat-toggle').click();
     const aiPanel = page.locator('.ai-chat-panel:not(.hidden):not(.suspended)');
     await expect(aiPanel).toBeVisible({ timeout: 20_000 });
-    await expect(aiPanel.locator('[data-mode="agent"]')).toBeDisabled();
+    // Agent stays selectable without an editable doc (workspace tools / MCP); title explains the limit.
+    await expect(aiPanel.locator('[data-mode="agent"]')).toBeEnabled();
+    await expect(aiPanel.locator('[data-mode="agent"]')).toHaveAttribute('title', /MCP|工作区/);
     await expect.poll(() => aiPanel.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
     const previewLayout = await page.evaluate(() => {
       const preview = document.getElementById('file-preview-root')!.getBoundingClientRect();
@@ -230,7 +232,7 @@ test('keeps Markdown dirty content while preview tabs occupy the central surface
 
     await page.locator('.desktop-tab', { hasText: 'preview.txt' }).locator('.desktop-tab-activate').click();
     await expect(aiPanel).toBeVisible();
-    await expect(aiPanel.locator('[data-mode="agent"]')).toBeDisabled();
+    await expect(aiPanel.locator('[data-mode="agent"]')).toBeEnabled();
     await expect.poll(async () => {
       const workspaceState = JSON.parse(await readFile(join(userData, 'desktop-state.json'), 'utf8')).workspace;
       const activeTab = workspaceState.openTabs.find((tab: { id: string }) => tab.id === workspaceState.activeTabId);

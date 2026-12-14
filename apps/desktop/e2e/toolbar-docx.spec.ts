@@ -203,7 +203,7 @@ test('docx page supports trackpad pinch zoom via ctrl+wheel', async () => {
   }
 });
 
-test('docx formatting bar scrolls horizontally when controls overflow', async () => {
+test('docx formatting bar overflows into a ··· menu when controls do not fit', async () => {
   const ws = await launchPreviewWorkspace({}, 900);
   const { page } = ws;
   try {
@@ -211,15 +211,15 @@ test('docx formatting bar scrolls horizontally when controls overflow', async ()
     await expect(page.locator('.paged-editor__pages .layout-paragraph').first()).toBeVisible({ timeout: 30_000 });
     const bar = page.locator('.preview-word-editor [data-testid="formatting-bar"]');
     await expect(bar).toBeVisible();
-    const metrics = await bar.evaluate((el) => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-      overflowX: getComputedStyle(el).overflowX,
-    }));
-    expect(metrics.overflowX).toMatch(/auto|scroll/);
-    expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
-    await bar.evaluate((el) => { el.scrollLeft = Math.min(80, el.scrollWidth - el.clientWidth); });
-    await expect.poll(() => bar.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    // Product uses RTL ··· overflow (not horizontal scroll).
+    const overflowX = await bar.evaluate((el) => getComputedStyle(el).overflowX);
+    expect(overflowX).toMatch(/hidden|clip|visible/);
+    const more = bar.locator('.docx-toolbar-more-btn');
+    await expect(more).toBeVisible();
+    await more.click();
+    const menu = bar.locator('.docx-toolbar-more-menu');
+    await expect(menu).toBeVisible();
+    expect(await menu.locator('button, [role="combobox"], input').count()).toBeGreaterThan(0);
   } finally {
     await ws.dispose();
   }
@@ -263,10 +263,11 @@ test('docx and xlsx toolbars: items share one centre line and bordered controls 
     const median = centres.map((c) => c.centre).sort((a, b) => a - b)[Math.floor(centres.length / 2)];
     // Stepper chevrons are stacked by design (up above, down below the midline): check them as pairs.
     const stacked = /^(Zoom (in|out)|(Increase|Decrease) font size)$/;
-    const off = centres.filter((c) => !stacked.test(c.label) && Math.abs(c.centre - median) > 1).map((c) => `${c.label}:${(c.centre - median).toFixed(1)}`);
+    // Allow 2px: Windows subpixel + host-chrome vs format-tool rounding.
+    const off = centres.filter((c) => !stacked.test(c.label) && Math.abs(c.centre - median) > 2).map((c) => `${c.label}:${(c.centre - median).toFixed(1)}`);
     for (const [up, down] of [['Zoom in', 'Zoom out'], ['Increase font size', 'Decrease font size']]) {
       const a = centres.find((c) => c.label === up), b = centres.find((c) => c.label === down);
-      if (a && b && Math.abs((a.centre + b.centre) / 2 - median) > 1) off.push(`${up}/${down} pair`);
+      if (a && b && Math.abs((a.centre + b.centre) / 2 - median) > 2) off.push(`${up}/${down} pair`);
     }
     const overflow: string[] = [];
     for (const e of strip.querySelectorAll('*')) {

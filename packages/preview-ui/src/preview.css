@@ -2542,6 +2542,9 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   display: inline-flex;
   align-items: center;
 }
+.preview-spreadsheet-editor .x-spreadsheet-toolbar > .preview-spreadsheet-toolbar-more[hidden] {
+  display: none !important;
+}
 .preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-btn {
   width: var(--preview-toolbar-control-height, 24px) !important;
   height: var(--preview-toolbar-control-height, 24px) !important;

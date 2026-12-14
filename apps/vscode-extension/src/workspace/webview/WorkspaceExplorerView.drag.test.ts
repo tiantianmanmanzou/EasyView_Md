@@ -16,7 +16,8 @@ const prototype = WorkspaceExplorerView.prototype as unknown as {
 it('drags the whole selection in on-screen order when the grabbed row is selected', () => {
   const owner = {
     selected: new Set(['c.md', 'a.md']), visibleRelativePaths: () => ['archive', 'a.md', 'b.md', 'c.md'],
-    orderedSelection: prototype.orderedSelection, clearDropVisuals: vi.fn(), dragRelativePath: null, dragRelativePaths: [] as string[],
+    orderedSelection: prototype.orderedSelection, clearDropVisuals: vi.fn(), writeExplorerDragPayload: vi.fn(),
+    dragRelativePath: null, dragRelativePaths: [] as string[],
   };
   const grab = (entry: WorkspaceExplorerEntry) => {
     const row = document.createElement('div');

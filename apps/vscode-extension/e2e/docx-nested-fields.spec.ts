@@ -39,7 +39,7 @@ test('nested table of contents renders on a new page and survives save in VS Cod
     ], timeout: 60_000 });
     await keepElectronInBackground(app);
     const page = await app.firstWindow();
-    let frame = await findDocxFrame(page);
+    const frame = await findDocxFrame(page);
     const pages = frame.locator('.paged-editor__pages .layout-page');
     await expect(pages.first()).toContainText('Fixture cover');
     await expect(pages.nth(1)).toContainText('First heading');
@@ -51,11 +51,9 @@ test('nested table of contents renders on a new page and survives save in VS Cod
     await pages.first().locator('.layout-paragraph', { hasText: 'Fixture cover' }).click();
     await page.keyboard.press('End');
     await page.keyboard.type(' UPDATED');
-    // Typing can remount the preview webview; re-bind before Save.
-    frame = await findDocxFrame(page);
-    const save = frame.locator('button.preview-document-route-save, button[aria-label="保存"], button[aria-label="Save"]').first();
-    await expect(save).toBeEnabled({ timeout: 30_000 });
-    await save.click();
+    // Prefer VS Code host save (Ctrl/Cmd+S → custom editor saveFromHost) over toolbar chrome,
+    // which may be overflowed or remounted after edit.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+s' : 'Control+s');
     const xml = async () => (await JSZip.loadAsync(await readFile(file))).file('word/document.xml')!.async('string');
     await expect.poll(async () => (await xml()).includes('UPDATED'), { timeout: 30_000 }).toBe(true);
     const saved = await xml();

@@ -10,7 +10,7 @@ const buildMenu = (WorkspaceExplorerView.prototype as unknown as {
 
 it('offers Markdown export only for PDF and Word files and uses the clicked path', () => {
   const post = vi.fn();
-  const owner = { post };
+  const owner = { post, selected: new Set<string>(), findEntry: () => undefined };
   const entry = (name: string): WorkspaceExplorerEntry => ({
     id: name, rootId: 'root', relativePath: `documents/${name}`, name, kind: 'file', writable: false,
   });

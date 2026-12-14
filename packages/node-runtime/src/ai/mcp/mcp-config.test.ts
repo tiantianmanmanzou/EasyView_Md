@@ -32,8 +32,6 @@ describe('mcp-config', () => {
 
     const servers = await loadWorkspaceMcpServers(root);
     expect(servers.some((s) => s.id === unique && s.command === 'node')).toBe(true);
-    // Home Cursor/Claude configs are also visible.
-    expect(servers.length).toBeGreaterThan(1);
     expect(await listWorkspaceMcpRefs(root, unique)).toEqual([
       { id: unique, title: unique, description: 'node server.js' },
     ]);
@@ -43,8 +41,8 @@ describe('mcp-config', () => {
     expect(mcpToolName('play wright', 'browser.open')).toBe('mcp_play_wright__browser_open');
   });
 
-  it('lists home MCP servers even without a workspace', async () => {
-    const servers = await loadWorkspaceMcpServers(null);
-    expect(servers.length).toBeGreaterThan(0);
+  it('loads without a workspace without throwing', async () => {
+    // Home MCP configs are optional; CI may have none.
+    await expect(loadWorkspaceMcpServers(null)).resolves.toEqual(expect.any(Array));
   });
 });

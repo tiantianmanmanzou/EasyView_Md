@@ -13,7 +13,7 @@ const entry = (name: string, writable = true): WorkspaceExplorerEntry => ({
 });
 
 it('offers extraction only for writable archives Node can extract', () => {
-  const owner = { extractArchiveAt: vi.fn(async () => undefined), post: vi.fn() };
+  const owner = { extractArchiveAt: vi.fn(async () => undefined), post: vi.fn(), selected: new Set<string>(), findEntry: () => undefined };
   for (const name of ['资料.zip', 'bundle.tar.gz', 'plugin.vsix']) {
     const item = view.buildContextMenuItems.call(owner as never, entry(name)).find((candidate) => candidate.label === '解压到同名文件夹');
     expect(item).toBeDefined();

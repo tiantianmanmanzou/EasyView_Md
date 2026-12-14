@@ -1865,7 +1865,8 @@ export class WorkspaceExplorerView {
     const items: ContextMenuItem[] = [];
 
     if (isFile) {
-      const selectedFiles = ([...this.selected].length ? [...this.selected] : [entry.relativePath])
+      const selection = this.selected ?? new Set<string>();
+      const selectedFiles = ([...selection].length ? [...selection] : [entry.relativePath])
         .filter((relativePath) => {
           const candidate = relativePath === entry.relativePath
             ? entry

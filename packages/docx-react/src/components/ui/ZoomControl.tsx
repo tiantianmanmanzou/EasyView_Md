@@ -100,7 +100,7 @@ export function ZoomControl({
         disabled={disabled || !prevLevel}
         aria-label={t('zoom.zoomOut')}
       >
-        <MaterialSymbol name="remove" size={18} />
+        <MaterialSymbol name="remove" size={16} />
       </Button>
       <Select value={value.toString()} onValueChange={handleValueChange} disabled={disabled}>
         <SelectTrigger
@@ -133,7 +133,7 @@ export function ZoomControl({
         disabled={disabled || !nextLevel}
         aria-label={t('zoom.zoomIn')}
       >
-        <MaterialSymbol name="add" size={18} />
+        <MaterialSymbol name="add" size={16} />
       </Button>
     </div>
   );

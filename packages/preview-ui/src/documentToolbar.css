@@ -81,7 +81,7 @@ body.easyview-desktop :is(
   .preview-basic-toolbar
 )::-webkit-scrollbar-thumb {
   border-radius: 1px;
-  background: color-mix(in srgb, var(--document-toolbar-foreground) 30%, transparent);
+  background: transparent;
 }
 body.easyview-desktop :is(
   .file-header-toolbar,
@@ -90,7 +90,15 @@ body.easyview-desktop :is(
   [data-testid='formatting-bar'],
   .preview-archive-toolbar,
   .preview-basic-toolbar
-):hover::-webkit-scrollbar-thumb {
+):hover::-webkit-scrollbar-thumb,
+body.easyview-desktop :is(
+  .file-header-toolbar,
+  .file-viewer-web-toolbar,
+  .x-spreadsheet-toolbar,
+  [data-testid='formatting-bar'],
+  .preview-archive-toolbar,
+  .preview-basic-toolbar
+).is-scrolling::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--document-toolbar-foreground) 55%, transparent);
 }
 
@@ -108,8 +116,12 @@ body.easyview-desktop .file-viewer-web-toolbar > .file-viewer-web-toolbar-group 
   margin-left: 4px !important;
   border-left: 1px solid var(--document-toolbar-border) !important;
 }
-body.easyview-desktop .x-spreadsheet-toolbar { width: 100% !important; }
-body.easyview-desktop .x-spreadsheet-toolbar .x-spreadsheet-toolbar-btns { flex: 0 1 auto; flex-wrap: nowrap; }
+body.easyview-desktop .x-spreadsheet-toolbar { width: 100% !important; justify-content: safe center !important; }
+body.easyview-desktop .x-spreadsheet-toolbar .x-spreadsheet-toolbar-btns { flex: 0 1 auto; min-width: 0; max-width: 100%; flex-wrap: nowrap; }
+body.easyview-desktop .x-spreadsheet-toolbar > [data-easyview-spreadsheet-chrome] {
+  flex: 0 0 auto;
+  margin-left: 0 !important;
+}
 
 body.easyview-desktop .preview-word-editor [data-testid='editor-toolbar'] {
   background: var(--document-toolbar-background) !important;
@@ -182,7 +194,13 @@ body.easyview-desktop :is(
   flex-shrink: 0;
 }
 
-body.easyview-desktop :is(.file-header-toolbar, .file-viewer-web-toolbar, .preview-document-chrome, .desktop-document-toolbar-toggle) svg [stroke-width] {
+body.easyview-desktop :is(
+  .file-header-toolbar,
+  .file-viewer-web-toolbar,
+  .preview-document-chrome,
+  .desktop-document-toolbar-toggle,
+  [data-testid='formatting-bar']
+) svg [stroke-width] {
   stroke-width: 1.5;
 }
 
@@ -232,8 +250,14 @@ body.easyview-desktop .file-header-zoom {
 body.easyview-desktop .file-header-actions-right { gap: 2px; }
 body.easyview-desktop .file-header-toolbar .file-header-actions-left { gap: 2px; }
 /* Excel sprite sizing/tint lives in preview.css (shared with VS Code webview).
- * Hover/active border follows the shared control contract above (same as Word). */
+ * Active (not hovered) = fill only, no outlined box — Word matches Excel. */
 body.easyview-desktop .preview-spreadsheet-editor .x-spreadsheet-toolbar .x-spreadsheet-toolbar-btn.active:not(:hover) {
+  border-color: transparent !important;
+}
+body.easyview-desktop [data-testid='formatting-bar'] :is(
+  .ep-toolbar-toggle[data-active='true'],
+  button[aria-pressed='true']
+):not(:hover) {
   border-color: transparent !important;
 }
 body.easyview-desktop .x-spreadsheet-toolbar-divider { border-color: var(--document-toolbar-border) !important; }

@@ -38,6 +38,7 @@
     "@easyview/ooxml-docx": "*",
     "@easyview/ooxml-pptx": "*",
     "@easyview/ooxml-xlsx": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "ai": "^7.0.107",
     "docx": "^9.5.1",
     "jszip": "^3.10.1",

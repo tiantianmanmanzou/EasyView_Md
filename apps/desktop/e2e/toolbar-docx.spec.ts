@@ -183,6 +183,75 @@ test('docx toolbar: every control applies, and formatting survives Save', async 
   } finally { await ws.dispose(); }
 });
 
+test('docx page supports trackpad pinch zoom via ctrl+wheel', async () => {
+  const ws = await launchPreviewWorkspace();
+  const { page } = ws;
+  try {
+    await ws.open('sample.docx');
+    await expect(page.locator('.paged-editor__pages .layout-paragraph').first()).toBeVisible({ timeout: 30_000 });
+    const zoomSelect = page.locator('.preview-statusbar select[aria-label="缩放比例"]');
+    await expect(zoomSelect).toBeVisible();
+    const before = await zoomSelect.inputValue();
+    await page.locator('.preview-word-mount').evaluate((mount) => {
+      const evt = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 });
+      Object.defineProperty(evt, 'ctrlKey', { value: true });
+      mount.dispatchEvent(evt);
+    });
+    await expect.poll(() => zoomSelect.inputValue()).not.toBe(before);
+  } finally {
+    await ws.dispose();
+  }
+});
+
+test('docx formatting bar scrolls horizontally when controls overflow', async () => {
+  const ws = await launchPreviewWorkspace({}, 900);
+  const { page } = ws;
+  try {
+    await ws.open('sample.docx');
+    await expect(page.locator('.paged-editor__pages .layout-paragraph').first()).toBeVisible({ timeout: 30_000 });
+    const bar = page.locator('.preview-word-editor [data-testid="formatting-bar"]');
+    await expect(bar).toBeVisible();
+    const metrics = await bar.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      overflowX: getComputedStyle(el).overflowX,
+    }));
+    expect(metrics.overflowX).toMatch(/auto|scroll/);
+    expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
+    await bar.evaluate((el) => { el.scrollLeft = Math.min(80, el.scrollWidth - el.clientWidth); });
+    await expect.poll(() => bar.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  } finally {
+    await ws.dispose();
+  }
+});
+
+test('docx theme depth slider portals outside the formatting bar', async () => {
+  const ws = await launchPreviewWorkspace();
+  const { page } = ws;
+  try {
+    await ws.open('sample.docx');
+    await expect(page.locator('.paged-editor__pages .layout-paragraph').first()).toBeVisible({ timeout: 30_000 });
+    const theme = page.locator('.preview-word-editor .preview-toolbar-theme').first();
+    await expect(theme).toBeVisible();
+    await theme.hover();
+    const panel = page.locator('body > .preview-theme-depth--portal');
+    await expect(panel).toBeVisible();
+    const clipped = await page.evaluate(() => {
+      const bar = document.querySelector('.preview-word-editor [data-testid="formatting-bar"]');
+      const depth = document.querySelector('body > .preview-theme-depth--portal');
+      return Boolean(bar && depth && bar.contains(depth));
+    });
+    expect(clipped).toBe(false);
+    const before = await paintedBackground(page);
+    await panel.evaluate((node) => {
+      node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 }));
+    });
+    await expect.poll(() => paintedBackground(page)).not.toBe(before);
+  } finally {
+    await ws.dispose();
+  }
+});
+
 test('docx and xlsx toolbars: items share one centre line and bordered controls contain their children', async () => {
   const ws = await launchPreviewWorkspace();
   const { page } = ws;

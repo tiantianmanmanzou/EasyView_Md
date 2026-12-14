@@ -54,9 +54,16 @@ test('new files and folders start in name editing, then end selected on Enter or
     await expect(entry('docs/计划.md')).toHaveClass(/selected/);
     await expect(entry('docs/计划.md')).toHaveClass(/active/);
 
+    // Wide names make the tree horizontally scrollable; create focus must not shove it sideways.
+    await writeFile(join(workspace, 'docs', '很长很长的目录项名称用来撑开横向滚动条.md'), '# wide\n', 'utf8');
+    await page.locator('.workspace-action[title="刷新"]').click();
+    await expect(entry('docs/很长很长的目录项名称用来撑开横向滚动条.md')).toHaveCount(1);
+    await page.locator('.workspace-tree').evaluate((tree) => { tree.scrollLeft = 0; });
+
     await beginCreate('beginCreateFolder', 'docs');
     await expect(input).toBeFocused();
     await expect(page.locator('.workspace-create-row .workspace-entry-icon')).toHaveCount(1);
+    await expect.poll(() => page.locator('.workspace-tree').evaluate((tree) => tree.scrollLeft)).toBe(0);
     await input.fill('资料');
     await clickBlank();
     await expect(entry('docs/资料')).toHaveClass(/selected/);
@@ -78,7 +85,9 @@ test('new files and folders start in name editing, then end selected on Enter or
     await expect(entry('归档')).toHaveClass(/selected/);
     await expect(input).toHaveCount(0);
 
-    expect((await readdir(join(workspace, 'docs'))).sort()).toEqual(['guide.md', '计划.md', '资料'].sort());
+    expect((await readdir(join(workspace, 'docs'))).sort()).toEqual(
+      ['guide.md', '很长很长的目录项名称用来撑开横向滚动条.md', '计划.md', '资料'].sort(),
+    );
     expect(await readdir(join(workspace, 'docs', '资料'))).toEqual(['子目录']);
   } finally {
     await terminateElectron(application);

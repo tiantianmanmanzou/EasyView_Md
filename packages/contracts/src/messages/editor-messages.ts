@@ -1,7 +1,10 @@
 import type {
   AiChatAttachment,
+  AiChatFileRef,
   AiChatHistoryEntry,
+  AiChatMcpRef,
   AiChatSettings,
+  AiChatSkillRef,
   AiOfficeCellChange,
   AiOfficeDocxChange,
   AiOfficeDocxComment,
@@ -147,13 +150,15 @@ export type EditorToHostMessage =
   | { type: 'exportDocx'; title: string; markdown: string; mermaidImages: Array<{ source: string; pngBase64: string; width: number; height: number }>; asciiImages: Array<{ source: string; pngBase64: string; width: number; height: number }> }
   | { type: 'exportXlsx'; payload: XlsxTablePayload; fileName: string }
   | { type: 'exportHtml'; html: string; images: ExportImagePayload[] }
-  | { type: 'aiChat.send'; requestId: string; mode: 'chat' | 'agent'; model: string; userMessage: string; attachments: AiChatAttachment[]; history: AiChatHistoryEntry[]; documentContent?: string; documentFileName?: string; documentFilePath?: string }
+  | { type: 'aiChat.send'; requestId: string; mode: 'chat' | 'agent'; model: string; userMessage: string; attachments: AiChatAttachment[]; history: AiChatHistoryEntry[]; documentContent?: string; documentFileName?: string; documentFilePath?: string; skillIds?: string[]; mcpServerIds?: string[]; fileRefs?: AiChatFileRef[] }
   | { type: 'aiChat.abort'; requestId: string }
   | { type: 'aiChat.getSettings'; requestId: string }
   | { type: 'aiChat.saveSettings'; requestId: string; settings: AiChatSettings }
   | { type: 'aiChat.saveApiKey'; requestId: string; apiKey: string }
   | { type: 'aiChat.saveWebSearchApiKey'; requestId: string; apiKey: string }
   | { type: 'aiChat.pickImage'; requestId: string }
+  | { type: 'aiChat.listSkills'; requestId: string; query?: string }
+  | { type: 'aiChat.listMcpServers'; requestId: string; query?: string }
   | { type: 'aiChat.patchesApplied'; requestId: string; operationId: string; error?: string }
   /** User decision on a pending Office (xlsx/docx) edit proposal. */
   | {
@@ -228,6 +233,8 @@ export type HostToEditorMessage =
   | { type: 'aiChat.settingsResponse'; requestId: string; settings: AiChatSettings; hasApiKey: boolean; hasWebSearchApiKey: boolean }
   | { type: 'aiChat.settingsSaved'; requestId: string; ok: boolean; message?: string }
   | { type: 'aiChat.imagePicked'; requestId: string; error?: string; images: Array<{ name: string; dataUrl: string }> }
+  | { type: 'aiChat.skills'; requestId: string; skills: AiChatSkillRef[] }
+  | { type: 'aiChat.mcpServers'; requestId: string; servers: AiChatMcpRef[] }
   | { type: 'setProductTheme'; mode: 'light' | 'gray' | 'dark' };
 
 export type EditorMessageHandler = (message: EditorToHostMessage) => void;
@@ -274,6 +281,8 @@ const EDITOR_MESSAGE_TYPES = new Set<EditorToHostMessage['type']>([
   'aiChat.saveApiKey',
   'aiChat.saveWebSearchApiKey',
   'aiChat.pickImage',
+  'aiChat.listSkills',
+  'aiChat.listMcpServers',
   'aiChat.patchesApplied',
   'aiChat.officeDecision',
   'aiChat.officeUndo',

@@ -149,6 +149,28 @@ export function workspaceTreeDropParentRelativePath(
   return parentOfWorkspaceViewRelativePath(target.relativePath);
 }
 
+/** Internal drag payload for attaching workspace files to AI chat (Desktop). */
+export const EASYVIEW_WORKSPACE_PATHS_MIME = 'application/x-easyview-workspace-paths+json';
+
+export function serializeEasyViewWorkspacePaths(paths: readonly string[]): string {
+  return JSON.stringify({ paths: [...paths] });
+}
+
+export function parseEasyViewWorkspacePaths(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as { paths?: unknown };
+    if (!Array.isArray(parsed.paths)) return [];
+    return parsed.paths.filter((item): item is string => typeof item === 'string' && item.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+/** Serialize absolute paths for Cursor/VS Code chat drop targets. */
+export function serializeWorkspaceUriList(absolutePaths: readonly string[]): string {
+  return absolutePaths.map((filePath) => filePathToWorkspaceDropUri(filePath)).join('\r\n');
+}
+
 const EXTERNAL_WORKSPACE_DRAG_TYPES = [
   'Files',
   'text/uri-list',

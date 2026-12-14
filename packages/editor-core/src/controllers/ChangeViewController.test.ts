@@ -268,10 +268,16 @@ it('lets the Change View host scroll horizontally when wrapping is off', () => {
   expect(css).toMatch(/\.easyview-change-view \.cm-line\.easyview-change-added[\s\S]*?border-left: none !important;/);
   const scrollbarRule = css.match(/\.easyview-change-scrollbar \{[^}]+\}/)?.[0] ?? '';
   expect(scrollbarRule).toContain('position: fixed');
+  expect(scrollbarRule).toContain('width: 3px');
+  expect(scrollbarRule).toContain('opacity: 0');
   expect(scrollbarRule).not.toContain('float:');
   expect(scrollbarRule).not.toContain('position: sticky');
-  const expandedRule = css.match(/\.easyview-change-scrollbar\.is-expanded,\n\.easyview-change-scrollbar:hover \{[^}]+\}/)?.[0] ?? '';
-  expect(expandedRule).toContain('width: 30px');
+  expect(css).toContain('body:has(#editor-scroll-area:hover) .easyview-change-scrollbar');
+  expect(css).toContain('body:has(#editor-scroll-area.is-scrolling) .easyview-change-scrollbar');
+  const revealRule = css.match(/body:has\(#editor-scroll-area:hover\) \.easyview-change-scrollbar,\nbody:has\(#editor-scroll-area\.is-scrolling\) \.easyview-change-scrollbar,\n\.easyview-change-scrollbar\.is-expanded,\n\.easyview-change-scrollbar:hover \{[^}]+\}/)?.[0] ?? '';
+  expect(revealRule).toContain('opacity: 1');
+  const expandedRule = css.match(/\.easyview-change-scrollbar\.is-expanded,\n\.easyview-change-scrollbar:hover \{\n  width: 6px;\n\}/)?.[0] ?? '';
+  expect(expandedRule).toContain('width: 6px');
   expect(expandedRule).not.toContain('background:');
   const thumbRule = css.match(/\.easyview-change-scrollbar-thumb \{[^}]+\}/)?.[0] ?? '';
   expect(thumbRule).toContain('left: 0');

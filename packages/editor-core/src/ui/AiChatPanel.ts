@@ -9,17 +9,43 @@ import type {
   AiOfficeDocxComment,
   AiOfficeDocxItemDecision,
   AiChatAttachment,
+  AiChatFileRef,
+  AiChatMcpRef,
   AiChatSettings,
+  AiChatSkillRef,
   EditorToHostMessage,
   HostToEditorMessage,
 } from '@easyview/contracts';
-import { applyAiTextPatches, DEFAULT_AI_CHAT_SETTINGS, AI_CHAT_MAX_IMAGE_BYTES, aiChatImagesWithinBudget, aiChatAttachmentBytes } from '@easyview/contracts';
+import {
+  applyAiTextPatches,
+  DEFAULT_AI_CHAT_SETTINGS,
+  AI_CHAT_MAX_FILE_REFS,
+  AI_CHAT_MAX_IMAGE_BYTES,
+  aiChatFileRefsWithinBudget,
+  aiChatImagesWithinBudget,
+  aiChatAttachmentBytes,
+  EASYVIEW_WORKSPACE_PATHS_MIME,
+  parseEasyViewWorkspacePaths,
+} from '@easyview/contracts';
 import { decorateRenderedMarkdown, renderAssistantMarkdown, createStreamingMarkdownRenderer } from './aiChatMarkdown';
 import { tAiChat } from './aiChat.i18n';
 import { escapeHtml } from './escapeHtml';
-import { openSettingsDialog, settingsCheckbox, settingsFieldWithHint, type SettingsDialogHandle } from './SettingsDialog';
+import {
+  openSettingsDialog,
+  settingsCheckbox,
+  settingsFieldWithHint,
+  settingsParamGroup,
+  type SettingsDialogHandle,
+} from './SettingsDialog';
 import { maxPanelWidth, PANEL_WIDTH_SANITY_MAX } from '../runtime/panelWidth';
 import { AI_CHAT_ICON_HTML } from './aiChatIcon';
+import {
+  detectActiveMention,
+  extractMentionIds,
+  formatMentionHighlightHtml,
+  replaceActiveMention,
+  type ActiveMentionQuery,
+} from './aiChatMentions';
 
 const PANEL_WIDTH_STORAGE_KEY = 'easyview-ai-chat-width';
 const MODEL_STORAGE_KEY = 'easyview-ai-chat-model';
@@ -87,6 +113,7 @@ interface ThreadIndexEntry {
   mode: ChatMode;
   fileLabel?: string;
   updatedAt: number;
+  pinned?: boolean;
 }
 
 interface StoredThreadMessage {
@@ -128,8 +155,25 @@ export interface AiChatPanel {
   setDocumentContextAvailable: (available: boolean) => void;
   /** Hides a docked panel while its document is in the background, without closing it or stopping a reply. */
   setSuspended: (suspended: boolean) => void;
+  /** Attach workspace-relative files as composer chips (opens the panel). */
+  addWorkspaceFileRefs: (relativePaths: string[]) => void;
   handleMessage: (message: HostToEditorMessage) => boolean;
   destroy: () => void;
+}
+
+function basenameFromRelativePath(relativePath: string): string {
+  const cleaned = relativePath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const base = cleaned.split('/').pop()?.trim();
+  return base || cleaned || relativePath;
+}
+
+function normalizeWorkspaceRelativePath(relativePath: string): string | null {
+  const trimmed = relativePath.trim().replace(/\\/g, '/');
+  if (!trimmed || trimmed.includes('\0')) return null;
+  if (trimmed.startsWith('/') || /^[a-zA-Z]:\//.test(trimmed)) return null;
+  const parts = trimmed.split('/').filter((part) => part.length > 0);
+  if (parts.some((part) => part === '..')) return null;
+  return parts.join('/');
 }
 
 function createRequestId(): string {
@@ -194,7 +238,9 @@ function ensureAiChatPanelStyles(): void {
       position: relative;
       overflow: hidden;
       border-left: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.2));
-      background: var(--vscode-editor-background, #1e1e1e);
+      /* Same surface/foreground tokens as the workspace tree (IndexArea). */
+      color: var(--vscode-editorWidget-foreground, var(--vscode-editor-foreground, #e5e7eb));
+      background: var(--vscode-editorWidget-background, var(--vscode-editor-background, #1e1e1e));
       transition: margin-right 0.2s ease, opacity 0.2s ease, width 0.2s ease, min-width 0.2s ease, border-color 0.2s ease;
     }
     .ai-chat-panel.hidden {
@@ -253,73 +299,157 @@ function ensureAiChatPanelStyles(): void {
       display: none;
       flex-direction: column;
       position: absolute;
-      top: 41px;
-      left: 0;
-      right: 0;
-      bottom: 0;
+      top: 34px;
+      right: 6px;
+      left: auto;
+      width: min(240px, calc(100% - 12px));
+      max-height: min(360px, calc(100% - 44px));
       z-index: 20;
-      background: var(--vscode-editor-background, #1e1e1e);
-      border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.2));
+      border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
+      border-radius: 10px;
+      background: var(--vscode-editorWidget-background, #252526);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
     }
     .ai-chat-history-panel.open { display: flex; }
     .ai-chat-history-toolbar {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 8px 10px;
-      border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.2));
+      gap: 4px;
+      padding: 6px 6px 5px;
       flex-shrink: 0;
+      border-bottom: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.22));
     }
-    .ai-chat-history-new {
-      padding: 4px 10px;
-      border-radius: 4px;
-      border: 1px solid rgba(128, 128, 128, 0.35);
+    .ai-chat-history-search-wrap {
+      flex: 1;
+      min-width: 0;
+      height: 26px;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--vscode-input-background, rgba(128,128,128,.12)) 100%, transparent);
+      border: 1px solid transparent;
+    }
+    .ai-chat-history-search-wrap:focus-within {
+      border-color: var(--vscode-focusBorder, rgba(128,128,128,.45));
+    }
+    .ai-chat-history-search-wrap svg {
+      flex: none;
+      width: 12px;
+      height: 12px;
+      opacity: 0.7;
+    }
+    .ai-chat-history-search {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      border: 0;
+      outline: none;
       background: transparent;
-      color: inherit;
-      cursor: pointer;
-      font-size: 12px;
+      color: var(--vscode-input-foreground, #eee);
+      font: inherit;
+      font-size: 11px;
+      line-height: 1.2;
+      padding: 0;
     }
-    .ai-chat-history-new:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15)); }
+    .ai-chat-history-search::placeholder {
+      color: var(--vscode-descriptionForeground, #888);
+    }
     .ai-chat-history-list {
       flex: 1;
       overflow: auto;
-      padding: 6px;
+      padding: 4px 8px 10px;
     }
     .ai-chat-history-empty {
-      padding: 16px 10px;
+      padding: 24px 10px;
       font-size: 12px;
       color: var(--vscode-descriptionForeground, #94a3b8);
       text-align: center;
     }
+    .ai-chat-history-section {
+      margin-top: 2px;
+      padding-top: 4px;
+      border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.18));
+    }
+    .ai-chat-history-section:first-child {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: 0;
+    }
+    .ai-chat-history-section-title {
+      padding: 6px 8px 2px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--vscode-descriptionForeground, #888);
+    }
     .ai-chat-history-item {
       display: flex;
-      flex-direction: column;
-      gap: 2px;
+      align-items: center;
+      gap: 8px;
       width: 100%;
       text-align: left;
-      padding: 8px 10px;
+      padding: 7px 8px;
       border: none;
-      border-radius: 6px;
+      border-radius: 8px;
       background: transparent;
       color: inherit;
       cursor: pointer;
+      font: inherit;
     }
-    .ai-chat-history-item:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15)); }
-    .ai-chat-history-item.active { background: color-mix(in srgb, var(--mdpre-accent, #4080d0) 18%, transparent); }
+    .ai-chat-history-item:hover,
+    .ai-chat-history-item.active {
+      background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,.18)) 100%, transparent);
+    }
+    .ai-chat-history-item-icon {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.85;
+      color: var(--vscode-descriptionForeground, #9da0a4);
+    }
+    .ai-chat-history-item-icon svg { width: 14px; height: 14px; }
     .ai-chat-history-item-title {
+      flex: 1;
+      min-width: 0;
       font-size: 12px;
-      font-weight: 560;
+      font-weight: 500;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .ai-chat-history-item-meta {
-      font-size: 11px;
-      color: var(--vscode-descriptionForeground, #94a3b8);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    .ai-chat-history-item-actions {
+      display: none;
+      align-items: center;
+      gap: 2px;
+      flex: none;
     }
+    .ai-chat-history-item:hover .ai-chat-history-item-actions,
+    .ai-chat-history-item:focus-within .ai-chat-history-item-actions {
+      display: inline-flex;
+    }
+    .ai-chat-history-action {
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--vscode-icon-foreground, #c5c5c5);
+      cursor: pointer;
+      padding: 0;
+    }
+    .ai-chat-history-action:hover {
+      background: color-mix(in srgb, var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.25)) 100%, transparent);
+    }
+    .ai-chat-history-action svg { width: 13px; height: 13px; }
     .ai-chat-panel-icon .ai-chat-icon {
       display: block;
       width: 16px;
@@ -384,12 +514,22 @@ function ensureAiChatPanelStyles(): void {
     }
     .ai-chat-msg.user .ai-chat-bubble {
       background: color-mix(in srgb, var(--mdpre-accent, #4080d0) 22%, transparent);
-      color: var(--vscode-editor-foreground, #e5e7eb);
+      color: inherit;
       white-space: pre-wrap;
     }
+    .ai-chat-mention-token {
+      color: var(--mdpre-accent, #ff2d6a);
+      font-weight: 600;
+    }
+    /* No input-surface bubble: same fg/bg as the tree so dark mode text does not look washed out. */
     .ai-chat-msg.assistant .ai-chat-bubble {
-      background: var(--vscode-input-background, rgba(128, 128, 128, 0.08));
-      color: var(--vscode-editor-foreground, #e5e7eb);
+      background: transparent;
+      color: inherit;
+      padding: 0;
+      border-radius: 0;
+    }
+    .ai-chat-msg.assistant .ai-chat-bubble :where(p, li, td, th, h1, h2, h3, code, pre, blockquote) {
+      color: inherit;
     }
     .ai-chat-bubble.streaming-text {
       white-space: pre-wrap;
@@ -469,7 +609,7 @@ function ensureAiChatPanelStyles(): void {
     }
     .ai-chat-bubble pre:hover .ai-chat-code-copy { opacity: 1; }
     .ai-chat-composer {
-      padding: 8px 10px;
+      padding: 8px 10px 10px;
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -479,103 +619,282 @@ function ensureAiChatPanelStyles(): void {
       display: none;
       flex-wrap: wrap;
       gap: 6px;
+      padding: 0 2px;
     }
     .ai-chat-pending-attachments.visible { display: flex; }
     .ai-chat-pending-attachment {
       position: relative;
+      width: 72px;
+      height: 54px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
+      background: var(--vscode-input-background, rgba(128, 128, 128, 0.12));
     }
     .ai-chat-pending-attachment img {
-      width: 48px;
-      height: 48px;
+      width: 100%;
+      height: 100%;
       object-fit: cover;
-      border-radius: 6px;
-      border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.2));
       display: block;
     }
-    .ai-chat-pending-remove {
-      position: absolute;
-      top: -6px;
-      right: -6px;
+    .ai-chat-pending-file {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 4px 8px 4px 6px;
+      border-radius: 8px;
+      border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.28));
+      background: color-mix(in srgb, var(--mdpre-accent, #4080d0) 16%, var(--vscode-input-background, rgba(128, 128, 128, 0.12)));
+      color: var(--vscode-editor-foreground, #e5e7eb);
+      font-size: 12px;
+      line-height: 1.2;
+    }
+    .ai-chat-pending-file-icon {
+      flex: none;
       width: 16px;
       height: 16px;
-      border-radius: 50%;
-      border: none;
-      background: var(--vscode-editor-foreground, #ccc);
-      color: var(--vscode-editor-background, #1e1e1e);
-      font-size: 10px;
-      line-height: 1;
-      cursor: pointer;
-      display: flex;
+      border-radius: 3px;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
+      background: color-mix(in srgb, var(--mdpre-accent, #4080d0) 55%, #1e3a5f);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+    }
+    .ai-chat-pending-file-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ai-chat-pending-remove {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      margin: 0;
       padding: 0;
-    }
-    .ai-chat-url-row {
-      display: none;
-      gap: 4px;
-    }
-    .ai-chat-url-row.visible { display: flex; }
-    .ai-chat-url-input {
-      flex: 1;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.35);
+      color: #fff;
+      cursor: pointer;
+      font: inherit;
       font-size: 11px;
-      padding: 4px 8px;
+      line-height: 1;
+    }
+    .ai-chat-pending-attachment .ai-chat-pending-remove {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+    }
+    .ai-chat-composer.is-file-drop-target .ai-chat-composer-shell {
+      border-color: var(--mdpre-accent, #4080d0);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--mdpre-accent, #4080d0) 45%, transparent);
+    }
+    .ai-chat-composer-shell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 10px 6px;
       border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
-      border-radius: 6px;
+      border-radius: 16px;
       background: var(--vscode-input-background, rgba(128, 128, 128, 0.1));
-      color: var(--vscode-input-foreground, #eee);
-      font-family: inherit;
+    }
+    .ai-chat-composer-shell:focus-within {
+      border-color: var(--mdpre-accent, #4080d0);
+    }
+    .ai-chat-mention-menu {
+      display: none;
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: calc(100% + 8px);
+      max-height: 260px;
+      overflow: auto;
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--vscode-menu-border, rgba(128, 128, 128, 0.3));
+      background: var(--vscode-menu-background, #252526);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+      z-index: 140;
+    }
+    .ai-chat-mention-menu.open { display: block; }
+    .ai-chat-mention-empty {
+      padding: 8px;
+      font-size: 11px;
+      color: var(--vscode-descriptionForeground, #888);
+    }
+    .ai-chat-mention-item {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      width: 100%;
+      padding: 7px 8px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--vscode-menu-foreground, #ccc);
+      cursor: pointer;
+      font: inherit;
+      text-align: left;
+    }
+    .ai-chat-mention-item:hover, .ai-chat-mention-item.active {
+      background: var(--vscode-menu-selectionBackground, rgba(128, 128, 128, 0.2));
+    }
+    .ai-chat-mention-item-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--vscode-foreground, #ddd);
+    }
+    .ai-chat-mention-item-desc {
+      font-size: 11px;
+      color: var(--vscode-descriptionForeground, #888);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ai-chat-input-wrap {
+      position: relative;
+      width: 100%;
       min-width: 0;
     }
+    .ai-chat-input-highlight {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+      word-wrap: break-word;
+      box-sizing: border-box;
+      font-size: 12px;
+      line-height: 1.45;
+      padding: 2px 2px 4px;
+      font-family: inherit;
+      color: var(--vscode-input-foreground, #eee);
+    }
     .ai-chat-input {
+      position: relative;
+      z-index: 1;
       width: 100%;
       box-sizing: border-box;
       resize: none;
-      min-height: 60px;
-      max-height: 160px;
+      min-height: 22px;
+      max-height: 120px;
       font-size: 12px;
-      line-height: 1.6;
-      padding: 8px;
-      border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
-      border-radius: 8px;
-      background: var(--vscode-input-background, rgba(128, 128, 128, 0.1));
-      color: var(--vscode-input-foreground, #eee);
+      line-height: 1.45;
+      padding: 2px 2px 4px;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: transparent;
+      caret-color: var(--vscode-input-foreground, #eee);
+      -webkit-text-fill-color: transparent;
       font-family: inherit;
+      outline: none;
     }
-    .ai-chat-input:focus {
-      outline: 1px solid var(--mdpre-accent, #4080d0);
+    .ai-chat-input::placeholder {
+      color: var(--vscode-input-placeholderForeground, #888);
+      -webkit-text-fill-color: var(--vscode-input-placeholderForeground, #888);
+    }
+    .ai-chat-input::selection {
+      background: color-mix(in srgb, var(--mdpre-accent, #ff2d6a) 35%, transparent);
+      color: transparent;
     }
     .ai-chat-composer-bar {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 2px;
+      min-height: 28px;
     }
-    .ai-chat-model-switcher {
-      position: relative;
-      flex: 0 1 auto;
-      min-width: 0;
-    }
-    .ai-chat-mode-picker {
+    .ai-chat-composer-bar-spacer { flex: 1 1 auto; min-width: 4px; }
+    .ai-chat-plus {
       position: relative;
       flex: none;
-      margin-right: auto;
+    }
+    .ai-chat-plus-btn {
+      width: 26px;
+      height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--vscode-icon-foreground, #c5c5c5);
+      cursor: pointer;
+    }
+    .ai-chat-plus-btn:hover, .ai-chat-plus-btn[aria-expanded="true"] {
+      background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+    }
+    .ai-chat-plus-menu {
+      display: none;
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 8px);
+      width: min(220px, calc(100vw - 24px));
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--vscode-menu-border, rgba(128, 128, 128, 0.3));
+      background: var(--vscode-menu-background, #252526);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+      z-index: 130;
+    }
+    .ai-chat-plus-menu.open { display: block; }
+    .ai-chat-plus-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 8px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--vscode-menu-foreground, #ccc);
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+      text-align: left;
+    }
+    .ai-chat-plus-item:hover { background: var(--vscode-menu-selectionBackground, rgba(128, 128, 128, 0.2)); }
+    .ai-chat-plus-item-icon {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ai-chat-plus-item-icon svg { width: 14px; height: 14px; }
+    .ai-chat-model-switcher, .ai-chat-mode-picker {
+      position: relative;
+      flex: none;
+      max-width: 140px;
     }
     .ai-chat-model-btn, .ai-chat-mode-current {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 3px;
+      max-width: 100%;
+      height: 26px;
       font-size: 11px;
-      padding: 4px 8px;
-      border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
+      padding: 0 6px;
+      border: 0;
       border-radius: 6px;
       background: transparent;
       color: var(--vscode-descriptionForeground, #888);
       cursor: pointer;
       font-family: inherit;
-      max-width: 100%;
       overflow: hidden;
     }
-    .ai-chat-model-btn:hover, .ai-chat-mode-current:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15)); }
-    .ai-chat-model-btn .ai-chat-model-name {
+    .ai-chat-model-btn:hover, .ai-chat-mode-current:hover {
+      background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15));
+    }
+    .ai-chat-model-btn .ai-chat-model-name,
+    .ai-chat-mode-current .ai-chat-mode-label {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -583,7 +902,7 @@ function ensureAiChatPanelStyles(): void {
     .ai-chat-model-menu, .ai-chat-mode-menu {
       display: none;
       position: absolute;
-      bottom: calc(100% + 4px);
+      bottom: calc(100% + 8px);
       left: 0;
       min-width: 180px;
       background: var(--vscode-menu-background, #252526);
@@ -593,8 +912,9 @@ function ensureAiChatPanelStyles(): void {
       z-index: 120;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
     }
+    .ai-chat-model-menu { left: 0; right: auto; }
+    .ai-chat-mode-menu { left: auto; right: 0; min-width: 200px; }
     .ai-chat-model-menu.open, .ai-chat-mode-menu.open { display: block; }
-    .ai-chat-mode-menu { min-width: 200px; }
     .ai-chat-model-option, .ai-chat-mode-option {
       display: block;
       width: 100%;
@@ -611,33 +931,32 @@ function ensureAiChatPanelStyles(): void {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .ai-chat-model-option:hover, .ai-chat-mode-option:hover:not(:disabled) { background: var(--vscode-menu-selectionBackground, rgba(128, 128, 128, 0.2)); }
+    .ai-chat-model-option:hover, .ai-chat-mode-option:hover:not(:disabled) {
+      background: var(--vscode-menu-selectionBackground, rgba(128, 128, 128, 0.2));
+    }
     .ai-chat-mode-option span { margin-left: 8px; color: var(--vscode-descriptionForeground, #888); font-weight: 400; }
-    .ai-chat-mode-option.active { color: var(--mdpre-accent, #4080d0); font-weight: 600; }
+    .ai-chat-mode-option.active, .ai-chat-model-option.selected {
+      color: var(--mdpre-accent, #4080d0);
+      font-weight: 600;
+    }
     .ai-chat-mode-option:disabled { opacity: 0.45; cursor: default; }
-    .ai-chat-model-option.selected { color: var(--mdpre-accent, #4080d0); font-weight: 600; }
     .ai-chat-model-menu-separator {
       height: 1px;
       margin: 4px 0;
       background: var(--vscode-menu-border, rgba(128, 128, 128, 0.2));
     }
-    .ai-chat-attach-btn, .ai-chat-send-btn {
+    .ai-chat-send-btn {
       width: 28px;
       height: 28px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       border: 0;
-      border-radius: 6px;
-      background: transparent;
-      color: var(--vscode-icon-foreground, #c5c5c5);
+      border-radius: 50%;
+      background: var(--mdpre-accent, #ff2d6a);
+      color: #fff;
       cursor: pointer;
       flex-shrink: 0;
-    }
-    .ai-chat-attach-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15)); }
-    .ai-chat-send-btn {
-      background: var(--mdpre-accent, #4080d0);
-      color: #fff;
     }
     .ai-chat-send-btn:disabled {
       opacity: 0.4;
@@ -669,66 +988,79 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     <div class="ai-chat-resizer" title="${tHtml('resize')}"></div>
     <div class="ai-chat-header">
       <span class="ai-chat-panel-icon" role="img" title="${tHtml('title')}" aria-label="${tHtml('title')}">${AI_CHAT_ICON_HTML}</span>
-      <button class="ai-chat-icon-btn" data-action="history" type="button" title="${tHtml('history')}">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 16 14"/></svg>
-      </button>
       <button class="ai-chat-icon-btn" data-action="new-chat" type="button" title="${tHtml('history.new')}">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
-      <button class="ai-chat-icon-btn" data-action="settings" type="button" title="${tHtml('settings')}">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <button class="ai-chat-icon-btn" data-action="history" type="button" title="${tHtml('history')}">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 16 14"/></svg>
       </button>
       <button class="ai-chat-icon-btn" data-action="clear" type="button" title="${tHtml('clear')}">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="rotate(40 12 12)"><path d="M12 3v8M8.5 11h7l2.5 9H6l2.5-9Z"/><path d="m10 15-1 5m5-5 1 5"/></g></svg>
       </button>
+      <button class="ai-chat-icon-btn" data-action="settings" type="button" title="${tHtml('settings')}">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
     </div>
     <div class="ai-chat-history-panel" data-history-panel>
       <div class="ai-chat-history-toolbar">
-        <button class="ai-chat-history-new" data-action="new-chat" type="button">${tHtml('history.new')}</button>
+        <div class="ai-chat-history-search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="ai-chat-history-search" type="search" placeholder="${tHtml('history.search')}" aria-label="${tHtml('history.search')}" />
+        </div>
       </div>
       <div class="ai-chat-history-list" data-history-list></div>
     </div>
     <div class="ai-chat-messages"></div>
     <div class="ai-chat-composer">
       <div class="ai-chat-pending-attachments"></div>
-      <div class="ai-chat-url-row">
-        <input class="ai-chat-url-input" type="text" placeholder="${tHtml('url.placeholder')}" />
-        <button class="ai-chat-icon-btn" data-action="url-confirm" type="button" title="${tHtml('url.confirm')}">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-        </button>
-      </div>
-      <textarea class="ai-chat-input" placeholder="${tHtml('input.placeholder')}"></textarea>
-      <div class="ai-chat-composer-bar">
-        <div class="ai-chat-model-switcher">
-          <button class="ai-chat-model-btn" type="button">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4c0 1.95-.2 3.42-.94 4.65a4 4 0 0 0-.34 3.68L15 16l1.5.5c1.7.6 2.5 1.7 2.5 3.5v1H5v-1c0-1.8.8-2.9 2.5-3.5L9 16l.28-1.67a4 4 0 0 0-.34-3.68C8.2 9.42 8 7.95 8 6a4 4 0 0 1 4-4Z"/></svg>
-            <span class="ai-chat-model-name">--</span>
-          </button>
-          <div class="ai-chat-model-menu">
-            <div class="ai-chat-model-options"></div>
-            <div class="ai-chat-model-menu-separator"></div>
-            <button class="ai-chat-model-option" data-action="open-settings" type="button">${tHtml('model.settings')}</button>
-          </div>
+      <div class="ai-chat-composer-shell">
+        <div class="ai-chat-mention-menu" role="listbox" aria-label="mentions"></div>
+        <div class="ai-chat-input-wrap">
+          <div class="ai-chat-input-highlight" aria-hidden="true"></div>
+          <textarea class="ai-chat-input" placeholder="${tHtml('input.placeholder')}" rows="1" spellcheck="false"></textarea>
         </div>
-        <div class="ai-chat-mode-picker">
-          <button class="ai-chat-mode-current" type="button" aria-haspopup="menu">
-            <span class="ai-chat-mode-label">Agent</span>
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>
-          </button>
-          <div class="ai-chat-mode-menu" role="menu">
-            <button class="ai-chat-mode-option ai-chat-mode-btn" data-mode="agent" type="button" role="menuitemradio" title="${tHtml('mode.agentTitle')}">Agent<span>${tHtml('mode.agentTitle')}</span></button>
-            <button class="ai-chat-mode-option ai-chat-mode-btn" data-mode="chat" type="button" role="menuitemradio" title="${tHtml('mode.chatTitle')}">Chat<span>${tHtml('mode.chatTitle')}</span></button>
+        <div class="ai-chat-composer-bar">
+          <div class="ai-chat-plus">
+            <button class="ai-chat-plus-btn" data-action="plus-toggle" type="button" title="${tHtml('plus.open')}" aria-haspopup="menu" aria-expanded="false">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <div class="ai-chat-plus-menu" role="menu">
+              <button class="ai-chat-plus-item" data-action="attach" type="button">
+                <span class="ai-chat-plus-item-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></span>
+                <span>${tHtml('attach.local')}</span>
+              </button>
+              <button class="ai-chat-plus-item" data-action="url" type="button">
+                <span class="ai-chat-plus-item-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
+                <span>${tHtml('attach.url')}</span>
+              </button>
+            </div>
           </div>
+          <div class="ai-chat-model-switcher">
+            <button class="ai-chat-model-btn" type="button">
+              <span class="ai-chat-model-name">--</span>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="ai-chat-model-menu">
+              <div class="ai-chat-model-options"></div>
+              <div class="ai-chat-model-menu-separator"></div>
+              <button class="ai-chat-model-option" data-action="open-settings" type="button">${tHtml('model.settings')}</button>
+            </div>
+          </div>
+          <div class="ai-chat-composer-bar-spacer"></div>
+          <div class="ai-chat-mode-picker">
+            <button class="ai-chat-mode-current" type="button" aria-haspopup="menu">
+              <span class="ai-chat-mode-label">Agent</span>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="ai-chat-mode-menu" role="menu">
+              <button class="ai-chat-mode-option ai-chat-mode-btn" data-mode="agent" type="button" role="menuitemradio">${tHtml('mode.agentLabel')}<span>${tHtml('mode.agentTitle')}</span></button>
+              <button class="ai-chat-mode-option ai-chat-mode-btn" data-mode="chat" type="button" role="menuitemradio">${tHtml('mode.chatLabel')}<span>${tHtml('mode.chatTitle')}</span></button>
+            </div>
+          </div>
+          <button class="ai-chat-send-btn" data-action="send" type="button" title="${tHtml('send')}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </button>
         </div>
-        <button class="ai-chat-attach-btn" data-action="attach" type="button" title="${tHtml('attach.local')}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-        </button>
-        <button class="ai-chat-attach-btn" data-action="url" type="button" title="${tHtml('attach.url')}">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-        </button>
-        <button class="ai-chat-send-btn" data-action="send" type="button" title="${tHtml('send')}">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-        </button>
       </div>
     </div>
   `;
@@ -748,18 +1080,21 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   const messagesEl = root.querySelector('.ai-chat-messages') as HTMLElement;
   const historyPanelEl = root.querySelector('[data-history-panel]') as HTMLElement;
   const historyListEl = root.querySelector('[data-history-list]') as HTMLElement;
+  const historySearchEl = root.querySelector('.ai-chat-history-search') as HTMLInputElement;
   const inputEl = root.querySelector('.ai-chat-input') as HTMLTextAreaElement;
+  const inputHighlightEl = root.querySelector('.ai-chat-input-highlight') as HTMLElement;
   const sendBtn = root.querySelector('.ai-chat-send-btn') as HTMLButtonElement;
   const modelBtn = root.querySelector('.ai-chat-model-btn') as HTMLButtonElement;
   const modelNameEl = root.querySelector('.ai-chat-model-name') as HTMLElement;
   const modelMenu = root.querySelector('.ai-chat-model-menu') as HTMLElement;
+  const plusBtn = root.querySelector('.ai-chat-plus-btn') as HTMLButtonElement;
+  const plusMenu = root.querySelector('.ai-chat-plus-menu') as HTMLElement;
   const modeCurrent = root.querySelector('.ai-chat-mode-current') as HTMLButtonElement;
   const modeLabel = root.querySelector('.ai-chat-mode-label') as HTMLElement;
   const modeMenu = root.querySelector('.ai-chat-mode-menu') as HTMLElement;
   const modelOptionsEl = root.querySelector('.ai-chat-model-options') as HTMLElement;
   const pendingAttachmentsEl = root.querySelector('.ai-chat-pending-attachments') as HTMLElement;
-  const urlRow = root.querySelector('.ai-chat-url-row') as HTMLElement;
-  const urlInput = root.querySelector('.ai-chat-url-input') as HTMLInputElement;
+  const mentionMenu = root.querySelector('.ai-chat-mention-menu') as HTMLElement;
 
   let openState = false;
   let disposed = false;
@@ -770,6 +1105,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   let documentContextAvailable = true;
   let messages: ChatUiMessage[] = [];
   let pendingAttachments: AiChatAttachment[] = [];
+  let pendingFileRefs: AiChatFileRef[] = [];
   let settings: AiChatSettings = { ...DEFAULT_AI_CHAT_SETTINGS };
   let hasApiKey = false;
   let hasWebSearchApiKey = false;
@@ -908,17 +1244,47 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     historyPanelEl.classList.remove('open');
   };
 
-  const formatThreadTime = (updatedAt: number): string => {
-    if (!Number.isFinite(updatedAt) || updatedAt <= 0) return '';
-    try {
-      return new Date(updatedAt).toLocaleString();
-    } catch {
-      return '';
-    }
+  const historyTimeBucket = (updatedAt: number, now: number): 'today' | 'week' | 'older' => {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    const todayStart = start.getTime();
+    if (updatedAt >= todayStart) return 'today';
+    if (updatedAt >= todayStart - 7 * 24 * 60 * 60 * 1000) return 'week';
+    return 'older';
+  };
+
+  const historyItemIconSvg = (mode: ChatMode): string => mode === 'agent'
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16.2A4.5 4.5 0 0 0 17.5 8h-1.1A6 6 0 1 0 5 13.5"/><path d="M16 16h6"/><path d="M19 13v6"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>';
+
+  const deleteHistoryThread = (id: string): void => {
+    const wasActive = id === activeThreadId;
+    removeIndexEntry(id);
+    if (wasActive) startNewThread();
+    else renderHistoryPanel();
+  };
+
+  const toggleHistoryPinned = (id: string): void => {
+    const entries = readThreadIndex();
+    const next = entries.map((entry) => (
+      entry.id === id ? { ...entry, pinned: !entry.pinned } : entry
+    ));
+    writeThreadIndex(next);
+    renderHistoryPanel();
   };
 
   const renderHistoryPanel = (): void => {
-    const entries = readThreadIndex();
+    const query = historySearchEl.value.trim().toLowerCase();
+    const entries = readThreadIndex()
+      .filter((entry) => {
+        if (!query) return true;
+        const haystack = `${entry.title} ${entry.fileLabel ?? ''} ${entry.mode}`.toLowerCase();
+        return haystack.includes(query);
+      })
+      .sort((a, b) => {
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        return b.updatedAt - a.updatedAt;
+      });
     historyListEl.replaceChildren();
     if (entries.length === 0) {
       const empty = document.createElement('div');
@@ -927,36 +1293,100 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
       historyListEl.appendChild(empty);
       return;
     }
+
+    const now = Date.now();
+    const sections: Array<{ key: string; title: string; items: ThreadIndexEntry[] }> = [
+      { key: 'pinned', title: tAiChat('history.pinned'), items: [] },
+      { key: 'today', title: tAiChat('history.today'), items: [] },
+      { key: 'week', title: tAiChat('history.week'), items: [] },
+      { key: 'older', title: tAiChat('history.older'), items: [] },
+    ];
     for (const entry of entries) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `ai-chat-history-item${entry.id === activeThreadId ? ' active' : ''}`;
-      button.dataset.threadId = entry.id;
-      const title = document.createElement('div');
+      if (entry.pinned) sections[0]!.items.push(entry);
+      else sections.find((section) => section.key === historyTimeBucket(entry.updatedAt, now))!.items.push(entry);
+    }
+
+    const appendItem = (sectionEl: HTMLElement, entry: ThreadIndexEntry): void => {
+      const row = document.createElement('div');
+      row.className = `ai-chat-history-item${entry.id === activeThreadId ? ' active' : ''}`;
+      row.dataset.threadId = entry.id;
+      row.setAttribute('role', 'button');
+      row.tabIndex = 0;
+      row.innerHTML = `<span class="ai-chat-history-item-icon" aria-hidden="true">${historyItemIconSvg(entry.mode)}</span>`;
+      const title = document.createElement('span');
       title.className = 'ai-chat-history-item-title';
       title.textContent = entry.title.trim() || tAiChat('history.untitled');
-      const meta = document.createElement('div');
-      meta.className = 'ai-chat-history-item-meta';
-      const parts = [
-        entry.mode === 'agent' ? 'Agent' : 'Chat',
-        entry.fileLabel,
-        formatThreadTime(entry.updatedAt),
-      ].filter(Boolean);
-      meta.textContent = parts.join(' · ');
-      button.append(title, meta);
-      button.addEventListener('click', () => {
+      const openThread = (): void => {
         switchToThread(entry.id);
         closeHistoryPanel();
+      };
+      row.addEventListener('click', openThread);
+      row.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openThread();
+        }
       });
-      historyListEl.appendChild(button);
+
+      const actions = document.createElement('div');
+      actions.className = 'ai-chat-history-item-actions';
+      const pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = 'ai-chat-history-action';
+      pinBtn.title = tAiChat(entry.pinned ? 'history.unpin' : 'history.pin');
+      pinBtn.innerHTML = entry.pinned
+        ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14.5 3.5 16 5l-1.2 3.6 3.1 3.1-1.4 1.4-3.1-3.1L10 13.5 8.5 12l3.5-3.5L9 5.5 10.5 4l3 3 1-3.5Z"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 4.5 4.5 4.5-3 1-4 4-1.5 3.5L6 12.5l3.5-1.5 4-4 1-3Z"/><path d="m9.5 14.5-5 5"/></svg>';
+      pinBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleHistoryPinned(entry.id);
+      });
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'ai-chat-history-action';
+      deleteBtn.title = tAiChat('history.delete');
+      deleteBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 7v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7"/><path d="M10 11v6M14 11v6"/></svg>';
+      deleteBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        deleteHistoryThread(entry.id);
+      });
+      actions.append(pinBtn, deleteBtn);
+      row.append(title, actions);
+      sectionEl.appendChild(row);
+    };
+
+    for (const section of sections) {
+      if (section.items.length === 0) continue;
+      const block = document.createElement('div');
+      block.className = 'ai-chat-history-section';
+      const heading = document.createElement('div');
+      heading.className = 'ai-chat-history-section-title';
+      heading.textContent = section.title;
+      block.appendChild(heading);
+      for (const entry of section.items) appendItem(block, entry);
+      historyListEl.appendChild(block);
     }
   };
 
   const openHistoryPanel = (): void => {
     closeModelMenu();
+    historySearchEl.value = '';
     renderHistoryPanel();
     historyPanelEl.classList.add('open');
+    queueMicrotask(() => historySearchEl.focus());
   };
+
+  historySearchEl.addEventListener('input', () => {
+    if (historyPanelEl.classList.contains('open')) renderHistoryPanel();
+  });
+  historySearchEl.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeHistoryPanel();
+    }
+  });
 
   const serializeMessages = (): StoredThreadMessage[] =>
     messages.slice(-MAX_STORED_MESSAGES).map((message) => ({
@@ -995,8 +1425,16 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
 
   const upsertIndexEntry = (entry: ThreadIndexEntry): void => {
     const previous = readThreadIndex();
-    const next = [entry, ...previous.filter((item) => item.id !== entry.id)]
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+    const existing = previous.find((item) => item.id === entry.id);
+    const merged: ThreadIndexEntry = {
+      ...entry,
+      pinned: entry.pinned ?? existing?.pinned,
+    };
+    const next = [merged, ...previous.filter((item) => item.id !== entry.id)]
+      .sort((a, b) => {
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        return b.updatedAt - a.updatedAt;
+      })
       .slice(0, MAX_THREADS);
     const kept = new Set(next.map((item) => item.id));
     for (const item of previous) {
@@ -1058,7 +1496,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     messages = thread ? hydrateMessages(thread.messages) : [];
     visibleMessageCount = MAX_VISIBLE_MESSAGES;
     trimMessages();
-    mode = documentContextAvailable ? preferredMode : 'chat';
+    mode = preferredMode;
     updateModeButtons();
     renderMessages();
   };
@@ -1087,6 +1525,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     setActiveThreadId(id);
     applyThreadToUi(loadThreadMessages(id));
     pendingAttachments = [];
+    pendingFileRefs = [];
     updatePendingAttachments();
     inputEl.value = '';
     autoResizeInput();
@@ -1102,10 +1541,11 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     messages = [];
     visibleMessageCount = MAX_VISIBLE_MESSAGES;
     pendingAttachments = [];
+    pendingFileRefs = [];
     updatePendingAttachments();
     inputEl.value = '';
     autoResizeInput();
-    mode = documentContextAvailable ? preferredMode : 'chat';
+    mode = preferredMode;
     updateModeButtons();
     renderMessages();
     closeHistoryPanel();
@@ -1443,7 +1883,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
       const bubble = previousBubble && streamRenderers.has(previousBubble) ? previousBubble : document.createElement('div');
       bubble.className = 'ai-chat-bubble';
       if (message.role === 'user') {
-        bubble.textContent = message.content;
+        bubble.innerHTML = formatMentionHighlightHtml(message.content);
       } else if (message.streaming) {
         bubble.classList.add('streaming-markdown');
         renderStreamingBubble(bubble, message.content);
@@ -1544,27 +1984,57 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     updateModelButton();
   };
 
-  const closeModelMenu = (): void => {
-    modelMenu.classList.remove('open');
-    modeMenu.classList.remove('open');
+  const closePlusMenu = (): void => {
+    plusMenu.classList.remove('open');
+    plusBtn.setAttribute('aria-expanded', 'false');
   };
 
-  modeCurrent.addEventListener('click', () => {
+  const closeModeMenu = (): void => {
+    modeMenu.classList.remove('open');
+    modeCurrent.setAttribute('aria-expanded', 'false');
+  };
+
+  const closeModelMenu = (): void => {
+    modelMenu.classList.remove('open');
+    closePlusMenu();
+    closeModeMenu();
+  };
+
+  const openPlusMenu = (): void => {
+    closeModelMenu();
+    closeHistoryPanel();
+    plusMenu.classList.add('open');
+    plusBtn.setAttribute('aria-expanded', 'true');
+  };
+
+  const openModeMenu = (): void => {
+    closePlusMenu();
     modelMenu.classList.remove('open');
     closeHistoryPanel();
-    modeMenu.classList.toggle('open');
-  });
+    modeMenu.classList.add('open');
+    modeCurrent.setAttribute('aria-expanded', 'true');
+  };
 
   modelBtn.addEventListener('click', () => {
-    modeMenu.classList.remove('open');
+    closePlusMenu();
+    closeModeMenu();
     closeHistoryPanel();
     modelMenu.classList.toggle('open');
+  });
+  modeCurrent.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (modeMenu.classList.contains('open')) closeModeMenu();
+    else openModeMenu();
   });
   const onDocumentClick = (event: MouseEvent): void => {
     if (disposed) return;
     const target = event.target as HTMLElement;
     if (modelMenu.classList.contains('open') && !target.closest('.ai-chat-model-switcher')) modelMenu.classList.remove('open');
-    if (modeMenu.classList.contains('open') && !target.closest('.ai-chat-mode-picker')) modeMenu.classList.remove('open');
+    if (plusMenu.classList.contains('open') && !target.closest('.ai-chat-plus')) closePlusMenu();
+    if (modeMenu.classList.contains('open') && !target.closest('.ai-chat-mode-picker')) closeModeMenu();
+    if (mentionMenu.classList.contains('open') && !target.closest('.ai-chat-mention-menu') && !target.closest('.ai-chat-input')) {
+      closeMentionMenu();
+    }
     if (historyPanelEl.classList.contains('open') && !target.closest('[data-history-panel]') && !target.closest('[data-action="history"]')) {
       closeHistoryPanel();
     }
@@ -1596,26 +2066,18 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
       element.spellcheck = false;
       return element;
     };
-    const numberWithRange = (value: number, min: number, step: number, max?: number): { control: HTMLElement; input: HTMLInputElement } => {
+    const numberInput = (value: number, min: number, step: number, max?: number): HTMLInputElement => {
       const element = input('number', String(value), '', false);
       element.min = String(min);
       element.step = String(step);
       if (max !== undefined) element.max = String(max);
-      const row = document.createElement('div');
-      row.className = 'easyview-settings-inline';
-      row.append(element);
-      if (max !== undefined) {
-        const range = document.createElement('span');
-        range.className = 'easyview-settings-hint';
-        range.textContent = `${min}–${max}`;
-        row.append(range);
-      }
-      return { control: row, input: element };
+      return element;
     };
     const keyField = (placeholder: string, saved: boolean): { control: HTMLElement; input: HTMLInputElement } => {
       const element = input('password', '', placeholder);
-      const control = settingsFieldWithHint(element, saved ? tAiChat('settings.keySaved') : tAiChat('settings.keyUnset'));
-      if (saved) control.querySelector('.easyview-settings-hint')?.classList.add('is-ok');
+      if (!saved) return { control: element, input: element };
+      const control = settingsFieldWithHint(element, tAiChat('settings.keySaved'));
+      control.querySelector('.easyview-settings-hint')?.classList.add('is-ok');
       return { control, input: element };
     };
 
@@ -1623,31 +2085,43 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     const webSearchKey = keyField(tAiChat('settings.webSearchKeyPlaceholder'), hasWebSearchApiKey);
     const baseUrl = input('text', settings.baseUrl, 'https://api.deepseek.com');
     const models = textarea(settings.models.join('\n'), 'deepseek-flash\ndeepseek-v4-pro');
-    const temperature = numberWithRange(settings.temperature, 0, 0.1, 2);
-    const topP = numberWithRange(settings.topP, 0, 0.05, 1);
-    const maxTokens = numberWithRange(settings.maxTokens, 1, 1);
+    const temperature = numberInput(settings.temperature, 0, 0.1, 2);
+    const topP = numberInput(settings.topP, 0, 0.05, 1);
+    const maxTokens = numberInput(settings.maxTokens, 1, 1);
     const systemPrompt = textarea(settings.systemPrompt, tAiChat('settings.systemPromptPlaceholder'));
     let stream = settings.stream;
 
     const dialog = openSettingsDialog({
       title: tAiChat('settings.title'),
       fields: [
+        { section: tAiChat('settings.section.connection') },
         { label: 'API Key', control: apiKey.control, alignTop: true },
         { label: 'Brave Search API Key', control: webSearchKey.control, alignTop: true },
-        { label: tAiChat('settings.baseUrl'), control: settingsFieldWithHint(baseUrl, tAiChat('settings.baseUrlHint')), alignTop: true },
-        { label: tAiChat('settings.models'), control: settingsFieldWithHint(models, tAiChat('settings.modelsHint')), alignTop: true },
-        { label: 'Temperature', control: temperature.control },
-        { label: 'Top P', control: topP.control },
-        { label: 'Max Tokens', control: maxTokens.control },
+        { label: tAiChat('settings.baseUrl'), control: baseUrl, alignTop: true },
+        { section: tAiChat('settings.section.models') },
+        { label: tAiChat('settings.models'), control: models, alignTop: true },
+        { section: tAiChat('settings.section.generation') },
+        {
+          label: '',
+          fullWidth: true,
+          control: settingsParamGroup([
+            { label: 'Temperature', input: temperature },
+            { label: 'Top P', input: topP },
+            { label: 'Max Tokens', input: maxTokens },
+          ]),
+        },
         { label: tAiChat('settings.systemPrompt'), control: systemPrompt, alignTop: true },
-        { label: tAiChat('settings.output'), control: settingsCheckbox(tAiChat('settings.stream'), stream, (checked) => { stream = checked; }) },
+        {
+          label: '',
+          fullWidth: true,
+          control: settingsCheckbox(tAiChat('settings.stream'), stream, (checked) => { stream = checked; }),
+        },
       ],
-      note: tAiChat('settings.hint'),
       onSave: () => {
         const modelList = models.value.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
-        const temperatureValue = Number(temperature.input.value);
-        const topPValue = Number(topP.input.value);
-        const maxTokensValue = Number(maxTokens.input.value);
+        const temperatureValue = Number(temperature.value);
+        const topPValue = Number(topP.value);
+        const maxTokensValue = Number(maxTokens.value);
         const invalid = modelList.length === 0 ? tAiChat('settings.modelsRequired')
           : !Number.isFinite(temperatureValue) || temperatureValue < 0 || temperatureValue > 2 ? tAiChat('settings.temperatureRange')
             : !Number.isFinite(topPValue) || topPValue < 0 || topPValue > 1 ? tAiChat('settings.topPRange')
@@ -1734,7 +2208,32 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
 
   const updatePendingAttachments = (): void => {
     pendingAttachmentsEl.innerHTML = '';
-    pendingAttachmentsEl.classList.toggle('visible', pendingAttachments.length > 0);
+    pendingAttachmentsEl.classList.toggle('visible', pendingAttachments.length > 0 || pendingFileRefs.length > 0);
+    pendingFileRefs.forEach((fileRef, index) => {
+      const item = document.createElement('div');
+      item.className = 'ai-chat-pending-file';
+      item.title = fileRef.relativePath;
+      const icon = document.createElement('span');
+      icon.className = 'ai-chat-pending-file-icon';
+      const ext = fileRef.name.includes('.') ? fileRef.name.split('.').pop()!.slice(0, 3).toUpperCase() : 'FILE';
+      icon.textContent = ext === 'MD' || ext === 'MDX' ? 'M↓' : ext.slice(0, 2);
+      const name = document.createElement('span');
+      name.className = 'ai-chat-pending-file-name';
+      name.textContent = fileRef.name;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'ai-chat-pending-remove';
+      remove.textContent = '×';
+      remove.title = tAiChat('attachment.remove');
+      remove.addEventListener('click', () => {
+        pendingFileRefs.splice(index, 1);
+        updatePendingAttachments();
+      });
+      item.appendChild(icon);
+      item.appendChild(name);
+      item.appendChild(remove);
+      pendingAttachmentsEl.appendChild(item);
+    });
     pendingAttachments.forEach((attachment, index) => {
       const item = document.createElement('div');
       item.className = 'ai-chat-pending-attachment';
@@ -1766,12 +2265,86 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     updatePendingAttachments();
   };
 
-  const addImageUrl = (): void => {
-    const url = urlInput.value.trim();
-    if (!url) return;
-    addAttachment({ source: 'url', name: url, url });
-    urlInput.value = '';
-    urlRow.classList.remove('visible');
+  const addWorkspaceFileRefs = (relativePaths: string[]): void => {
+    const next = [...pendingFileRefs];
+    let rejected = false;
+    for (const raw of relativePaths) {
+      const relativePath = normalizeWorkspaceRelativePath(raw);
+      if (!relativePath) continue;
+      if (next.some((item) => item.relativePath === relativePath)) continue;
+      if (!aiChatFileRefsWithinBudget(next.length + 1)) {
+        rejected = true;
+        break;
+      }
+      next.push({ relativePath, name: basenameFromRelativePath(relativePath) });
+    }
+    if (rejected || next.length > AI_CHAT_MAX_FILE_REFS) {
+      messages.push({ id: createRequestId(), role: 'assistant', content: '', error: tAiChat('fileRef.tooMany'), badge: 'error' });
+      renderMessages();
+    }
+    pendingFileRefs = next.slice(0, AI_CHAT_MAX_FILE_REFS);
+    updatePendingAttachments();
+    open();
+    queueMicrotask(() => inputEl.focus());
+  };
+
+  const readDroppedWorkspacePaths = (dataTransfer: DataTransfer | null): string[] => {
+    if (!dataTransfer) return [];
+    const fromMime = parseEasyViewWorkspacePaths(dataTransfer.getData(EASYVIEW_WORKSPACE_PATHS_MIME) || '');
+    if (fromMime.length > 0) return fromMime;
+    const plain = dataTransfer.getData('text/plain').trim();
+    if (!plain || plain.includes('\n')) return [];
+    const normalized = normalizeWorkspaceRelativePath(plain);
+    return normalized ? [normalized] : [];
+  };
+
+  const composerEl = root.querySelector('.ai-chat-composer') as HTMLElement;
+  composerEl.addEventListener('dragover', (event) => {
+    if (!readDroppedWorkspacePaths(event.dataTransfer).length && !(event.dataTransfer?.types.includes(EASYVIEW_WORKSPACE_PATHS_MIME))) {
+      // Still allow drop when MIME is present but getData is empty during dragover.
+      if (!event.dataTransfer?.types.includes(EASYVIEW_WORKSPACE_PATHS_MIME) && !event.dataTransfer?.types.includes('text/plain')) return;
+    }
+    if (event.dataTransfer?.types.includes(EASYVIEW_WORKSPACE_PATHS_MIME) || event.dataTransfer?.types.includes('text/plain')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      composerEl.classList.add('is-file-drop-target');
+    }
+  });
+  composerEl.addEventListener('dragleave', (event) => {
+    if (event.target === composerEl) composerEl.classList.remove('is-file-drop-target');
+  });
+  composerEl.addEventListener('drop', (event) => {
+    composerEl.classList.remove('is-file-drop-target');
+    const paths = readDroppedWorkspacePaths(event.dataTransfer);
+    if (paths.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    addWorkspaceFileRefs(paths);
+  });
+
+  const openImageUrlDialog = (): void => {
+    settingsDialog?.close();
+    const urlField = document.createElement('input');
+    urlField.type = 'url';
+    urlField.className = 'easyview-settings-input is-wide';
+    urlField.placeholder = tAiChat('url.placeholder');
+    urlField.autocomplete = 'off';
+    urlField.spellcheck = false;
+    settingsDialog = openSettingsDialog({
+      title: tAiChat('attach.url'),
+      fields: [{ label: 'URL', control: urlField }],
+      onSave: () => {
+        const url = urlField.value.trim();
+        if (!url) return false;
+        addAttachment({ source: 'url', name: url, url });
+        return undefined;
+      },
+      onClose: () => {
+        settingsDialog = null;
+      },
+    });
+    queueMicrotask(() => urlField.focus());
   };
 
   const updateSendButton = (): void => {
@@ -1786,9 +2359,17 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     }
   };
 
+  const syncInputMentionHighlight = (): void => {
+    inputHighlightEl.innerHTML = formatMentionHighlightHtml(inputEl.value);
+    inputHighlightEl.scrollTop = inputEl.scrollTop;
+    inputHighlightEl.scrollLeft = inputEl.scrollLeft;
+  };
+
   const autoResizeInput = (): void => {
     inputEl.style.height = 'auto';
     inputEl.style.height = `${Math.min(160, inputEl.scrollHeight)}px`;
+    inputHighlightEl.style.height = inputEl.style.height;
+    syncInputMentionHighlight();
   };
 
   const finishStreaming = (): void => {
@@ -1806,16 +2387,20 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
       messages.push({ id: createRequestId(), role: 'assistant', content: '', error: tAiChat('input.tooLarge'), badge: 'error' });
       renderMessages(); return;
     }
-    if (text.length === 0 && pendingAttachments.length === 0) return;
+    if (text.length === 0 && pendingAttachments.length === 0 && pendingFileRefs.length === 0) return;
     if (!hasApiKey) {
       openSettings(tAiChat('settings.apiKeyRequired'));
       return;
     }
 
+    const fileLabel = pendingFileRefs.length > 0
+      ? pendingFileRefs.map((ref) => `@${ref.relativePath}`).join(' ')
+      : '';
+    const displayText = [fileLabel, text].filter((part) => part.length > 0).join('\n');
     const userMessage: ChatUiMessage = {
       id: createRequestId(),
       role: 'user',
-      content: text,
+      content: displayText,
       attachments: pendingAttachments.length > 0 ? [...pendingAttachments] : undefined,
     };
     messages.push(userMessage);
@@ -1830,6 +2415,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     streamingMessageId = assistantMessage.id;
     activeRequestId = createRequestId();
 
+    const mentions = extractMentionIds(text);
     const request: EditorToHostMessage = {
       type: 'aiChat.send',
       requestId: activeRequestId,
@@ -1841,14 +2427,19 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
       documentContent: mode === 'agent' && documentContextAvailable ? deps.getDocumentContent() : undefined,
       documentFileName: mode === 'agent' && documentContextAvailable ? deps.getFileName() : undefined,
       documentFilePath: mode === 'agent' && documentContextAvailable ? deps.getFilePath() : undefined,
+      skillIds: mentions.skillIds,
+      ...(mode === 'agent' && mentions.mcpServerIds.length > 0 ? { mcpServerIds: mentions.mcpServerIds } : {}),
+      ...(pendingFileRefs.length > 0 ? { fileRefs: [...pendingFileRefs] } : {}),
     };
     deps.postMessage(request);
+    closeMentionMenu();
 
     inputEl.value = '';
     inputHistoryIndex = null;
     inputHistoryDraft = '';
     autoResizeInput();
     pendingAttachments = [];
+    pendingFileRefs = [];
     updatePendingAttachments();
     updateSendButton();
     renderMessages();
@@ -1889,7 +2480,112 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     return true;
   };
 
+  let activeMention: ActiveMentionQuery | null = null;
+  let mentionItems: Array<AiChatSkillRef | AiChatMcpRef> = [];
+  let mentionActiveIndex = 0;
+  let mentionRequestId: string | null = null;
+  let mentionRequestKind: 'skill' | 'mcp' | null = null;
+
+  const closeMentionMenu = (): void => {
+    mentionMenu.classList.remove('open');
+    mentionMenu.innerHTML = '';
+    activeMention = null;
+    mentionItems = [];
+    mentionActiveIndex = 0;
+    mentionRequestId = null;
+    mentionRequestKind = null;
+  };
+
+  const renderMentionMenu = (): void => {
+    mentionMenu.innerHTML = '';
+    if (!activeMention) {
+      mentionMenu.classList.remove('open');
+      return;
+    }
+    if (mentionItems.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'ai-chat-mention-empty';
+      empty.textContent = tAiChat(activeMention.kind === 'skill' ? 'mention.skillsEmpty' : 'mention.mcpEmpty');
+      mentionMenu.appendChild(empty);
+      mentionMenu.classList.add('open');
+      return;
+    }
+    mentionItems.forEach((item, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `ai-chat-mention-item${index === mentionActiveIndex ? ' active' : ''}`;
+      button.setAttribute('role', 'option');
+      button.innerHTML = `<span class="ai-chat-mention-item-title">${escapeHtml(item.title)}</span><span class="ai-chat-mention-item-desc">${escapeHtml(item.description || item.id)}</span>`;
+      button.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        applyMentionSelection(item.id);
+      });
+      mentionMenu.appendChild(button);
+    });
+    mentionMenu.classList.add('open');
+  };
+
+  const applyMentionSelection = (id: string): void => {
+    if (!activeMention) return;
+    const caret = inputEl.selectionStart ?? inputEl.value.length;
+    const next = replaceActiveMention(inputEl.value, caret, activeMention, id);
+    inputEl.value = next.value;
+    inputEl.setSelectionRange(next.caret, next.caret);
+    closeMentionMenu();
+    autoResizeInput();
+    inputEl.focus();
+  };
+
+  const requestMentions = (active: ActiveMentionQuery): void => {
+    const requestId = createRequestId();
+    mentionRequestId = requestId;
+    mentionRequestKind = active.kind;
+    if (active.kind === 'skill') {
+      deps.postMessage({ type: 'aiChat.listSkills', requestId, query: active.query });
+    } else {
+      deps.postMessage({ type: 'aiChat.listMcpServers', requestId, query: active.query });
+    }
+  };
+
+  const syncMentionFromInput = (): void => {
+    const caret = inputEl.selectionStart ?? 0;
+    const active = detectActiveMention(inputEl.value, caret);
+    if (!active) {
+      closeMentionMenu();
+      return;
+    }
+    activeMention = active;
+    mentionActiveIndex = 0;
+    requestMentions(active);
+    renderMentionMenu();
+  };
+
   inputEl.addEventListener('keydown', (event) => {
+    if (mentionMenu.classList.contains('open') && mentionItems.length > 0) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        mentionActiveIndex = (mentionActiveIndex + 1) % mentionItems.length;
+        renderMentionMenu();
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        mentionActiveIndex = (mentionActiveIndex - 1 + mentionItems.length) % mentionItems.length;
+        renderMentionMenu();
+        return;
+      }
+      if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
+        event.preventDefault();
+        const item = mentionItems[mentionActiveIndex];
+        if (item) applyMentionSelection(item.id);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeMentionMenu();
+        return;
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       sendMessage();
@@ -1908,7 +2604,14 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   inputEl.addEventListener('input', () => {
     inputHistoryIndex = null;
     autoResizeInput();
+    syncMentionFromInput();
   });
+  inputEl.addEventListener('scroll', () => {
+    inputHighlightEl.scrollTop = inputEl.scrollTop;
+    inputHighlightEl.scrollLeft = inputEl.scrollLeft;
+  });
+  inputEl.addEventListener('keyup', syncInputMentionHighlight);
+  inputEl.addEventListener('click', syncInputMentionHighlight);
 
   inputEl.addEventListener('paste', (event) => {
     const files = event.clipboardData?.files;
@@ -1934,26 +2637,23 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     if (handled) event.stopPropagation();
   });
 
-  urlInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      addImageUrl();
-    }
-  });
-
   // ------------------------------------------------------------- actions
 
   const updateModeButtons = (): void => {
-    modeLabel.textContent = mode === 'agent' ? 'Agent' : 'Chat';
-    modeCurrent.title = tAiChat(mode === 'agent' ? 'mode.agentTitle' : 'mode.chatTitle');
+    modeLabel.textContent = mode === 'agent' ? tAiChat('mode.agentLabel') : tAiChat('mode.chatLabel');
+    modeCurrent.title = mode === 'agent'
+      ? (documentContextAvailable ? tAiChat('mode.agentTitle') : tAiChat('mode.agentNoDocHint'))
+      : tAiChat('mode.chatTitle');
     for (const button of root.querySelectorAll<HTMLButtonElement>('.ai-chat-mode-btn')) {
       const buttonMode = button.dataset.mode;
       button.classList.toggle('active', buttonMode === mode);
+      button.disabled = false;
       if (buttonMode === 'agent') {
-        button.disabled = !documentContextAvailable;
         button.title = documentContextAvailable
           ? tAiChat('mode.agentTitle')
-          : tAiChat('mode.agentUnavailable');
+          : tAiChat('mode.agentNoDocHint');
+      } else if (buttonMode === 'chat') {
+        button.title = tAiChat('mode.chatTitle');
       }
     }
   };
@@ -1974,6 +2674,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
         persistSession();
         setActiveThreadId(createRequestId());
         pendingAttachments = [];
+        pendingFileRefs = [];
         updatePendingAttachments();
         inputEl.value = '';
         autoResizeInput();
@@ -1984,6 +2685,9 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
         if (historyPanelEl.classList.contains('open')) closeHistoryPanel();
         else openHistoryPanel();
         break;
+      case 'history-close':
+        closeHistoryPanel();
+        break;
       case 'new-chat':
         startNewThread();
         break;
@@ -1993,17 +2697,21 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
         closeHistoryPanel();
         openSettings();
         break;
-      case 'attach':
+      case 'plus-toggle':
+        event.stopPropagation();
+        if (plusMenu.classList.contains('open')) closePlusMenu();
+        else openPlusMenu();
+        break;
+      case 'attach': {
         const requestId = createRequestId();
         imageRequests.add(requestId);
         deps.postMessage({ type: 'aiChat.pickImage', requestId });
+        closePlusMenu();
         break;
+      }
       case 'url':
-        urlRow.classList.toggle('visible');
-        if (urlRow.classList.contains('visible')) urlInput.focus();
-        break;
-      case 'url-confirm':
-        addImageUrl();
+        closePlusMenu();
+        openImageUrlDialog();
         break;
     }
   });
@@ -2011,13 +2719,12 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   for (const button of root.querySelectorAll<HTMLButtonElement>('.ai-chat-mode-btn')) {
     button.addEventListener('click', () => {
       const requestedMode = button.dataset.mode === 'agent' ? 'agent' : 'chat';
-      if (requestedMode === 'agent' && !documentContextAvailable) return;
       preferredMode = requestedMode;
       mode = requestedMode;
       try {
         window.localStorage.setItem(MODE_STORAGE_KEY, requestedMode);
       } catch { /* storage unavailable */ }
-      modeMenu.classList.remove('open');
+      closeModeMenu();
       updateModeButtons();
       if (messages.length === 0) renderMessages();
     });
@@ -2205,6 +2912,20 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
         }
         return true;
       }
+      case 'aiChat.skills': {
+        if (message.requestId !== mentionRequestId || mentionRequestKind !== 'skill') return true;
+        mentionItems = message.skills;
+        mentionActiveIndex = 0;
+        renderMentionMenu();
+        return true;
+      }
+      case 'aiChat.mcpServers': {
+        if (message.requestId !== mentionRequestId || mentionRequestKind !== 'mcp') return true;
+        mentionItems = message.servers;
+        mentionActiveIndex = 0;
+        renderMentionMenu();
+        return true;
+      }
       default:
         return false;
     }
@@ -2259,7 +2980,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   const setDocumentContextAvailable = (available: boolean): void => {
     if (documentContextAvailable === available) return;
     documentContextAvailable = available;
-    mode = available ? preferredMode : 'chat';
+    // Mode choice is independent of the open file; only document-bound edits need context.
     updateModeButtons();
     renderMessages();
   };
@@ -2296,6 +3017,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     rendered.clear();
     messages = [];
     pendingAttachments = [];
+    pendingFileRefs = [];
     root.remove();
   };
 
@@ -2307,6 +3029,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   updateModeButtons();
   updateSendButton();
   updatePendingAttachments();
+  syncInputMentionHighlight();
 
   return {
     toggle,
@@ -2316,6 +3039,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     setFilePath,
     setDocumentContextAvailable,
     setSuspended,
+    addWorkspaceFileRefs,
     handleMessage,
     destroy,
   };

@@ -43,32 +43,39 @@ afterEach(() => {
 });
 
 describe('FileHeader lifecycle', () => {
-  it('shares product appearance across existing and new editor roots without resetting it on disposal', () => {
+  it('keeps MD page theme local while accent stays on the shared product appearance', () => {
     const appearance = new EditorAppearanceStore(localStorage);
     const roots = [document.createElement('section'), document.createElement('section')];
     document.body.append(...roots);
     const first = createHeader({}, { dom: createEditorDomContext(roots[0]!), appearance });
     const second = createHeader({}, { dom: createEditorDomContext(roots[1]!), appearance });
+    const productMode = appearance.state.mode;
+    const productDepth = appearance.state.depth;
 
     first.setThemeMode('gray');
     first.setThemeDepth(0.7);
+    expect(first.getThemeState()).toEqual({ mode: 'gray', depth: 0.7 });
+    expect(second.getThemeState()).toEqual({ mode: productMode, depth: productDepth });
+    expect(appearance.state).toMatchObject({ mode: productMode, depth: productDepth });
+    expect(first.el.querySelector('.file-header-accent-select')).toBeNull();
+
+    expect(roots[0]?.dataset.easyviewTheme).toBe('gray');
     first.setAccentTheme('green');
-    expect(second.getThemeState()).toEqual({ mode: 'gray', depth: 0.7 });
+    expect(appearance.state.accent).toBe('green');
     expect(second.getAccentTheme()).toBe('green');
-    expect(roots[0]?.style.getPropertyValue('--vscode-editor-background')).toBe(roots[1]?.style.getPropertyValue('--vscode-editor-background'));
     expect(roots[1]?.dataset.mdpreAccent).toBe('green');
 
     first.destroy();
     appearance.setMode('dark');
     expect(second.getThemeState().mode).toBe('dark');
-    expect(roots[0]?.dataset.easyviewTheme).toBe('gray');
     const thirdRoot = document.createElement('section');
     document.body.append(thirdRoot);
     const third = createHeader({}, { dom: createEditorDomContext(thirdRoot), appearance });
-    expect(third.getThemeState()).toEqual({ mode: 'dark', depth: 0.5 });
-    appearance.setMode('gray');
-    expect(third.getThemeState()).toEqual({ mode: 'gray', depth: 0.7 });
+    expect(third.getThemeState().mode).toBe('dark');
     expect(third.getAccentTheme()).toBe('green');
+    expect(third.el.querySelector('.file-header-accent-select')).toBeNull();
+    appearance.setMode('gray');
+    expect(third.getThemeState().mode).toBe('gray');
     expect(new EditorAppearanceStore(localStorage).state).toEqual(appearance.state);
     second.destroy();
     third.destroy();
@@ -90,6 +97,16 @@ describe('FileHeader lifecycle', () => {
     expect(document.querySelector('.file-header-shortcuts-backdrop')).toBeNull();
   });
 
+  it('adjusts theme depth with trackpad wheel over the theme control', () => {
+    const header = createHeader();
+    document.body.appendChild(header.el);
+    const wrap = header.el.querySelector('.file-header-theme-wrap') as HTMLElement;
+    const before = header.getThemeState().depth;
+    wrap.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 240, cancelable: true }));
+    expect(header.getThemeState().depth).toBeGreaterThan(before);
+    header.destroy();
+  });
+
   it('removes active pointer listeners after a depth drag starts', () => {
     const removeListener = vi.spyOn(window, 'removeEventListener');
     const header = createHeader();
@@ -105,6 +122,49 @@ describe('FileHeader lifecycle', () => {
     expect(removeListener).toHaveBeenCalledWith('pointerup', expect.any(Function));
     expect(removeListener).toHaveBeenCalledWith('pointercancel', expect.any(Function));
     removeListener.mockRestore();
+  });
+
+  it('defers themeChanged until depth drag ends so listeners are not woken every move', async () => {
+    const root = document.createElement('section');
+    document.body.appendChild(root);
+    const dom = createEditorDomContext(root);
+    const header = createHeader({}, { dom });
+    root.appendChild(header.el);
+
+    const themeChanged = vi.fn();
+    dom.eventTarget.addEventListener('inlinemd:themeChanged', themeChanged);
+
+    const depthTrack = root.querySelector('.file-header-theme-depth-track') as HTMLElement;
+    expect(depthTrack).not.toBeNull();
+    // Stable geometry for depthFromClientY (jsdom defaults to 0x0).
+    vi.spyOn(depthTrack, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 100,
+      left: 0,
+      right: 12,
+      width: 12,
+      height: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    themeChanged.mockClear();
+    depthTrack.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientY: 20 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { clientY: 40 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { clientY: 60 }));
+    expect(themeChanged).not.toHaveBeenCalled();
+
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(themeChanged).not.toHaveBeenCalled();
+    expect(header.getThemeState().depth).toBeCloseTo(0.6, 5);
+
+    window.dispatchEvent(new PointerEvent('pointerup', { clientY: 60 }));
+    expect(themeChanged).toHaveBeenCalledTimes(1);
+    const detail = (themeChanged.mock.calls[0]?.[0] as CustomEvent).detail as { depth: number };
+    expect(detail.depth).toBeCloseTo(0.6, 5);
+
+    header.destroy();
   });
 
   it('hides Git and terminal controls when the host does not provide them', () => {
@@ -271,14 +331,24 @@ describe('FileHeader lifecycle', () => {
     document.body.appendChild(header.el);
 
     const groups = Array.from(header.el.querySelectorAll<HTMLElement>(':scope > .file-header-group'));
-    expect(groups.map((group) => group.dataset.group)).toEqual(['view', 'zoom', 'navigate', 'git', 'tools', 'output', 'preferences']);
+    expect(groups.map((group) => group.dataset.group)).toEqual(['view', 'zoom', 'navigate', 'git', 'tools', 'output', 'preferences', 'chrome']);
     const more = header.el.querySelector<HTMLElement>(':scope > .file-header-more');
     expect(more?.hidden).toBe(true);
     expect(more?.querySelector('.file-header-dropdown')?.children).toHaveLength(0);
+    expect(header.el.querySelector('.file-header-chrome-trailing .file-header-theme-wrap')).not.toBeNull();
     for (const action of ['stageFile', 'commitFile', 'toggleViewChanges', 'toggleTerminal', 'toggleExternalFollow']) {
       expect(header.el.querySelector(`.file-header-group [data-action="${action}"]`)).not.toBeNull();
     }
+    // Without a shared product appearance (Extension), accent stays in the MD toolbar.
     expect(header.el.querySelector('.file-header-group .file-header-accent-select')).not.toBeNull();
+    header.destroy();
+  });
+
+  it('hides the MD accent control when Desktop injects the shared product appearance', () => {
+    const appearance = new EditorAppearanceStore(localStorage);
+    const header = createHeader({}, { toolbarOnly: true, appearance });
+    document.body.appendChild(header.el);
+    expect(header.el.querySelector('.file-header-accent-select')).toBeNull();
     header.destroy();
   });
 

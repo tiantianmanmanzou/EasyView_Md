@@ -78,7 +78,7 @@ export interface FindReplaceDialogProps {
 }
 
 // ============================================================================
-// STYLES
+// STYLES — match Markdown find-replace floating panel
 // ============================================================================
 
 const DIALOG_OVERLAY_STYLE: CSSProperties = {
@@ -96,192 +96,157 @@ const DIALOG_OVERLAY_STYLE: CSSProperties = {
 };
 
 const DIALOG_CONTENT_STYLE: CSSProperties = {
-  backgroundColor: 'var(--doc-surface)',
-  borderRadius: '4px',
-  boxShadow: '0 4px 20px var(--doc-shadow)',
-  minWidth: '360px',
-  maxWidth: '440px',
-  width: '100%',
-  margin: '60px 20px 20px 20px',
-  pointerEvents: 'auto',
-};
-
-const DIALOG_HEADER_STYLE: CSSProperties = {
   display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'center',
-  padding: '12px 16px',
-  borderBottom: '1px solid var(--doc-border)',
-  backgroundColor: 'var(--doc-bg-subtle)',
-  borderTopLeftRadius: '4px',
-  borderTopRightRadius: '4px',
-};
-
-const DIALOG_TITLE_STYLE: CSSProperties = {
-  margin: 0,
-  fontSize: '14px',
-  fontWeight: 600,
-  color: 'var(--doc-text)',
-};
-
-const CLOSE_BUTTON_STYLE: CSSProperties = {
-  background: 'none',
-  border: 'none',
-  fontSize: '18px',
-  cursor: 'pointer',
-  color: 'var(--doc-text-muted)',
-  padding: '2px 6px',
-  lineHeight: 1,
-};
-
-const DIALOG_BODY_STYLE: CSSProperties = {
-  padding: '16px',
+  flexDirection: 'column',
+  gap: '8px',
+  width: 'max-content',
+  maxWidth: 'calc(100vw - 16px)',
+  margin: '12px 16px',
+  padding: '10px 12px',
+  backgroundColor: 'var(--doc-surface, var(--vscode-editorWidget-background, #252526))',
+  border: '1px solid var(--doc-border, var(--vscode-editorWidget-border, #454545))',
+  borderRadius: '12px',
+  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.28)',
+  pointerEvents: 'auto',
+  boxSizing: 'border-box',
 };
 
 const ROW_STYLE: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: '8px',
-  marginBottom: '12px',
 };
 
-const LABEL_STYLE: CSSProperties = {
-  width: '60px',
-  fontSize: '13px',
-  color: 'var(--doc-text)',
-  flexShrink: 0,
+const INPUT_GROUP_STYLE: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  flex: '0 0 220px',
+  width: '220px',
+  minWidth: '220px',
+  maxWidth: '220px',
+  height: '28px',
+  boxSizing: 'border-box',
+  overflow: 'hidden',
+  backgroundColor: 'var(--doc-bg-input, var(--vscode-input-background, #3c3c3c))',
+  border: '1px solid var(--doc-border-input, var(--vscode-input-border, rgba(128, 128, 128, 0.35)))',
+  borderRadius: '8px',
+  padding: '0 8px',
+};
+
+const INPUT_GROUP_FOCUS_STYLE: CSSProperties = {
+  ...INPUT_GROUP_STYLE,
+  borderColor: 'var(--doc-link, var(--vscode-focusBorder, #65aaf5))',
 };
 
 const INPUT_STYLE: CSSProperties = {
-  flex: 1,
-  padding: '8px 10px',
-  border: '1px solid var(--doc-border-input)',
-  borderRadius: '3px',
-  fontSize: '13px',
+  display: 'block',
   boxSizing: 'border-box',
+  width: '100%',
+  minWidth: 0,
+  height: '26px',
+  margin: 0,
+  padding: 0,
+  border: 'none',
   outline: 'none',
+  boxShadow: 'none',
+  background: 'transparent',
+  color: 'var(--doc-text, var(--vscode-input-foreground, #cccccc))',
+  font: 'inherit',
+  fontSize: '13px',
+  lineHeight: '26px',
+  caretColor: 'var(--doc-text, var(--vscode-input-foreground, #cccccc))',
 };
 
-const INPUT_FOCUS_STYLE: CSSProperties = {
-  ...INPUT_STYLE,
-  borderColor: 'var(--doc-link)',
-  boxShadow: '0 0 0 2px var(--doc-focus-ring)',
-};
-
-const BUTTON_CONTAINER_STYLE: CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '6px',
-  marginLeft: '8px',
-};
-
-const BUTTON_BASE_STYLE: CSSProperties = {
-  padding: '6px 12px',
+const ICON_BUTTON_STYLE: CSSProperties = {
+  width: '24px',
+  height: '24px',
+  padding: 0,
+  margin: 0,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  background: 'transparent',
+  border: 'none',
   borderRadius: '3px',
-  fontSize: '12px',
-  fontWeight: 500,
+  color: 'var(--doc-text, var(--vscode-foreground, #cccccc))',
+  fontSize: '11px',
+  fontWeight: 600,
   cursor: 'pointer',
-  border: '1px solid var(--doc-border-input)',
-  backgroundColor: 'var(--doc-bg-input)',
-  color: 'var(--doc-text)',
-  minWidth: '80px',
-  textAlign: 'center',
+  flexShrink: 0,
 };
 
-const BUTTON_DISABLED_STYLE: CSSProperties = {
-  ...BUTTON_BASE_STYLE,
-  backgroundColor: 'var(--doc-bg-hover)',
-  color: 'var(--doc-text-placeholder)',
-  cursor: 'not-allowed',
+const ICON_BUTTON_ACTIVE_STYLE: CSSProperties = {
+  ...ICON_BUTTON_STYLE,
+  backgroundColor: 'var(--doc-bg-hover, rgba(128, 128, 128, 0.28))',
+  color: 'var(--doc-link, var(--vscode-focusBorder, #65aaf5))',
 };
 
 const NAV_BUTTON_STYLE: CSSProperties = {
-  padding: '6px 10px',
-  borderRadius: '3px',
+  ...ICON_BUTTON_STYLE,
   fontSize: '14px',
-  cursor: 'pointer',
-  border: '1px solid var(--doc-border-input)',
-  backgroundColor: 'var(--doc-bg-input)',
-  color: 'var(--doc-text)',
+  fontWeight: 500,
 };
 
 const NAV_BUTTON_DISABLED_STYLE: CSSProperties = {
   ...NAV_BUTTON_STYLE,
-  color: 'var(--doc-border-input)',
+  color: 'var(--doc-text-placeholder, #6c6c6c)',
   cursor: 'not-allowed',
+  opacity: 0.55,
 };
 
-const OPTIONS_CONTAINER_STYLE: CSSProperties = {
-  display: 'flex',
-  gap: '16px',
-  marginTop: '4px',
-  marginLeft: '68px',
-};
-
-const CHECKBOX_LABEL_STYLE: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '6px',
+const COUNTER_STYLE: CSSProperties = {
+  minWidth: '70px',
+  padding: '0 8px',
   fontSize: '12px',
-  color: 'var(--doc-text-muted)',
+  color: 'var(--doc-text-muted, var(--vscode-descriptionForeground, #999999))',
+  textAlign: 'center',
+  flexShrink: 0,
+};
+
+const ACTION_BUTTON_STYLE: CSSProperties = {
+  height: '28px',
+  padding: '0 12px',
+  background: 'transparent',
+  border: '1px solid var(--doc-border, var(--vscode-button-border, #454545))',
+  borderRadius: '4px',
+  color: 'var(--doc-text, var(--vscode-foreground, #cccccc))',
+  fontSize: '12px',
   cursor: 'pointer',
 };
 
-const CHECKBOX_STYLE: CSSProperties = {
-  width: '14px',
-  height: '14px',
-  cursor: 'pointer',
+const ACTION_BUTTON_DISABLED_STYLE: CSSProperties = {
+  ...ACTION_BUTTON_STYLE,
+  color: 'var(--doc-text-placeholder, #6c6c6c)',
+  cursor: 'not-allowed',
+  opacity: 0.55,
 };
 
-const STATUS_STYLE: CSSProperties = {
-  marginLeft: '68px',
-  fontSize: '12px',
-  color: 'var(--doc-text-muted)',
-  marginBottom: '8px',
+const CLOSE_BUTTON_STYLE: CSSProperties = {
+  ...ICON_BUTTON_STYLE,
+  fontSize: '20px',
+  lineHeight: 1,
+  fontWeight: 400,
 };
 
-const NO_RESULTS_STYLE: CSSProperties = {
-  ...STATUS_STYLE,
-  color: 'var(--doc-error)',
+const TOGGLE_BUTTON_STYLE: CSSProperties = {
+  ...ICON_BUTTON_STYLE,
+  fontSize: '10px',
 };
+
+const DIALOG_CSS = `
+.docx-find-replace-dialog-input::placeholder {
+  color: var(--doc-text-placeholder, var(--vscode-input-placeholderForeground, #6c6c6c));
+}
+.docx-find-replace-dialog-icon-btn:hover:not(:disabled),
+.docx-find-replace-dialog-nav:hover:not(:disabled),
+.docx-find-replace-dialog-toggle:hover,
+.docx-find-replace-dialog-close:hover,
+.docx-find-replace-dialog-action:hover:not(:disabled) {
+  background: var(--doc-bg-hover, rgba(128, 128, 128, 0.22));
+}
+`;
 
 const AUTO_SEARCH_DELAY_MS = 220;
-
-// ============================================================================
-// ICONS
-// ============================================================================
-
-const ChevronUpIcon: React.FC<{ style?: CSSProperties }> = ({ style }) => (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    style={style}
-  >
-    <polyline points="18 15 12 9 6 15" />
-  </svg>
-);
-
-const ChevronDownIcon: React.FC<{ style?: CSSProperties }> = ({ style }) => (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    style={style}
-  >
-    <polyline points="6 9 12 15 18 9" />
-  </svg>
-);
 
 // ============================================================================
 // MAIN COMPONENT
@@ -543,8 +508,11 @@ export function FindReplaceDialog({
     return null;
   }
 
-  const hasMatches = result && result.totalCount > 0;
-  const noMatches = result && result.totalCount === 0 && searchText.trim();
+  const hasMatches = Boolean(result && result.totalCount > 0);
+  // Compact counter matches Markdown find panel ("1 / 12" / "无结果").
+  const statusText = hasMatches && result
+    ? `${result.currentIndex + 1} / ${result.totalCount}`
+    : t('dialogs.findReplace.noResults');
 
   return (
     <div
@@ -553,45 +521,30 @@ export function FindReplaceDialog({
       onClick={handleOverlayClick}
       onKeyDown={handleDialogKeyDown}
     >
+      <style>{DIALOG_CSS}</style>
       <div
         className="docx-find-replace-dialog"
         data-testid="find-replace-dialog"
         style={DIALOG_CONTENT_STYLE}
         role="dialog"
         aria-modal="false"
-        aria-labelledby="find-replace-dialog-title"
+        aria-label={
+          showReplace
+            ? t('dialogs.findReplace.titleFindReplace')
+            : t('dialogs.findReplace.titleFind')
+        }
       >
-        {/* Header */}
-        <div className="docx-find-replace-dialog-header" style={DIALOG_HEADER_STYLE}>
-          <h2 id="find-replace-dialog-title" style={DIALOG_TITLE_STYLE}>
-            {showReplace
-              ? t('dialogs.findReplace.titleFindReplace')
-              : t('dialogs.findReplace.titleFind')}
-          </h2>
-          <button
-            type="button"
-            className="docx-find-replace-dialog-close"
-            style={CLOSE_BUTTON_STYLE}
-            onClick={onClose}
-            aria-label={t('common.closeDialog')}
+        <div className="docx-find-replace-dialog-row" style={ROW_STYLE}>
+          <div
+            className="docx-find-replace-dialog-input-group"
+            style={searchFocused ? INPUT_GROUP_FOCUS_STYLE : INPUT_GROUP_STYLE}
           >
-            &times;
-          </button>
-        </div>
-
-        {/* Body */}
-        <div className="docx-find-replace-dialog-body" style={DIALOG_BODY_STYLE}>
-          {/* Find row */}
-          <div className="docx-find-replace-dialog-row" style={ROW_STYLE}>
-            <label htmlFor="find-text" style={LABEL_STYLE}>
-              {t('dialogs.findReplace.findLabel')}
-            </label>
             <input
               ref={searchInputRef}
               id="find-text"
               type="text"
               className="docx-find-replace-dialog-input"
-              style={searchFocused ? INPUT_FOCUS_STYLE : INPUT_STYLE}
+              style={INPUT_STYLE}
               value={searchText}
               onChange={handleSearchChange}
               onKeyDown={handleSearchKeyDown}
@@ -605,132 +558,124 @@ export function FindReplaceDialog({
               placeholder={t('dialogs.findReplace.findPlaceholder')}
               aria-label={t('dialogs.findReplace.findAriaLabel')}
             />
-            <div style={{ display: 'flex', gap: '4px' }}>
-              <button
-                type="button"
-                className="docx-find-replace-dialog-nav"
-                style={hasMatches ? NAV_BUTTON_STYLE : NAV_BUTTON_DISABLED_STYLE}
-                onClick={handleFindPrevious}
-                disabled={!hasMatches}
-                aria-label={t('dialogs.findReplace.findPrevious')}
-                title={t('dialogs.findReplace.findPreviousTitle')}
-              >
-                <ChevronUpIcon />
-              </button>
-              <button
-                type="button"
-                className="docx-find-replace-dialog-nav"
-                style={hasMatches ? NAV_BUTTON_STYLE : NAV_BUTTON_DISABLED_STYLE}
-                onClick={handleFindNext}
-                disabled={!hasMatches}
-                aria-label={t('dialogs.findReplace.findNext')}
-                title={t('dialogs.findReplace.findNextTitle')}
-              >
-                <ChevronDownIcon />
-              </button>
-            </div>
           </div>
 
-          {/* Status line */}
-          {hasMatches && (
-            <div className="docx-find-replace-dialog-status" style={STATUS_STYLE}>
-              {t('dialogs.findReplace.matchCount', {
-                current: result.currentIndex + 1,
-                total: result.totalCount,
-              })}
-            </div>
-          )}
-          {noMatches && (
-            <div className="docx-find-replace-dialog-status" style={NO_RESULTS_STYLE}>
-              {t('dialogs.findReplace.noResults')}
-            </div>
-          )}
+          <button
+            type="button"
+            className="docx-find-replace-dialog-icon-btn"
+            style={matchCase ? ICON_BUTTON_ACTIVE_STYLE : ICON_BUTTON_STYLE}
+            onClick={() => setMatchCase((prev) => !prev)}
+            aria-pressed={matchCase}
+            title={t('dialogs.findReplace.matchCase')}
+            aria-label={t('dialogs.findReplace.matchCase')}
+          >
+            Aa
+          </button>
+          <button
+            type="button"
+            className="docx-find-replace-dialog-icon-btn"
+            style={matchWholeWord ? ICON_BUTTON_ACTIVE_STYLE : ICON_BUTTON_STYLE}
+            onClick={() => setMatchWholeWord((prev) => !prev)}
+            aria-pressed={matchWholeWord}
+            title={t('dialogs.findReplace.wholeWords')}
+            aria-label={t('dialogs.findReplace.wholeWords')}
+          >
+            W
+          </button>
 
-          {/* Replace row (togglable) */}
-          {showReplace && (
-            <>
-              <div className="docx-find-replace-dialog-row" style={ROW_STYLE}>
-                <label htmlFor="replace-text" style={LABEL_STYLE}>
-                  {t('dialogs.findReplace.replaceLabel')}
-                </label>
-                <input
-                  ref={replaceInputRef}
-                  id="replace-text"
-                  type="text"
-                  className="docx-find-replace-dialog-input"
-                  style={replaceFocused ? INPUT_FOCUS_STYLE : INPUT_STYLE}
-                  value={replaceText}
-                  onChange={(e) => setReplaceText(e.target.value)}
-                  onKeyDown={handleReplaceKeyDown}
-                  onFocus={() => setReplaceFocused(true)}
-                  onBlur={() => setReplaceFocused(false)}
-                  placeholder={t('dialogs.findReplace.replacePlaceholder')}
-                  aria-label={t('dialogs.findReplace.replaceAriaLabel')}
-                />
-                <div style={BUTTON_CONTAINER_STYLE}>
-                  <button
-                    type="button"
-                    className="docx-find-replace-dialog-button"
-                    style={hasMatches ? BUTTON_BASE_STYLE : BUTTON_DISABLED_STYLE}
-                    onClick={handleReplace}
-                    disabled={!hasMatches}
-                    title={t('dialogs.findReplace.replaceCurrentTitle')}
-                  >
-                    {t('dialogs.findReplace.replaceButton')}
-                  </button>
-                  <button
-                    type="button"
-                    className="docx-find-replace-dialog-button"
-                    style={hasMatches ? BUTTON_BASE_STYLE : BUTTON_DISABLED_STYLE}
-                    onClick={handleReplaceAll}
-                    disabled={!hasMatches}
-                    title={t('dialogs.findReplace.replaceAllTitle')}
-                  >
-                    {t('dialogs.findReplace.replaceAllButton')}
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
+          <button
+            type="button"
+            className="docx-find-replace-dialog-nav"
+            style={hasMatches ? NAV_BUTTON_STYLE : NAV_BUTTON_DISABLED_STYLE}
+            onClick={handleFindPrevious}
+            disabled={!hasMatches}
+            aria-label={t('dialogs.findReplace.findPrevious')}
+            title={t('dialogs.findReplace.findPreviousTitle')}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className="docx-find-replace-dialog-nav"
+            style={hasMatches ? NAV_BUTTON_STYLE : NAV_BUTTON_DISABLED_STYLE}
+            onClick={handleFindNext}
+            disabled={!hasMatches}
+            aria-label={t('dialogs.findReplace.findNext')}
+            title={t('dialogs.findReplace.findNextTitle')}
+          >
+            ↓
+          </button>
 
-          {/* Options */}
-          <div className="docx-find-replace-dialog-options" style={OPTIONS_CONTAINER_STYLE}>
-            <label className="docx-find-replace-dialog-option" style={CHECKBOX_LABEL_STYLE}>
-              <input
-                type="checkbox"
-                style={CHECKBOX_STYLE}
-                checked={matchCase}
-                onChange={(e) => setMatchCase(e.target.checked)}
-              />
-              {t('dialogs.findReplace.matchCase')}
-            </label>
-            <label className="docx-find-replace-dialog-option" style={CHECKBOX_LABEL_STYLE}>
-              <input
-                type="checkbox"
-                style={CHECKBOX_STYLE}
-                checked={matchWholeWord}
-                onChange={(e) => setMatchWholeWord(e.target.checked)}
-              />
-              {t('dialogs.findReplace.wholeWords')}
-            </label>
-            {!showReplace && (
-              <button
-                type="button"
-                style={{
-                  ...CHECKBOX_LABEL_STYLE,
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  color: 'var(--doc-link)',
-                  padding: 0,
-                }}
-                onClick={toggleReplaceMode}
-              >
-                {t('dialogs.findReplace.toggleReplace')}
-              </button>
-            )}
-          </div>
+          <span className="docx-find-replace-dialog-status" style={COUNTER_STYLE}>
+            {statusText}
+          </span>
+
+          <button
+            type="button"
+            className="docx-find-replace-dialog-toggle"
+            style={TOGGLE_BUTTON_STYLE}
+            onClick={toggleReplaceMode}
+            title={t('dialogs.findReplace.toggleReplace')}
+            aria-label={t('dialogs.findReplace.toggleReplace')}
+            aria-expanded={showReplace}
+          >
+            {showReplace ? '▼' : '▶'}
+          </button>
+          <button
+            type="button"
+            className="docx-find-replace-dialog-close"
+            style={CLOSE_BUTTON_STYLE}
+            onClick={onClose}
+            aria-label={t('common.closeDialog')}
+            title={t('common.closeDialog')}
+          >
+            ×
+          </button>
         </div>
+
+        {showReplace && (
+          <div className="docx-find-replace-dialog-row" style={ROW_STYLE}>
+            <div
+              className="docx-find-replace-dialog-input-group"
+              style={replaceFocused ? INPUT_GROUP_FOCUS_STYLE : INPUT_GROUP_STYLE}
+            >
+              <input
+                ref={replaceInputRef}
+                id="replace-text"
+                type="text"
+                className="docx-find-replace-dialog-input"
+                style={INPUT_STYLE}
+                value={replaceText}
+                onChange={(e) => setReplaceText(e.target.value)}
+                onKeyDown={handleReplaceKeyDown}
+                onFocus={() => setReplaceFocused(true)}
+                onBlur={() => setReplaceFocused(false)}
+                placeholder={t('dialogs.findReplace.replacePlaceholder')}
+                aria-label={t('dialogs.findReplace.replaceAriaLabel')}
+              />
+            </div>
+            <button
+              type="button"
+              className="docx-find-replace-dialog-action"
+              style={hasMatches ? ACTION_BUTTON_STYLE : ACTION_BUTTON_DISABLED_STYLE}
+              onClick={handleReplace}
+              disabled={!hasMatches}
+              title={t('dialogs.findReplace.replaceCurrentTitle')}
+            >
+              {t('dialogs.findReplace.replaceButton')}
+            </button>
+            <button
+              type="button"
+              className="docx-find-replace-dialog-action"
+              style={hasMatches ? ACTION_BUTTON_STYLE : ACTION_BUTTON_DISABLED_STYLE}
+              onClick={handleReplaceAll}
+              disabled={!hasMatches}
+              title={t('dialogs.findReplace.replaceAllTitle')}
+            >
+              {t('dialogs.findReplace.replaceAllButton')}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

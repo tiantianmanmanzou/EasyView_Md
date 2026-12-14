@@ -2,22 +2,21 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import type { FileViewerHandle, FileViewerProps, ViewerOptions, ViewerState } from '@file-viewer/react-full';
 import type { PreviewDescriptor } from '@easyview/contracts';
-import { EASYVIEW_THEME_PALETTE } from '@easyview/contracts';
+import { clampThemeDepth, EASYVIEW_THEME_PALETTE, resolveThemeDepthColors } from '@easyview/contracts';
 import { getLocale } from '@easyview/contracts/i18n';
 import { usePreviewAssets } from '../assets';
 import {
-  PREVIEW_THEME_ICONS,
   createLocalPreviewThemeStorage,
   cyclePreviewThemeMode,
   previewThemeCssVars,
-  previewThemeTitle,
   previewThemeToViewerTheme,
   resolvePreviewThemeMode,
   useLiftPreviewThemeSurface,
   type PreviewThemeMode,
   type PreviewThemeStorage,
 } from '../theme';
-import { revokeSameOriginWorkerUrl, toSameOriginWorkerUrl } from '../workers/sameOriginWorker';
+import { ThemeDepthControl } from '../ThemeDepthControl';
+import { revokeSameOriginWorkerUrl, toPatchedPptxWorkerUrl, toSameOriginWorkerUrl } from '../workers/sameOriginWorker';
 import { tPreview } from '../preview.i18n';
 import { useToolbarPinned } from '../useToolbarPinned';
 import { PreviewAppearanceContext } from '../appearanceContext';
@@ -217,6 +216,12 @@ async function loadUniversalFileViewer(assetBaseUrl: string): Promise<React.Comp
 }
 
 const STABLE_TOOLBAR_FLAG = '__easyviewStableToolbar';
+const CHROME_SLOT_REF = '__easyviewToolbarChrome';
+
+type StabilizedToolbar = HTMLElement & {
+  [STABLE_TOOLBAR_FLAG]?: boolean;
+  [CHROME_SLOT_REF]?: HTMLElement;
+};
 
 function fileViewerToolbarSignature(nodes: readonly Node[]): string {
   return nodes.map((node) => {
@@ -234,12 +239,38 @@ function fileViewerToolbarSignature(nodes: readonly Node[]): string {
   }).join('\u0002');
 }
 
+function rememberToolbarChrome(toolbar: StabilizedToolbar, chrome: HTMLElement | null): void {
+  if (chrome) toolbar[CHROME_SLOT_REF] = chrome;
+}
+
+function trailingToolbarChrome(toolbar: StabilizedToolbar): HTMLElement | null {
+  const live = toolbar.querySelector<HTMLElement>('[data-easyview-toolbar-slot="chrome"]');
+  if (live) {
+    rememberToolbarChrome(toolbar, live);
+    return live;
+  }
+  return toolbar[CHROME_SLOT_REF] ?? null;
+}
+
+function ensureToolbarChromeTrailing(
+  toolbar: StabilizedToolbar,
+  appendChild: typeof toolbar.appendChild,
+): void {
+  const chrome = trailingToolbarChrome(toolbar);
+  if (!chrome) return;
+  rememberToolbarChrome(toolbar, chrome);
+  if (chrome.parentElement !== toolbar || toolbar.lastElementChild !== chrome) {
+    appendChild.call(toolbar, chrome);
+  }
+}
+
 /**
  * @file-viewer rebuilds the whole toolbar DOM on every notifyState (including PDF
  * scroll / view-state-change). Coalesce no-op rebuilds so the strip does not flash.
+ * EasyView chrome (theme) is always re-appended after any rebuild path.
  */
-function stabilizeFileViewerToolbar(toolbar: HTMLElement): void {
-  const flagged = toolbar as HTMLElement & { [STABLE_TOOLBAR_FLAG]?: boolean };
+export function stabilizeFileViewerToolbar(toolbar: HTMLElement): void {
+  const flagged = toolbar as StabilizedToolbar;
   if (flagged[STABLE_TOOLBAR_FLAG]) return;
   flagged[STABLE_TOOLBAR_FLAG] = true;
 
@@ -251,7 +282,10 @@ function stabilizeFileViewerToolbar(toolbar: HTMLElement): void {
 
   toolbar.replaceChildren = ((...nodes: Array<Node | string>) => {
     if (nodes.length > 0) {
+      // Capture before wipe — non-empty replaceChildren detaches our chrome slot.
+      rememberToolbarChrome(flagged, trailingToolbarChrome(flagged));
       nativeReplaceChildren(...nodes);
+      ensureToolbarChromeTrailing(flagged, nativeAppendChild);
       return;
     }
 
@@ -264,6 +298,7 @@ function stabilizeFileViewerToolbar(toolbar: HTMLElement): void {
           node instanceof HTMLElement
           && node.getAttribute('data-easyview-toolbar-slot') === 'chrome'
         ) {
+          rememberToolbarChrome(flagged, node);
           return nativeAppendChild(node);
         }
         collected.push(node);
@@ -274,20 +309,21 @@ function stabilizeFileViewerToolbar(toolbar: HTMLElement): void {
         toolbar.appendChild = nativeAppendChild;
         collecting = false;
         const signature = fileViewerToolbarSignature(collected);
-        const chrome = toolbar.querySelector('[data-easyview-toolbar-slot="chrome"]');
+        const chrome = trailingToolbarChrome(flagged);
 
         if (lastSignature !== null && signature === lastSignature) {
           collected = [];
-          if (chrome && toolbar.lastElementChild !== chrome) {
-            nativeAppendChild(chrome);
-          }
+          if (chrome) ensureToolbarChromeTrailing(flagged, nativeAppendChild);
           return;
         }
 
         lastSignature = signature;
         nativeReplaceChildren(...collected);
         collected = [];
-        if (chrome) nativeAppendChild(chrome);
+        if (chrome) {
+          rememberToolbarChrome(flagged, chrome);
+          nativeAppendChild(chrome);
+        }
       });
     }
   }) as typeof toolbar.replaceChildren;
@@ -332,10 +368,9 @@ function useFileViewerToolbarChromeSlot(
       const root = rootRef.current;
       if (!root) return;
       const toolbar = root.querySelector('.file-viewer-web-toolbar') as HTMLElement | null;
-      if (!toolbar || toolbar.hidden) return;
+      if (!toolbar) return;
 
-      stabilizeFileViewerToolbar(toolbar);
-
+      // Wire observers even while hidden so unhiding re-attaches chrome.
       if (observedToolbar !== toolbar) {
         toolbarObserver?.disconnect();
         disposeSearch?.();
@@ -351,11 +386,21 @@ function useFileViewerToolbarChromeSlot(
           disposeSearch = null;
         }
         // Sync re-append before paint — rAF left a visible gap after replaceChildren.
+        // Also watch `hidden`: attach used to bail while hidden and never recover.
         toolbarObserver = new MutationObserver(() => {
           attach();
         });
-        toolbarObserver.observe(toolbar, { childList: true });
+        toolbarObserver.observe(toolbar, {
+          childList: true,
+          attributes: true,
+          attributeFilter: ['hidden'],
+        });
       }
+
+      if (toolbar.hidden) return;
+
+      stabilizeFileViewerToolbar(toolbar);
+      rememberToolbarChrome(toolbar as StabilizedToolbar, chrome);
 
       if (chrome.parentElement !== toolbar || toolbar.lastElementChild !== chrome) {
         toolbar.appendChild(chrome);
@@ -655,7 +700,18 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
   const [themeMode, setThemeMode] = React.useState<PreviewThemeMode>(() => (
     resolvePreviewThemeMode(themeStorage, descriptor.relativePath)
   ));
-  const appearance = appearanceFromThemeMode(themeMode);
+  const [themeDepth, setThemeDepthState] = React.useState<number>(() => (
+    themeStorage.readFileThemeDepth(descriptor.relativePath, resolvePreviewThemeMode(themeStorage, descriptor.relativePath))
+  ));
+  const depthColors = resolveThemeDepthColors(themeMode, themeDepth);
+  const appearance = {
+    ...appearanceFromThemeMode(themeMode),
+    background: depthColors.background,
+    panelBackground: depthColors.panelBackground,
+    foreground: depthColors.foreground,
+    textColor: depthColors.foreground,
+    accent: depthColors.foreground,
+  };
   const pageSelector = DOCUMENT_PAGE_SELECTORS[descriptor.route] ?? null;
   const statusBar = pageSelector !== null;
   /** CSV/xls/ods: same bottom zoom + 总行数 chrome as editable Excel (inside excel-wrapper). */
@@ -761,7 +817,7 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
   const toolbarChrome = useFileViewerToolbarChromeSlot(rootRef, !!Viewer, !!assets.compactToolbars);
   const overlayHost = useRenderedElement(rootRef, Viewer && overlay ? overlay.target : null);
   const excelFooterZoomSlot = useExcelWrapperFooterZoomSlot(rootRef, spreadsheetChrome && !!Viewer);
-  useLiftPreviewThemeSurface(themeMode);
+  useLiftPreviewThemeSurface(themeMode, themeDepth);
   usePptxThumbnails(rootRef, needsPptxWorker && !!Viewer && !!pptxWorkerUrl, descriptor.contentUrl, descriptor.fileName);
   usePdfOutlineFirst(rootRef, descriptor.route === 'pdf' && !!Viewer);
   usePdfPageNavEnhance(rootRef, descriptor.route === 'pdf' && !!Viewer);
@@ -770,13 +826,17 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
   usePreviewSidebarResize(rootRef, !!Viewer && (descriptor.route === 'pdf' || descriptor.route === 'powerpoint' || descriptor.route === 'word' || extension(descriptor.fileName) === '.xmind'));
 
   React.useEffect(() => {
-    setThemeMode(resolvePreviewThemeMode(themeStorage, descriptor.relativePath));
+    const mode = resolvePreviewThemeMode(themeStorage, descriptor.relativePath);
+    setThemeMode(mode);
+    setThemeDepthState(themeStorage.readFileThemeDepth(descriptor.relativePath, mode));
   }, [descriptor.relativePath, themeStorage]);
 
   React.useEffect(() => {
     const refreshProductDefault = () => {
       if (themeStorage.readFileTheme(descriptor.relativePath)) return;
-      setThemeMode(themeStorage.getProductTheme());
+      const mode = themeStorage.getProductTheme();
+      setThemeMode(mode);
+      setThemeDepthState(themeStorage.readFileThemeDepth(descriptor.relativePath, mode));
     };
     window.addEventListener('inlinemd:themeChanged', refreshProductDefault);
     window.addEventListener('easyview:productThemeChanged', refreshProductDefault);
@@ -805,7 +865,7 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
     void (async () => {
       try {
         const rawUrl = new URL('vendor/pptx/pptx.worker.js', assets.fileViewerAssetBaseUrl).href;
-        created = await toSameOriginWorkerUrl(rawUrl);
+        created = await toPatchedPptxWorkerUrl(rawUrl);
         if (disposed) {
           revokeSameOriginWorkerUrl(created);
           return;
@@ -854,9 +914,16 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
     setThemeMode((current) => {
       const next = cyclePreviewThemeMode(current);
       themeStorage.writeFileTheme(descriptor.relativePath, next);
+      setThemeDepthState(themeStorage.readFileThemeDepth(descriptor.relativePath, next));
       return next;
     });
   }, [descriptor.relativePath, themeStorage]);
+
+  const setThemeDepth = React.useCallback((depth: number) => {
+    const next = clampThemeDepth(depth);
+    setThemeDepthState(next);
+    themeStorage.writeFileThemeDepth(descriptor.relativePath, themeMode, next);
+  }, [descriptor.relativePath, themeMode, themeStorage]);
 
   if (error) return h(ViewerError, { error });
   if (!Viewer || (needsPptxWorker && !pptxWorkerUrl)) return loadingElement(loadingLabel);
@@ -898,7 +965,7 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
       : {}),
   };
   const viewerVars = {
-    ...previewThemeCssVars(themeMode),
+    ...previewThemeCssVars(themeMode, themeDepth),
   } as React.CSSProperties;
   const style = {
     height: '100%',
@@ -912,14 +979,11 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
         h(React.Fragment, null,
           toolbarExtra,
           twoPage && statusBar ? h(TwoPageButton, { on: spread, onToggle: toggleTwoPage }) : null,
-          h('button', {
-            type: 'button',
-            className: 'preview-chrome-btn preview-chrome-btn--icon preview-toolbar-theme',
-            title: previewThemeTitle(themeMode),
-            'aria-label': previewThemeTitle(themeMode),
-            'data-mode': themeMode,
-            onClick: cycleTheme,
-            dangerouslySetInnerHTML: { __html: PREVIEW_THEME_ICONS[themeMode] },
+          h(ThemeDepthControl, {
+            themeMode,
+            depth: themeDepth,
+            onCycleTheme: cycleTheme,
+            onDepthChange: setThemeDepth,
           }),
           !assets.compactToolbars && h('button', {
             type: 'button',

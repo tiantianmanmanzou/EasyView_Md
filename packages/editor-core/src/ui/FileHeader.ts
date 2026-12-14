@@ -3,8 +3,20 @@
  * Extracted from index.ts as a standalone UI component.
  */
 
-import { nextEasyViewThemeMode, type EditorHostCapabilities, type EasyViewThemeMode as ThemeModeName } from '@easyview/contracts';
-import { applyEditorAppearance, EditorAppearanceStore, type EditorAppearanceState, type EasyViewAccentTheme } from './EditorAppearance';
+import {
+  clampThemeDepth,
+  nextEasyViewThemeMode,
+  themeDepthDeltaFromWheel,
+  type EditorHostCapabilities,
+  type EasyViewThemeMode as ThemeModeName,
+} from '@easyview/contracts';
+import {
+  applyEditorAppearance,
+  createMemoryAppearanceStorage,
+  EditorAppearanceStore,
+  type EditorAppearanceState,
+  type EasyViewAccentTheme,
+} from './EditorAppearance';
 export type { EasyViewAccentTheme } from './EditorAppearance';
 import type { EditorToHostMessage } from '@easyview/contracts/protocol';
 import { createEditorDomContext, type EditorDomContext } from '../runtime/editorDomContext';
@@ -766,7 +778,17 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
   const defaultMode = dom.themeRoot.classList.contains('vscode-dark')
     || (!dom.themeRoot.classList.contains('vscode-light') && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
     ? 'dark' : 'light';
-  const appearance = deps.appearance ?? new EditorAppearanceStore(window.localStorage, defaultMode);
+  // Desktop injects the shell store: accent stays global, MD toolbar theme stays page-local.
+  const productAppearance = deps.appearance;
+  const appearance = productAppearance
+    ? new EditorAppearanceStore(createMemoryAppearanceStorage(), productAppearance.state.mode)
+    : new EditorAppearanceStore(window.localStorage, defaultMode);
+  if (productAppearance) {
+    appearance.setMode(productAppearance.state.mode, false);
+    appearance.setDepth(productAppearance.state.depth);
+    appearance.setAccent(productAppearance.state.accent);
+  }
+  const showAccentControl = !productAppearance;
 
   const bar = document.createElement('div');
   bar.className = 'file-header-bar';
@@ -1034,6 +1056,8 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
   themeToggleBtn.type = 'button';
 
   let depthDragging = false;
+  let depthDragRaf: number | null = null;
+  let pendingDragDepth: number | null = null;
   let suppressThemeClick = false;
   let depthCloseTimer: number | null = null;
   let suppressThemeClickTimer: number | null = null;
@@ -1061,30 +1085,69 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
   depthTrack.appendChild(depthThumb);
   depthPanel.appendChild(depthTrack);
 
-  function syncDepthThumb(): void {
-    depthThumb.style.top = `${appearance.state.depth * 100}%`;
+  function syncDepthThumb(depth = appearance.state.depth): void {
+    depthThumb.style.top = `${depth * 100}%`;
+  }
+
+  function emitAppearanceEvents(state: Readonly<EditorAppearanceState>): void {
+    const detail = { mode: state.mode, isDark: state.mode === 'dark', depth: state.depth };
+    dom.eventTarget.dispatchEvent(new CustomEvent('inlinemd:themeChanged', { detail }));
+    if (!productAppearance) window.dispatchEvent(new CustomEvent('easyview:productThemeChanged', { detail }));
+  }
+
+  function cancelDepthDragRaf(): void {
+    if (depthDragRaf == null) return;
+    window.cancelAnimationFrame(depthDragRaf);
+    depthDragRaf = null;
+  }
+
+  /** Live preview while dragging: thumb immediate, theme colors at most once per frame, events deferred to pointerup. */
+  function scheduleDepthDragPreview(depth: number): void {
+    const next = clampThemeDepth(depth);
+    syncDepthThumb(next);
+    pendingDragDepth = next;
+    if (depthDragRaf != null) return;
+    depthDragRaf = window.requestAnimationFrame(() => {
+      depthDragRaf = null;
+      if (destroyed || pendingDragDepth == null) return;
+      const depth = pendingDragDepth;
+      pendingDragDepth = null;
+      appearance.setDepth(depth, false);
+    });
   }
 
   function applyThemeDepth(depth: number): void {
-    appearance.setDepth(depth);
+    if (depthDragging) {
+      scheduleDepthDragPreview(depth);
+      return;
+    }
+    appearance.setDepth(clampThemeDepth(depth));
   }
+
+  let syncAccentTheme: ((theme: EasyViewAccentTheme) => void) | undefined;
 
   function renderAppearance(state: Readonly<EditorAppearanceState>): void {
     applyEditorAppearance(dom.themeRoot, state);
-    if (!deps.appearance) document.documentElement.dataset.easyviewTheme = state.mode;
+    if (!productAppearance) document.documentElement.dataset.easyviewTheme = state.mode;
     themeToggleBtn.classList.toggle('active', state.mode !== 'light');
     setTitleWithShortcut(themeToggleBtn, THEME_TITLES[state.mode], 'toggleTheme');
-    themeToggleBtn.innerHTML = THEME_ICONS[state.mode];
-    syncDepthThumb();
-    syncAccentTheme(state.accent);
-    const detail = { mode: state.mode, isDark: state.mode === 'dark', depth: state.depth };
-    dom.eventTarget.dispatchEvent(new CustomEvent('inlinemd:themeChanged', { detail }));
-    if (!deps.appearance) window.dispatchEvent(new CustomEvent('easyview:productThemeChanged', { detail }));
+    if (themeToggleBtn.dataset.themeMode !== state.mode) {
+      themeToggleBtn.dataset.themeMode = state.mode;
+      themeToggleBtn.innerHTML = THEME_ICONS[state.mode];
+    }
+    syncDepthThumb(state.depth);
+    syncAccentTheme?.(state.accent);
+    // Depth drag previews colors without waking TerminalModal / layout listeners every pointermove.
+    if (depthDragging) return;
+    emitAppearanceEvents(state);
   }
 
   function applyThemeMode(mode: ThemeMode, options?: { notifyHost?: boolean }): void {
     appearance.setMode(mode);
-    if (options?.notifyHost !== false) postMessage({ type: 'productThemeChanged', mode });
+    // Page-local MD theme must not rewrite the Desktop shell / View-menu product theme.
+    if (!productAppearance && options?.notifyHost !== false) {
+      postMessage({ type: 'productThemeChanged', mode });
+    }
   }
 
   function depthFromClientY(clientY: number): number {
@@ -1116,17 +1179,24 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
 
   function onDepthPointerMove(event: PointerEvent): void {
     if (!depthDragging) return;
-    applyThemeDepth(depthFromClientY(event.clientY));
+    scheduleDepthDragPreview(depthFromClientY(event.clientY));
   }
 
   function onDepthPointerUp(event: PointerEvent): void {
     if (!depthDragging) return;
+    const finalDepth = clampThemeDepth(pendingDragDepth ?? appearance.state.depth);
+    cancelDepthDragRaf();
+    pendingDragDepth = null;
+    const depthChanged = appearance.state.depth !== finalDepth;
     depthDragging = false;
     themeWrap.classList.remove('depth-dragging');
     depthThumb.releasePointerCapture?.(event.pointerId);
     window.removeEventListener('pointermove', onDepthPointerMove);
     window.removeEventListener('pointerup', onDepthPointerUp);
     window.removeEventListener('pointercancel', onDepthPointerUp);
+    // Persist once; notify/emit only when setDepth actually updates (else emit the deferred drag end).
+    appearance.setDepth(finalDepth, true);
+    if (!depthChanged) emitAppearanceEvents(appearance.state);
     // Prevent the trailing click from cycling theme after a drag.
     suppressThemeClick = true;
     if (suppressThemeClickTimer != null) window.clearTimeout(suppressThemeClickTimer);
@@ -1168,6 +1238,12 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
 
   themeWrap.addEventListener('pointerenter', openDepthPanel);
   themeWrap.addEventListener('pointerleave', scheduleCloseDepthPanel);
+  themeWrap.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    openDepthPanel();
+    applyThemeDepth(clampThemeDepth(appearance.state.depth + themeDepthDeltaFromWheel(event.deltaY, event.deltaX)));
+  }, { passive: false });
 
   themeToggleBtn.addEventListener('click', (event) => {
     if (suppressThemeClick) {
@@ -1253,70 +1329,79 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
   syncChangeMarkerVisibilityButton(changeMarkerVisibility);
   rightGroup.appendChild(changeMarkerVisibilityBtn);
 
-  const accentWrap = document.createElement('div');
-  accentWrap.className = 'file-header-export-wrapper file-header-accent-wrap';
-  const accentSelect = document.createElement('button');
-  accentSelect.type = 'button';
-  accentSelect.className = 'file-header-accent-select';
-  accentSelect.title = tFileHeader('accent.choose');
-  const accentLabel = document.createElement('span');
-  accentSelect.appendChild(accentLabel);
-  accentSelect.insertAdjacentHTML(
-    'beforeend',
-    '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'
-  );
-  const accentMenu = document.createElement('div');
-  accentMenu.className = 'file-header-dropdown file-header-accent-menu';
-  const accentOptionEls = new Map<EasyViewAccentTheme, HTMLButtonElement>();
-  const accentThemeColors: Record<Exclude<EasyViewAccentTheme, 'default'>, { light: string; gray: string; dark: string }> = {
-    blue: { light: '#2563eb', gray: '#2563eb', dark: '#60a5fa' },
-    orangeRed: { light: '#ea580c', gray: '#ea580c', dark: '#fb923c' },
-    green: { light: '#15803d', gray: '#15803d', dark: '#4ade80' },
-    purple: { light: '#7c3aed', gray: '#7c3aed', dark: '#a78bfa' },
-    cherryRed: { light: '#a6113a', gray: '#a6113a', dark: '#ff1f4f' },
-  };
-  function accentOptionColor(theme: EasyViewAccentTheme): string {
-    if (theme === 'default') return '';
-    return accentThemeColors[theme][appearance.state.mode];
-  }
-  function syncAccentTheme(theme: EasyViewAccentTheme) {
-    const selected = accentThemes.find((item) => item.value === theme) ?? accentThemes[0];
-    accentLabel.textContent = selected.label;
-    const selectedColor = accentOptionColor(theme);
-    // Desktop toolbar styles force control colours with !important.
-    if (selectedColor) accentLabel.style.setProperty('color', selectedColor, 'important');
-    else accentLabel.style.removeProperty('color');
-    for (const item of accentThemes) {
-      const optionEl = accentOptionEls.get(item.value);
-      if (!optionEl) continue;
-      optionEl.classList.toggle('active', item.value === theme);
-      optionEl.style.color = accentOptionColor(item.value);
+  let accentWrap: HTMLElement | null = null;
+  let accentMenu: HTMLElement | null = null;
+  if (showAccentControl) {
+    accentWrap = document.createElement('div');
+    accentWrap.className = 'file-header-export-wrapper file-header-accent-wrap';
+    const accentSelect = document.createElement('button');
+    accentSelect.type = 'button';
+    accentSelect.className = 'file-header-accent-select';
+    accentSelect.title = tFileHeader('accent.choose');
+    const accentLabel = document.createElement('span');
+    accentSelect.appendChild(accentLabel);
+    accentSelect.insertAdjacentHTML(
+      'beforeend',
+      '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'
+    );
+    accentMenu = document.createElement('div');
+    accentMenu.className = 'file-header-dropdown file-header-accent-menu';
+    const accentOptionEls = new Map<EasyViewAccentTheme, HTMLButtonElement>();
+    const accentThemeColors: Record<Exclude<EasyViewAccentTheme, 'default'>, { light: string; gray: string; dark: string }> = {
+      blue: { light: '#2563eb', gray: '#2563eb', dark: '#60a5fa' },
+      orangeRed: { light: '#ea580c', gray: '#ea580c', dark: '#fb923c' },
+      green: { light: '#15803d', gray: '#15803d', dark: '#4ade80' },
+      purple: { light: '#7c3aed', gray: '#7c3aed', dark: '#a78bfa' },
+      cherryRed: { light: '#a6113a', gray: '#a6113a', dark: '#ff1f4f' },
+    };
+    const accentOptionColor = (theme: EasyViewAccentTheme): string => {
+      if (theme === 'default') return '';
+      return accentThemeColors[theme][appearance.state.mode];
+    };
+    syncAccentTheme = (theme: EasyViewAccentTheme) => {
+      const selected = accentThemes.find((item) => item.value === theme) ?? accentThemes[0];
+      accentLabel.textContent = selected.label;
+      const selectedColor = accentOptionColor(theme);
+      // Desktop toolbar styles force control colours with !important.
+      if (selectedColor) accentLabel.style.setProperty('color', selectedColor, 'important');
+      else accentLabel.style.removeProperty('color');
+      for (const item of accentThemes) {
+        const optionEl = accentOptionEls.get(item.value);
+        if (!optionEl) continue;
+        optionEl.classList.toggle('active', item.value === theme);
+        optionEl.style.color = accentOptionColor(item.value);
+      }
+    };
+    for (const theme of accentThemes) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'file-header-dropdown-item file-header-accent-option';
+      option.dataset.value = theme.value;
+      option.textContent = theme.label;
+      option.addEventListener('click', (event) => {
+        event.stopPropagation();
+        appearance.setAccent(theme.value);
+        accentMenu?.classList.remove('open');
+      });
+      accentOptionEls.set(theme.value, option);
+      accentMenu.appendChild(option);
     }
-  }
-  for (const theme of accentThemes) {
-    const option = document.createElement('button');
-    option.type = 'button';
-    option.className = 'file-header-dropdown-item file-header-accent-option';
-    option.dataset.value = theme.value;
-    option.textContent = theme.label;
-    option.addEventListener('click', (event) => {
+    accentSelect.addEventListener('click', (event) => {
       event.stopPropagation();
-      appearance.setAccent(theme.value);
-      accentMenu.classList.remove('open');
+      exportDropdown.classList.remove('open');
+      accentMenu?.classList.toggle('open');
     });
-    accentOptionEls.set(theme.value, option);
-    accentMenu.appendChild(option);
+    accentWrap.appendChild(accentSelect);
+    accentWrap.appendChild(accentMenu);
+    rightGroup.appendChild(accentWrap);
   }
-  accentSelect.addEventListener('click', (event) => {
-    event.stopPropagation();
-    exportDropdown.classList.remove('open');
-    accentMenu.classList.toggle('open');
-  });
   const appearanceSubscription = appearance.subscribe(renderAppearance);
+  const productSubscription = productAppearance?.subscribe((state) => {
+    if (appearance.state.mode !== state.mode) appearance.setMode(state.mode, false);
+    if (appearance.state.depth !== state.depth) appearance.setDepth(state.depth);
+    if (appearance.state.accent !== state.accent) appearance.setAccent(state.accent);
+  });
   renderAppearance(appearance.state);
-  accentWrap.appendChild(accentSelect);
-  accentWrap.appendChild(accentMenu);
-  rightGroup.appendChild(accentWrap);
 
   const settingsBtn = document.createElement('button');
   settingsBtn.className = 'file-header-btn';
@@ -1555,7 +1640,7 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
     if (e.key === 'Escape') {
       moreMenu?.classList.remove('open');
       exportDropdown.classList.remove('open');
-      accentMenu.classList.remove('open');
+      accentMenu?.classList.remove('open');
       closeShortcutModal();
       if (!commitModalBusy) commitBackdrop.classList.remove('open');
     }
@@ -1565,7 +1650,7 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
   // Toggle dropdown on button click
   exportBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    accentMenu.classList.remove('open');
+    accentMenu?.classList.remove('open');
     exportDropdown.classList.toggle('open');
   });
 
@@ -1573,7 +1658,7 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
   const onDocumentClick = (): void => {
     moreMenu?.classList.remove('open');
     exportDropdown.classList.remove('open');
-    accentMenu.classList.remove('open');
+    accentMenu?.classList.remove('open');
   };
   dom.root.addEventListener('click', onDocumentClick);
 
@@ -1632,8 +1717,9 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
       { name: 'navigate', priority: 2, items: [scrollTopBtn, scrollBottomBtn] },
       { name: 'git', priority: 5, items: [viewChangesBtn, stageBtn, commitBtn] },
       { name: 'tools', priority: 3, items: [terminalBtn, historyBtn, stickyNoteBtn, externalFollowBtn, changeMarkerVisibilityBtn] },
-      { name: 'output', priority: 6, items: [exportWrapper, themeWrap] },
-      { name: 'preferences', priority: 1, items: [accentWrap, settingsBtn] },
+      // Theme stays out of ··· (Word/Excel chrome pattern); export can still overflow.
+      { name: 'output', priority: 6, items: [exportWrapper] },
+      { name: 'preferences', priority: 1, items: accentWrap ? [accentWrap, settingsBtn] : [settingsBtn] },
     ];
     const groups = groupSpecs
       .map((spec) => {
@@ -1672,7 +1758,12 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
     moreMenu.addEventListener('click', (event) => event.stopPropagation());
     more.append(moreButton, moreMenu);
     more.hidden = true;
-    bar.append(...groups.map((group) => group.el), more);
+    // Fixed trailing chrome (theme) — same visual role as Word/Excel DocumentChromeActions.
+    const chromeTrailing = document.createElement('div');
+    chromeTrailing.className = 'file-header-group file-header-chrome-trailing';
+    chromeTrailing.dataset.group = 'chrome';
+    if (mounted.has(themeWrap)) chromeTrailing.append(themeWrap);
+    bar.append(...groups.map((group) => group.el), more, chromeTrailing);
 
     const contentWidth = (): number => {
       const style = getComputedStyle(bar);
@@ -1873,10 +1964,11 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
       applyThemeDepth(depth);
     },
     getAccentTheme() {
-      return appearance.state.accent;
+      return productAppearance?.state.accent ?? appearance.state.accent;
     },
     setAccentTheme(theme: EasyViewAccentTheme) {
-      appearance.setAccent(theme);
+      if (productAppearance) productAppearance.setAccent(theme);
+      else appearance.setAccent(theme);
     },
     openCommitModal,
 
@@ -1944,6 +2036,7 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
       if (destroyed) return;
       destroyed = true;
       appearanceSubscription.unsubscribe();
+      productSubscription?.unsubscribe();
       toolbarResizeObserver?.disconnect();
       showToolbarBtn?.remove();
       if (depthCloseTimer != null) {
@@ -1954,6 +2047,8 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
         window.clearTimeout(suppressThemeClickTimer);
         suppressThemeClickTimer = null;
       }
+      cancelDepthDragRaf();
+      pendingDragDepth = null;
       depthDragging = false;
       suppressThemeClick = false;
       window.removeEventListener('pointermove', onDepthPointerMove);

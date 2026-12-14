@@ -85,6 +85,11 @@ export type { EasyViewAccentTheme } from './ui/FileHeader';
 import type { EditorAppearanceStore } from './ui/EditorAppearance';
 export { EditorAppearanceStore, applyEditorAppearance, type EditorAppearanceState } from './ui/EditorAppearance';
 export { AI_CHAT_ICON_HTML } from './ui/aiChatIcon';
+export {
+  OVERLAY_SCROLLBAR_SCROLLING_CLASS,
+  installOverlayScrollbarReveal,
+} from './ui/overlayScrollbarReveal';
+import { installOverlayScrollbarReveal } from './ui/overlayScrollbarReveal';
 import { HistoryPanel } from './ui/HistoryPanel';
 import { createStickyNoteModal } from './ui/StickyNoteModal';
 import { createLazyTerminalModal, type TerminalAppearance } from './ui/lazyTerminalModal';
@@ -140,6 +145,7 @@ export interface EasyViewEditorInstance {
   executeCommand(command: EasyViewEditorCommand): void;
   setOutlineVisible(visible: boolean): void;
   setAiChatVisible(visible: boolean): void;
+  addWorkspaceFileRefs(relativePaths: string[]): void;
   getUiState(): EasyViewEditorUiState;
   subscribeUiState(listener: (state: EasyViewEditorUiState) => void): { unsubscribe(): void };
   setOutlineWidth(width: number): void;
@@ -204,6 +210,7 @@ let executeCommandImpl: (command: EasyViewEditorCommand) => void = () => undefin
 let pendingAiChatVisible = false;
 let isAiChatOpen = (): boolean => pendingAiChatVisible;
 let setAiChatVisibleImpl: (visible: boolean) => void = (visible) => { pendingAiChatVisible = visible; };
+let addWorkspaceFileRefsImpl: (relativePaths: string[]) => void = () => undefined;
   const getUiState = (): EasyViewEditorUiState => ({
   sourceMode: isSourceMode,
   outlineVisible: isTocVisible,
@@ -994,25 +1001,32 @@ function ensureTableWidthStyles(): void {
        slider color by default; use the normal slider color in every state so
        hovering a horizontal or vertical table scrollbar never turns it black. */
     .ProseMirror .table-scrollable {
-      scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.3)) transparent;
-      scrollbar-width: thin;
+      scrollbar-color: auto;
+      scrollbar-width: auto;
       overflow-anchor: none;
     }
 
     .ProseMirror .table-scrollable::-webkit-scrollbar {
-      width: 10px;
-      height: 10px;
+      width: 3px;
+      height: 3px;
     }
 
     .ProseMirror .table-scrollable::-webkit-scrollbar-track {
       background: transparent;
     }
 
-    .ProseMirror .table-scrollable::-webkit-scrollbar-thumb,
-    .ProseMirror .table-scrollable::-webkit-scrollbar-thumb:hover,
-    .ProseMirror .table-scrollable::-webkit-scrollbar-thumb:active {
+    .ProseMirror .table-scrollable::-webkit-scrollbar-thumb {
+      background: transparent;
+      border-radius: 2px;
+    }
+
+    .ProseMirror .table-scrollable:hover::-webkit-scrollbar-thumb,
+    .ProseMirror .table-scrollable.is-scrolling::-webkit-scrollbar-thumb,
+    .ProseMirror .table-scrollable:hover::-webkit-scrollbar-thumb:hover,
+    .ProseMirror .table-scrollable.is-scrolling::-webkit-scrollbar-thumb:hover,
+    .ProseMirror .table-scrollable:hover::-webkit-scrollbar-thumb:active,
+    .ProseMirror .table-scrollable.is-scrolling::-webkit-scrollbar-thumb:active {
       background: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.3));
-      border-radius: 5px;
     }
 
     /* A scrollable cell shows a very thin scrollbar only while the pointer is
@@ -1035,8 +1049,8 @@ function ensureTableWidthStyles(): void {
     .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content::-webkit-scrollbar,
     .ProseMirror tr[data-easyview-row-height] > td > .easyview-table-cell-content::-webkit-scrollbar,
     .ProseMirror tr[data-easyview-row-height] > th > .easyview-table-cell-content::-webkit-scrollbar {
-      width: 4px;
-      height: 4px;
+      width: 3px;
+      height: 3px;
     }
 
     .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content::-webkit-scrollbar-track,
@@ -1063,7 +1077,13 @@ function ensureTableWidthStyles(): void {
     .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb,
     .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb,
     .ProseMirror tr[data-easyview-row-height] > td > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb,
-    .ProseMirror tr[data-easyview-row-height] > th > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb {
+    .ProseMirror tr[data-easyview-row-height] > th > .easyview-table-cell-content:hover::-webkit-scrollbar-thumb,
+    .ProseMirror td[data-easyview-column-resized] > .easyview-table-cell-content.is-scrolling::-webkit-scrollbar-thumb,
+    .ProseMirror th[data-easyview-column-resized] > .easyview-table-cell-content.is-scrolling::-webkit-scrollbar-thumb,
+    .ProseMirror td[data-easyview-row-resized] > .easyview-table-cell-content.is-scrolling::-webkit-scrollbar-thumb,
+    .ProseMirror th[data-easyview-row-resized] > .easyview-table-cell-content.is-scrolling::-webkit-scrollbar-thumb,
+    .ProseMirror tr[data-easyview-row-height] > td > .easyview-table-cell-content.is-scrolling::-webkit-scrollbar-thumb,
+    .ProseMirror tr[data-easyview-row-height] > th > .easyview-table-cell-content.is-scrolling::-webkit-scrollbar-thumb {
       background: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, 0.7));
     }
 
@@ -1968,6 +1988,11 @@ function initEditor() {
     if (!host.capabilities.aiChat || aiChatPanel.isOpen() === visible) return;
     if (visible) aiChatPanel.open(); else aiChatPanel.close();
     notifyUiState();
+  };
+  addWorkspaceFileRefsImpl = (relativePaths) => {
+    if (!host.capabilities.aiChat) return;
+    setAiChatVisibleImpl(true);
+    aiChatPanel.addWorkspaceFileRefs(relativePaths);
   };
   setDocumentActiveImpl = (active) => {
     documentActive = active;
@@ -3010,6 +3035,7 @@ function initEditor() {
     executeCommand: (command: EasyViewEditorCommand) => executeCommandImpl(command),
     setOutlineVisible: (visible: boolean) => setOutlineVisibleImpl(visible),
     setAiChatVisible: (visible: boolean) => setAiChatVisibleImpl(visible),
+    addWorkspaceFileRefs: (relativePaths: string[]) => addWorkspaceFileRefsImpl(relativePaths),
     getUiState,
     subscribeUiState: (listener: (state: EasyViewEditorUiState) => void) => {
       uiStateListeners.add(listener);
@@ -3097,6 +3123,7 @@ function initEditor() {
       ensureMinimalGitChangeStyles();
       ensureEditorContentGutterStyles();
       ensureTableWidthStyles();
+      installOverlayScrollbarReveal(dom.document);
     },
   }).start();
 
@@ -3104,6 +3131,7 @@ function initEditor() {
     executeCommand: (command: EasyViewEditorCommand) => executeCommandImpl(command),
     setOutlineVisible: (visible: boolean) => setOutlineVisibleImpl(visible),
     setAiChatVisible: (visible: boolean) => setAiChatVisibleImpl(visible),
+    addWorkspaceFileRefs: (relativePaths: string[]) => addWorkspaceFileRefsImpl(relativePaths),
     getUiState,
     subscribeUiState: (listener: (state: EasyViewEditorUiState) => void) => {
       uiStateListeners.add(listener);

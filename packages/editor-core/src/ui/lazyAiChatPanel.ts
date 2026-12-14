@@ -77,6 +77,14 @@ export function createLazyAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
       suspended = next;
       panel?.setSuspended(next);
     },
+    addWorkspaceFileRefs(relativePaths: string[]): void {
+      desiredOpen = true;
+      if (panel) {
+        panel.addWorkspaceFileRefs(relativePaths);
+        return;
+      }
+      forwardAfterLoad((value) => value.addWorkspaceFileRefs(relativePaths));
+    },
     handleMessage(message: HostToEditorMessage): boolean {
       if (panel) return panel.handleMessage(message);
       // A panel that has never loaded cannot own an outbound request.

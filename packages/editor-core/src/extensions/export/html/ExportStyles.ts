@@ -308,21 +308,25 @@ body {
 
 /* Scrollbar for content card */
 .content-area::-webkit-scrollbar {
-  width: 8px;
+  width: 3px;
+  height: 3px;
 }
 .content-area::-webkit-scrollbar-track {
   background: transparent;
 }
 .content-area::-webkit-scrollbar-thumb {
-  background: var(--border-light);
-  border-radius: 4px;
+  background: transparent;
+  border-radius: 2px;
 }
-.content-area::-webkit-scrollbar-thumb:hover {
+.content-area:hover::-webkit-scrollbar-thumb {
+  background: var(--border-light);
+}
+.content-area:hover::-webkit-scrollbar-thumb:hover {
   background: var(--text-tertiary);
 }
 .content-area {
-  scrollbar-color: var(--border-light) transparent;
-  scrollbar-width: thin;
+  scrollbar-color: auto;
+  scrollbar-width: auto;
 }
 
 .document-content {
@@ -377,22 +381,25 @@ body {
 /* ─── Scrollbars ─────────────────────────────────────────────────────────── */
 
 .document-content ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 3px;
+  height: 3px;
 }
 .document-content ::-webkit-scrollbar-track {
   background: transparent;
 }
 .document-content ::-webkit-scrollbar-thumb {
-  background: var(--border-light);
-  border-radius: 3px;
+  background: transparent;
+  border-radius: 2px;
 }
-.document-content ::-webkit-scrollbar-thumb:hover {
+.document-content :hover::-webkit-scrollbar-thumb {
+  background: var(--border-light);
+}
+.document-content :hover::-webkit-scrollbar-thumb:hover {
   background: var(--text-tertiary);
 }
 .document-content * {
-  scrollbar-color: var(--border-light) transparent;
-  scrollbar-width: thin;
+  scrollbar-color: auto;
+  scrollbar-width: auto;
 }
 
 /* ─── TOC Sidebar ────────────────────────────────────────────────────────── */
@@ -411,18 +418,22 @@ body {
 }
 
 .toc-sidebar::-webkit-scrollbar {
-  width: 6px;
+  width: 3px;
+  height: 3px;
 }
 .toc-sidebar::-webkit-scrollbar-track {
   background: transparent;
 }
 .toc-sidebar::-webkit-scrollbar-thumb {
-  background: var(--border-light);
-  border-radius: 3px;
+  background-color: transparent;
+  border-radius: 2px;
+}
+.toc-sidebar:hover::-webkit-scrollbar-thumb {
+  background-color: var(--border-light);
 }
 .toc-sidebar {
-  scrollbar-color: var(--border-light) transparent;
-  scrollbar-width: thin;
+  scrollbar-color: auto;
+  scrollbar-width: auto;
 }
 
 .toc-sidebar.hidden {

@@ -48,6 +48,10 @@ module.exports = {
     asar: { unpack: '**/node_modules/node-pty/**/*' },
     prune: false,
     ignore: shouldIgnore,
+    // Offline/local package: prefer a pre-downloaded Electron zip when network to GitHub fails.
+    ...(process.env.EASYVIEW_ELECTRON_ZIP_DIR
+      ? { electronZipDir: process.env.EASYVIEW_ELECTRON_ZIP_DIR }
+      : {}),
     extraResource: [
       path.resolve(appDir, 'resources/java-decompiler'),
     ],

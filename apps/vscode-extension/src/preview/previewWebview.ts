@@ -241,6 +241,7 @@ function createExtensionPreviewThemeStorage(
 ): PreviewThemeStorage {
   let currentProduct = productTheme;
   const fileThemes = new Map<string, PreviewThemeMode>();
+  const fileDepths = new Map<string, number>();
   if (fileTheme) fileThemes.set(relativePath, fileTheme);
 
   window.addEventListener('message', (event) => {
@@ -260,6 +261,10 @@ function createExtensionPreviewThemeStorage(
     writeFileTheme: (path, mode) => {
       fileThemes.set(path, mode);
       vscode?.postMessage({ type: 'writePreviewFileTheme', relativePath: path, mode });
+    },
+    readFileThemeDepth: (path, mode) => fileDepths.get(`${mode}:${path}`) ?? 0.5,
+    writeFileThemeDepth: (path, mode, depth) => {
+      fileDepths.set(`${mode}:${path}`, depth);
     },
   };
 }

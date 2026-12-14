@@ -60,9 +60,14 @@ function ensureStyles(): void {
     /* #editor-scroll-area sets scrollbar-color, which is inherited and makes Chromium draw the
        15px standard scrollbar and ignore ::-webkit-scrollbar. Reset it so the vertical bar can
        be 20% of that width (3px). */
-    .easyview-table-cell-popup { scrollbar-color:auto; }
+    .easyview-table-cell-popup { scrollbar-color:auto; scrollbar-width:auto; }
     /* Two classes: must outrank the desktop shell's body.easyview-desktop ::-webkit-scrollbar. */
-    .easyview-table-cell-popup.ProseMirror::-webkit-scrollbar { width:3px; }
+    .easyview-table-cell-popup.ProseMirror::-webkit-scrollbar { width:3px; height:3px; }
+    .easyview-table-cell-popup.ProseMirror::-webkit-scrollbar-thumb { background:transparent; border-radius:2px; }
+    .easyview-table-cell-popup.ProseMirror:hover::-webkit-scrollbar-thumb,
+    .easyview-table-cell-popup.ProseMirror.is-scrolling::-webkit-scrollbar-thumb {
+      background:var(--vscode-scrollbarSlider-background, rgba(128,128,128,.3));
+    }
     /* Zero-height sticky row: keeps the close button pinned to the popup's top-right while the content scrolls. */
     .easyview-table-cell-popup-actions { position:sticky; top:0; z-index:3; height:0; display:flex; justify-content:flex-end; }
     .easyview-table-cell-popup-close { position:relative; top:-12px; right:-28px; display:inline-flex; align-items:center; justify-content:center; flex:none; width:22px; height:22px; padding:0; border:0; border-radius:4px; background:transparent; color:var(--vscode-icon-foreground, currentColor); opacity:.7; cursor:pointer; }

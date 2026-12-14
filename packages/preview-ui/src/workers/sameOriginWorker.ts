@@ -1,4 +1,5 @@
 import { tPreview } from '../preview.i18n';
+import { patchPptxWorkerSource } from './patchPptxWorkerSource';
 
 /** Cache blob: Worker URLs created for cross-origin vscode-resource scripts. */
 const managedBlobUrls = new Set<string>();
@@ -32,6 +33,29 @@ export async function toSameOriginWorkerUrl(workerUrl: string, signal?: AbortSig
     ? source
     : new Blob([source], { type: 'text/javascript' });
   const blobUrl = URL.createObjectURL(blob);
+  managedBlobUrls.add(blobUrl);
+  return blobUrl;
+}
+
+/**
+ * Always fetch + rewrite pptx.worker.js (roundRect short-side radius) into a
+ * same-origin blob URL — including desktop same-origin hosts that would otherwise
+ * load the unpatched vendor file directly.
+ */
+export async function toPatchedPptxWorkerUrl(workerUrl: string, signal?: AbortSignal): Promise<string> {
+  let absolute: URL;
+  try {
+    absolute = new URL(workerUrl, typeof location !== 'undefined' ? location.href : undefined);
+  } catch {
+    return workerUrl;
+  }
+
+  const response = await fetch(absolute.href, { signal });
+  if (!response.ok) {
+    throw new Error(tPreview('worker.loadFailed', { status: response.status }));
+  }
+  const patched = patchPptxWorkerSource(await response.text());
+  const blobUrl = URL.createObjectURL(new Blob([patched], { type: 'text/javascript' }));
   managedBlobUrls.add(blobUrl);
   return blobUrl;
 }

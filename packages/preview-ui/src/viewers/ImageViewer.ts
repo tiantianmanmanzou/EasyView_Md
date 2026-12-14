@@ -80,15 +80,17 @@ function DocumentImageShell({
   descriptor: ViewerProps['descriptor'];
   body: React.ReactNode;
 }): React.ReactElement {
-  const { themeMode, cycleTheme, viewerVars } = useDocumentRouteTheme(descriptor.relativePath);
+  const { themeMode, themeDepth, cycleTheme, setThemeDepth, viewerVars } = useDocumentRouteTheme(descriptor.relativePath);
   const { pinnedOpen, togglePinned } = useToolbarPinned();
   return h(PreviewAppearanceContext.Provider, { value: themeMode },
     h(DocumentRouteShell, {
       className: 'preview-image-viewer preview-heic-shell',
       themeMode,
+      themeDepth,
       style: viewerVars,
       'data-ext': extension(descriptor.fileName),
       onCycleTheme: cycleTheme,
+      onDepthChange: setThemeDepth,
       pinnedOpen,
       onTogglePinned: togglePinned,
     }, body),

@@ -44,6 +44,8 @@ import {
   workspaceTreeGapBeforeName,
   isExternalWorkspaceFileDrag,
   collectWorkspaceExternalDropSources,
+  EASYVIEW_WORKSPACE_PATHS_MIME,
+  serializeEasyViewWorkspacePaths,
   resolveWorkspaceTreeIcon,
   type WorkspaceTreeDropTarget,
   workspaceEntryNameSelectionRange,
@@ -93,6 +95,7 @@ interface WorkspaceExplorerOptions {
   onOpenFile(relativePath: string): Promise<boolean>;
   onOpenWithDefaultApp(relativePath: string): void;
   onRevealInFolder(relativePath: string): void;
+  onAddToAiChat?(relativePaths: string[]): void;
 }
 
 const FOLDER_TREE_ICON_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 1.75v9a1.25 1.25 0 0 0 1.25 1.25H7.5M2.5 3.25a1.25 1.25 0 0 0 1.25 1.25H7.5"/><path d="M8.5 1.75h1.6l1 1.1h2.15a1 1 0 0 1 1 1v2.4a1 1 0 0 1-1 1H8.5a1 1 0 0 1-1-1v-3.5a1 1 0 0 1 1-1z"/><path d="M8.5 9.25h1.6l1 1.1h2.15a1 1 0 0 1 1 1v2.4a1 1 0 0 1-1 1H8.5a1 1 0 0 1-1-1v-3.5a1 1 0 0 1 1-1z"/></svg>';
@@ -198,6 +201,18 @@ export class WorkspaceExplorer {
       }
       if (command === 'extractArchive') {
         void this.loadDirectory(parentRelativePath(relativePath)).then(() => this.select(relativePath));
+        return;
+      }
+      if (command === 'addToAiChat') {
+        let paths: string[] = [];
+        try {
+          const parsed = detail ? JSON.parse(detail) as unknown : [];
+          if (Array.isArray(parsed)) paths = parsed.filter((item): item is string => typeof item === 'string');
+        } catch {
+          paths = relativePath ? [relativePath] : [];
+        }
+        if (paths.length === 0 && relativePath) paths = [relativePath];
+        this.options.onAddToAiChat?.(paths);
         return;
       }
       if (relativePath) this.select(relativePath);
@@ -1173,8 +1188,8 @@ export class WorkspaceExplorer {
     tile.draggable = true;
     tile.addEventListener('dragstart', (event) => {
       this.dragRelativePath = entry.relativePath;
-      event.dataTransfer?.setData('text/plain', entry.relativePath);
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      this.writeWorkspaceDragPayload(event.dataTransfer, [entry.relativePath]);
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copyMove';
       tile.classList.add('is-dragging');
     });
     tile.addEventListener('dragend', () => {
@@ -1617,8 +1632,13 @@ export class WorkspaceExplorer {
       // Re-applying the stem selection then would replace only the stem and keep the
       // extension, turning "new.md" into "new.md.md".
       if (!input.isConnected || document.activeElement === input) return;
-      input.focus();
+      // Keep horizontal tree scroll: focus/selection would otherwise scroll long names into view.
+      const tree = input.closest('.workspace-tree');
+      const scrollLeft = tree?.scrollLeft ?? 0;
+      input.focus({ preventScroll: true });
       input.setSelectionRange(...workspaceEntryNameSelectionRange(input.value));
+      if (tree) tree.scrollLeft = scrollLeft;
+      requestAnimationFrame(() => { if (tree?.isConnected) tree.scrollLeft = scrollLeft; });
     });
     return input;
   }
@@ -1737,7 +1757,7 @@ export class WorkspaceExplorer {
     paintIcon(draftName);
     wrapper.appendChild(icon);
     const input = document.createElement('input');
-    input.autofocus = true;
+    // No HTML autofocus: it scrolls the wide tree horizontally to the focused field.
     input.value = draftName;
     wrapper.appendChild(input);
     let submitting = false;
@@ -1759,8 +1779,13 @@ export class WorkspaceExplorer {
     input.addEventListener('keydown', (event) => { if (event.key === 'Escape') { this.pendingCreate = null; this.render(); } });
     requestAnimationFrame(() => {
       if (!input.isConnected || document.activeElement === input) return;
-      input.focus();
+      const tree = input.closest('.workspace-tree');
+      const scrollLeft = tree?.scrollLeft ?? 0;
+      input.focus({ preventScroll: true });
       if (pending?.draftName === undefined) input.setSelectionRange(...workspaceEntryNameSelectionRange(input.value));
+      if (tree) tree.scrollLeft = scrollLeft;
+      // Selection/layout can scroll again on the next frame; pin horizontal position.
+      requestAnimationFrame(() => { if (tree?.isConnected) tree.scrollLeft = scrollLeft; });
     });
     return wrapper;
   }
@@ -1946,13 +1971,33 @@ export class WorkspaceExplorer {
     this.render();
   }
 
+  private writeWorkspaceDragPayload(dataTransfer: DataTransfer | null | undefined, paths: readonly string[]): void {
+    if (!dataTransfer) return;
+    dataTransfer.setData('text/plain', paths[0] ?? '');
+    const filePaths = paths.filter((relativePath) => {
+      const entry = this.findEntry(relativePath);
+      return !entry || entry.kind === 'file' || entry.kind === 'symlink';
+    });
+    if (filePaths.length > 0) {
+      dataTransfer.setData(EASYVIEW_WORKSPACE_PATHS_MIME, serializeEasyViewWorkspacePaths(filePaths));
+    }
+  }
+
+  private findEntry(relativePath: string): WorkspaceEntry | undefined {
+    for (const entries of this.entriesByDirectory.values()) {
+      const found = entries.find((entry) => entry.relativePath === relativePath);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
   private attachDragHandlers(row: HTMLElement, entry: WorkspaceEntry): void {
     row.draggable = true;
     row.addEventListener('dragstart', (event) => {
       this.dragRelativePath = entry.relativePath;
       this.dragRelativePaths = resolveWorkspaceTreeDragSources(this.orderedSelection(), entry.relativePath);
-      event.dataTransfer?.setData('text/plain', entry.relativePath);
-      event.dataTransfer!.effectAllowed = 'move';
+      this.writeWorkspaceDragPayload(event.dataTransfer, this.dragRelativePaths);
+      event.dataTransfer!.effectAllowed = 'copyMove';
       row.classList.add('is-dragging');
       this.clearDropVisuals();
     });

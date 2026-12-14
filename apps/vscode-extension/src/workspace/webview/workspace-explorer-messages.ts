@@ -28,6 +28,8 @@ export type WorkspaceExplorerRequest =
   | { type: 'open'; relativePath: string }
   | { type: 'openExternal'; relativePath: string }
   | { type: 'convertToMarkdown'; relativePath: string }
+  | { type: 'addToComposer'; relativePaths: string[] }
+  | { type: 'addToNewComposer'; relativePaths: string[] }
   | { type: 'extractArchive'; requestId: string; relativePath: string }
   | { type: 'revealInOS'; relativePath: string }
   | { type: 'create'; requestId: string; parentRelativePath: string; name: string; kind: 'file' | 'directory' }

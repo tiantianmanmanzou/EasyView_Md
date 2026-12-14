@@ -139,18 +139,20 @@ function ArchiveChromeShell(props: {
   actions?: React.ReactNode;
   body: React.ReactNode;
 }): React.ReactElement {
-  const { themeMode, cycleTheme, viewerVars } = useDocumentRouteTheme(props.descriptor.relativePath);
+  const { themeMode, themeDepth, cycleTheme, setThemeDepth, viewerVars } = useDocumentRouteTheme(props.descriptor.relativePath);
   const { pinnedOpen, togglePinned } = useToolbarPinned();
 
   return h(DocumentRouteShell, {
     className: 'preview-archive-editor',
     themeMode,
+    themeDepth,
     style: viewerVars,
     'data-ext': extension(props.descriptor.fileName),
     embedChrome: true,
     pinnedOpen,
     onTogglePinned: togglePinned,
     onCycleTheme: cycleTheme,
+    onDepthChange: setThemeDepth,
   },
     h('div', {
       className: 'preview-archive-toolbar',
@@ -160,7 +162,9 @@ function ArchiveChromeShell(props: {
       h(DocumentChromeActions, {
         embedded: true,
         themeMode,
+        themeDepth,
         onCycleTheme: cycleTheme,
+        onDepthChange: setThemeDepth,
         onTogglePinned: togglePinned,
         documentActions: props.actions,
       }),

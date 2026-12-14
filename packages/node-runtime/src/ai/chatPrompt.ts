@@ -17,6 +17,8 @@ export interface BuildAiChatMessagesOptions {
   documentFileName?: string;
   /** Kind of the active document; Office kinds switch Agent mode to file-bound tools. */
   documentKind?: 'text' | 'xlsx' | 'docx' | 'pptx';
+  /** Skill bodies already formatted for the system prompt. */
+  skillsPrompt?: string;
 }
 
 const AGENT_SYSTEM_INSTRUCTION = `You are editing Markdown and text files inside an editor.
@@ -40,8 +42,9 @@ function buildUserContent(
 
 /** Assembles the OpenAI-compatible message array for one chat turn. */
 export function buildAiChatMessages(options: BuildAiChatMessagesOptions): OpenAiChatMessage[] {
-  const { systemPrompt, mode, history, userMessage, attachments, documentContent, documentFileName, documentKind } =
-    options;
+  const {
+    systemPrompt, mode, history, userMessage, attachments, documentContent, documentFileName, documentKind, skillsPrompt,
+  } = options;
   const xlsxAgent = mode === 'agent' && documentKind === 'xlsx';
   const docxAgent = mode === 'agent' && documentKind === 'docx';
   const pptxAgent = mode === 'agent' && documentKind === 'pptx';
@@ -62,6 +65,9 @@ export function buildAiChatMessages(options: BuildAiChatMessagesOptions): OpenAi
   }
   if (systemPrompt.trim().length > 0) {
     systemParts.push(systemPrompt.trim());
+  }
+  if (skillsPrompt?.trim()) {
+    systemParts.push(skillsPrompt.trim());
   }
   if (mode === 'agent' && !officeAgent && documentContent !== undefined) {
     const label = documentFileName ? tAi('prompt.activeDocumentNamed', { name: documentFileName }) : tAi('prompt.activeDocument');

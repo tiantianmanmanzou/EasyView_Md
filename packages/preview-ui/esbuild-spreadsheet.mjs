@@ -19,14 +19,19 @@ function replaceOnce(source, from, to) {
 }
 
 /**
- * CSV/xls/ods (UniversalFilePreview → e-virt-table) must match editable Excel chrome:
- * a dedicated outer track at the sheet edge (like x-spreadsheet’s 15px strip), not an
+ * CSV/xls/ods (UniversalFilePreview → e-virt-table) must match MD / editable Excel:
+ * a dedicated outer track at the sheet edge (3px like MD ::-webkit-scrollbar), not an
  * overlay thumb painted over empty cells (“internal” scrollbar). Drop any prior inner
- * patch and pin track colour/size to the Excel bottom-bar palette.
+ * patch and pin track colour/size to the shared slim scrollbar.
  */
 function withExcelSpreadsheetScrollbars(source) {
   let next = source
     .replace(/\s*scrollbarMode:\s*['"]inner['"]\s*(?:\/\*\s*easyview-inner-scrollbar\s*\*\/\s*)?,?\n?/g, '\n');
+  // Rebuild may already carry an older SCROLLER_TRACK_SIZE: 14 patch — normalize to 3px.
+  next = next.replace(
+    /\/\* easyview-excel-scrollbar \*\/\s*SCROLLER_TRACK_SIZE:\s*\d+\s*,/g,
+    `${EXCEL_SCROLLBAR_MARKER}\n        SCROLLER_TRACK_SIZE: 3,`,
+  );
   if (next.includes(EXCEL_SCROLLBAR_MARKER)) return next;
   const anchor = 'SCROLLER_FOCUS_COLOR:';
   if (!next.includes(anchor)) {
@@ -35,7 +40,7 @@ function withExcelSpreadsheetScrollbars(source) {
   return next.replace(
     anchor,
     `${EXCEL_SCROLLBAR_MARKER}
-        SCROLLER_TRACK_SIZE: 14,
+        SCROLLER_TRACK_SIZE: 3,
         SCROLLER_TRACK_COLOR: darkMode ? '#2a2d2e' : '#f4f5f8',
         ${anchor}`,
   );

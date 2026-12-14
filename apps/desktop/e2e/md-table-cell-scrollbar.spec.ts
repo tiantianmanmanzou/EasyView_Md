@@ -32,7 +32,7 @@ test('scrollable table cell shows a very thin vertical scrollbar only on hover',
     await prose.getByText('下一行内容').hover();
     const resting = await measure();
     expect(resting.scrollable).toBe(true);
-    expect(resting.width).toBe(4);
+    expect(resting.width).toBe(3);
     expect(resting.thumb).toBe('rgba(0, 0, 0, 0)');
 
     const flushRight = await scroller.evaluate((el) => el.getBoundingClientRect().right - el.parentElement!.getBoundingClientRect().right);
@@ -40,7 +40,7 @@ test('scrollable table cell shows a very thin vertical scrollbar only on hover',
 
     await cell.hover();
     const hovering = await measure();
-    expect(hovering.width).toBe(4);
+    expect(hovering.width).toBe(3);
     expect(hovering.thumb).not.toBe('rgba(0, 0, 0, 0)');
   } finally {
     await ws.dispose();

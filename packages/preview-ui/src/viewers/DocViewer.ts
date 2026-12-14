@@ -35,6 +35,7 @@ import { readWordOutlinePinned, writeWordOutlinePinned } from './wordOutlinePref
 import { installWordOutline, wordOutlineLabels } from './wordOutlinePane';
 import { createDocxEditorOutlineSource, type DocxOutlineEditor } from './wordOutlineSources';
 import { DocumentStatusBar, useDocumentPages } from './DocumentStatusBar';
+import { zoomPercentAfterWheel } from '../spreadsheet/spreadsheetZoom';
 import { readTwoPageView, TwoPageButton, twoPageFitScale, writeTwoPageView } from './twoPageView';
 import { usePreviewUnsaved } from './usePreviewUnsaved';
 
@@ -74,7 +75,7 @@ function WordEditor({ descriptor, host }: { descriptor: ViewerProps['descriptor'
   const [dirty, setDirty] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null);
-  const { themeMode, cycleTheme, viewerVars } = useDocumentRouteTheme(descriptor.relativePath);
+  const { themeMode, themeDepth, cycleTheme, setThemeDepth, viewerVars } = useDocumentRouteTheme(descriptor.relativePath);
   const { pinnedOpen, togglePinned } = useToolbarPinned();
   const [commentsSidebarOpen, setCommentsSidebarOpen] = React.useState(readWordCommentsSidebarOpen);
   const [showHighlights, setShowHighlights] = React.useState(readWordShowHighlights);
@@ -95,6 +96,19 @@ function WordEditor({ descriptor, host }: { descriptor: ViewerProps['descriptor'
     editorRef.current?.setZoom(next / 100);
     return next;
   }, []);
+  // Trackpad pinch arrives as ctrl+wheel in Chromium; keep bottom zoom chrome in sync.
+  React.useEffect(() => {
+    const mount = mountRef.current;
+    if (!mount || loading || !buffer) return;
+    const onWheel = (event: WheelEvent): void => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      if (event.deltaY === 0) return;
+      applyZoom(zoomPercentAfterWheel(zoomPercentRef.current, event.deltaY));
+    };
+    mount.addEventListener('wheel', onWheel, { passive: false });
+    return () => { mount.removeEventListener('wheel', onWheel); };
+  }, [applyZoom, buffer, loading]);
   const [twoPageOn, setTwoPageOn] = React.useState(readTwoPageView);
   const spreadZoomRef = React.useRef<number | null>(null);
   const fitSpread = React.useCallback(() => {
@@ -203,17 +217,30 @@ function WordEditor({ descriptor, host }: { descriptor: ViewerProps['descriptor'
           const style = document.createElement('style');
           style.id = 'easyview-docx-gutter-fix';
           style.textContent = `
+.preview-word-editor,
+.preview-word-editor .ep-root {
+  --doc-scrollbar-size: 3px;
+}
 .preview-word-editor .ep-root,
 .preview-word-editor .ep-root .docx-editor__scroll-container,
 .preview-word-editor .docx-editor__scroll-container,
 .preview-word-editor .ep-root .docx-editor-vue__pages-viewport,
 .preview-word-editor .docx-editor-vue__pages-viewport {
   scrollbar-gutter: auto !important;
+  scrollbar-width: auto !important;
+  scrollbar-color: auto !important;
   background: var(--file-viewer-bg, #fff) !important;
   background-color: var(--file-viewer-bg, #fff) !important;
   border-left: 0 !important;
   padding-left: 0 !important;
   margin-left: 0 !important;
+}
+.preview-word-editor .ep-root .docx-editor__scroll-container::-webkit-scrollbar,
+.preview-word-editor .docx-editor__scroll-container::-webkit-scrollbar,
+.preview-word-editor .ep-root .docx-editor-vue__pages-viewport::-webkit-scrollbar,
+.preview-word-editor .docx-editor-vue__pages-viewport::-webkit-scrollbar {
+  width: 3px !important;
+  height: 3px !important;
 }
 html, body, .preview-root, .preview-shell, .preview-content, .preview-word-editor {
   margin-left: 0 !important;
@@ -303,6 +330,8 @@ html, body, .preview-root, .preview-shell, .preview-content, .preview-word-edito
         ].join(','),
       ).forEach((el) => {
         el.style.setProperty('scrollbar-gutter', 'auto', 'important');
+        el.style.setProperty('scrollbar-width', 'auto', 'important');
+        el.style.setProperty('scrollbar-color', 'auto', 'important');
         el.style.setProperty('background', 'var(--file-viewer-bg, #fff)', 'important');
         el.style.setProperty('background-color', 'var(--file-viewer-bg, #fff)', 'important');
         el.style.setProperty('border-left', '0', 'important');
@@ -462,7 +491,9 @@ html, body, .preview-root, .preview-shell, .preview-content, .preview-word-edito
     h(DocumentChromeActions, {
       embedded: true,
       themeMode,
+      themeDepth,
       onCycleTheme: cycleTheme,
+      onDepthChange: setThemeDepth,
       onTogglePinned: togglePinned,
       dirty,
       saving,
@@ -476,19 +507,21 @@ html, body, .preview-root, .preview-shell, .preview-content, .preview-word-edito
       },
       documentActions,
     })
-  ), [buffer, cycleTheme, dirty, documentActions, save, saveMessage, saving, themeMode, togglePinned]);
+  ), [buffer, cycleTheme, dirty, documentActions, save, saveMessage, saving, setThemeDepth, themeDepth, themeMode, togglePinned]);
 
   if (error) return h(ViewerError, { error });
 
   return h(DocumentRouteShell, {
     className: 'preview-word-editor',
     themeMode,
+    themeDepth,
     style: viewerVars,
     'data-ext': extension(descriptor.fileName),
     embedChrome: true,
     pinnedOpen,
     onTogglePinned: togglePinned,
     onCycleTheme: cycleTheme,
+    onDepthChange: setThemeDepth,
   },
     loading || !DocxEditor || !buffer
       ? loadingElement(tPreview('word.loadingEditor'))

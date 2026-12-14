@@ -21,7 +21,7 @@ function BinaryPptViewer({ descriptor }: ViewerProps): React.ReactElement {
   const root = React.useRef<HTMLDivElement>(null);
   const [error, setError] = React.useState<unknown>(null);
   const [ready, setReady] = React.useState(false);
-  const { themeMode, cycleTheme, viewerVars } = useDocumentRouteTheme(descriptor.relativePath);
+  const { themeMode, themeDepth, cycleTheme, setThemeDepth, viewerVars } = useDocumentRouteTheme(descriptor.relativePath);
   const { pinnedOpen, togglePinned } = useToolbarPinned();
   const [zoomPercent, setZoomPercent] = React.useState(100);
   const pages = useDocumentPages(root, ready ? '.flyfish-ppt-viewer > section' : null);
@@ -77,9 +77,11 @@ function BinaryPptViewer({ descriptor }: ViewerProps): React.ReactElement {
   return h(DocumentRouteShell, {
     className: 'preview-ppt-viewer',
     themeMode,
+    themeDepth,
     style: viewerVars,
     'data-ext': 'ppt',
     onCycleTheme: cycleTheme,
+    onDepthChange: setThemeDepth,
     pinnedOpen,
     onTogglePinned: togglePinned,
   },

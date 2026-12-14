@@ -94,6 +94,48 @@ describe('AiChatHost', () => {
     });
   });
 
+  it('lists MCP servers and skills from workspace/home configs', async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), 'easyview-ai-chat-'));
+    const settingsPath = path.join(tempDir, 'settings.json');
+    const workspace = path.join(tempDir, 'workspace');
+    const easyviewDir = path.join(workspace, '.easyview');
+    const skillsDir = path.join(easyviewDir, 'skills', 'demo-skill');
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    await mkdir(skillsDir, { recursive: true });
+    await writeFile(path.join(easyviewDir, 'mcp.json'), JSON.stringify({
+      mcpServers: {
+        'fixture-mcp': { command: 'npx', args: ['-y', 'fixture-server'] },
+      },
+    }));
+    await writeFile(path.join(skillsDir, 'SKILL.md'), '---\nname: demo-skill\ndescription: Fixture skill\n---\n# Demo\n');
+    const posted: unknown[] = [];
+    const host = new AiChatHost({
+      settingsFilePath: settingsPath,
+      secretStore: {
+        getApiKey: async () => null,
+        setApiKey: async () => undefined,
+        getWebSearchApiKey: async () => null,
+        setWebSearchApiKey: async () => undefined,
+      },
+      postMessage: (message) => {
+        posted.push(message);
+      },
+      getToolContext: async () => ({ workspaceRootPath: workspace }),
+    });
+
+    await host.handle({ type: 'aiChat.listMcpServers', requestId: 'mcp-1', query: 'fixture' });
+    await host.handle({ type: 'aiChat.listSkills', requestId: 'skill-1', query: 'demo' });
+
+    expect(posted).toContainEqual({
+      type: 'aiChat.mcpServers',
+      requestId: 'mcp-1',
+      servers: [{ id: 'fixture-mcp', title: 'fixture-mcp', description: 'npx -y fixture-server' }],
+    });
+    const skillsMsg = posted.find((m): m is { type: string; skills: Array<{ id: string }> } =>
+      typeof m === 'object' && m !== null && (m as { type?: string }).type === 'aiChat.skills');
+    expect(skillsMsg?.skills.some((s) => s.id === 'demo-skill')).toBe(true);
+  });
+
   it('streams chat completion deltas and done', async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), 'easyview-ai-chat-'));
     const settingsPath = path.join(tempDir, 'settings.json');

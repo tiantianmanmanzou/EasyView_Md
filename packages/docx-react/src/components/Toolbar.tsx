@@ -10,9 +10,10 @@
  * `SelectionFormatting` / `ToolbarProps` types.
  */
 
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../i18n';
 import type { CSSProperties, ReactNode } from 'react';
+import { pickOverflowGroupIds } from './formattingBarOverflow';
 import type {
   ColorValue,
   ParagraphAlignment,
@@ -45,7 +46,8 @@ import type { TableAction } from './ui/TableToolbar';
 import { cn } from '../lib/utils';
 import { EditorToolbarContext } from './EditorToolbarContext';
 
-const ICON_SIZE = 18;
+/** Match Excel toolbar glyph box (preview-toolbar-icon-size / document-toolbar-icon). */
+const ICON_SIZE = 16;
 
 // ============================================================================
 // TYPES
@@ -671,6 +673,93 @@ export function Toolbar(explicitProps: ToolbarProps) {
     [onRefocusEditor]
   );
 
+  // ── Overflow: hide right → left into ··· (including host chrome); bar stays centered ──
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const widthCacheRef = useRef<Map<string, number>>(new Map());
+  const [overflowIds, setOverflowIds] = useState<string[]>([]);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const overflowSet = useMemo(() => new Set(overflowIds), [overflowIds]);
+
+  useLayoutEffect(() => {
+    if (inline) return;
+    const bar = barRef.current;
+    const tools = toolsRef.current;
+    if (!bar || !tools) return;
+
+    const fit = (): void => {
+      const style = getComputedStyle(bar);
+      const leading = bar.querySelector('.preview-word-leading-actions') as HTMLElement | null;
+      const leadingWidth = leading && !leading.hidden ? leading.getBoundingClientRect().width : 0;
+      const available = Math.max(
+        0,
+        bar.clientWidth
+          - (parseFloat(style.paddingLeft) || 0)
+          - (parseFloat(style.paddingRight) || 0)
+          - leadingWidth,
+      );
+      const nodes = Array.from(tools.querySelectorAll<HTMLElement>('[data-overflow-group]'));
+      for (const node of nodes) {
+        if (node.hidden) continue;
+        const id = node.dataset.overflowGroup;
+        if (!id) continue;
+        const width = node.getBoundingClientRect().width;
+        if (width > 0) widthCacheRef.current.set(id, width);
+      }
+      // DOM order is left → right; pickOverflowGroupIds hides from the right.
+      const specs = nodes.map((node) => {
+        const id = node.dataset.overflowGroup || '';
+        return {
+          id,
+          width: widthCacheRef.current.get(id) || 80,
+        };
+      }).filter((g) => g.id);
+      const next = pickOverflowGroupIds(available, specs);
+      setOverflowIds((prev) => (prev.length === next.length && prev.every((id, i) => id === next[i]) ? prev : next));
+    };
+
+    fit();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => fit()) : null;
+    ro?.observe(bar);
+    return () => ro?.disconnect();
+  }, [
+    inline,
+    children,
+    showZoomControl,
+    showStylePicker,
+    showFontPicker,
+    showFontSizePicker,
+    showAlignmentButtons,
+    showListButtons,
+    showLineSpacingPicker,
+    imageContext,
+    tableContext?.isInTable,
+  ]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDoc = (): void => setMoreOpen(false);
+    document.addEventListener('click', onDoc);
+    return () => document.removeEventListener('click', onDoc);
+  }, [moreOpen]);
+
+  const overflowContent = new Map<string, ReactNode>();
+  const wrapGroup = (id: string, priority: number, node: ReactNode): ReactNode => {
+    overflowContent.set(id, node);
+    const overflowed = overflowSet.has(id);
+    return (
+      <div
+        key={id}
+        data-overflow-group={id}
+        data-overflow-priority={String(priority)}
+        className="docx-formatting-group-slot"
+        hidden={overflowed}
+        aria-hidden={overflowed || undefined}
+      >
+        {overflowed ? null : node}
+      </div>
+    );
+  };
+
   // ── Render ────────────────────────────────────────────────────────────
 
   return (
@@ -678,7 +767,7 @@ export function Toolbar(explicitProps: ToolbarProps) {
       ref={barRef}
       className={cn(
         !inline &&
-          'flex items-center px-2 py-1 bg-muted rounded-full min-h-[36px] overflow-x-auto mx-2 mb-1',
+          'flex items-center px-2 py-1 bg-muted rounded-full min-h-[36px] overflow-hidden mx-2 mb-1',
         className
       )}
       style={inline ? { display: 'contents', ...style } : style}
@@ -688,7 +777,13 @@ export function Toolbar(explicitProps: ToolbarProps) {
       onMouseDown={inline ? undefined : handleBarMouseDown}
       onMouseUp={inline ? undefined : handleBarMouseUp}
     >
+      <div
+        ref={toolsRef}
+        className={inline ? undefined : 'docx-formatting-tools flex items-center gap-0.5 flex-shrink min-w-0 max-w-full overflow-hidden'}
+        style={inline ? { display: 'contents' } : undefined}
+      >
       {/* Undo/Redo Group */}
+      {wrapGroup('history', 0, (
       <ToolbarGroup label={t('formattingBar.groups.history')}>
         <ToolbarButton
           onClick={handleUndo}
@@ -707,16 +802,17 @@ export function Toolbar(explicitProps: ToolbarProps) {
           <MaterialSymbol name="redo" size={ICON_SIZE} />
         </ToolbarButton>
       </ToolbarGroup>
+      ))}
 
       {/* Zoom Control */}
-      {showZoomControl && (
+      {showZoomControl && wrapGroup('zoom', 2, (
         <ToolbarGroup label={t('formattingBar.groups.zoom')}>
           <ZoomControl value={zoom} onChange={onZoomChange} disabled={disabled} compact />
         </ToolbarGroup>
-      )}
+      ))}
 
-      {/* Style Picker */}
-      {showStylePicker && (
+            {/* Style Picker */}
+      {showStylePicker && wrapGroup('styles', 4, (
         <ToolbarGroup label={t('formattingBar.groups.styles')}>
           <StylePicker
             value={currentFormatting.styleId || 'Normal'}
@@ -727,10 +823,10 @@ export function Toolbar(explicitProps: ToolbarProps) {
             width={120}
           />
         </ToolbarGroup>
-      )}
+      ))}
 
-      {/* Font Family and Size Pickers */}
-      {(showFontPicker || showFontSizePicker) && (
+            {/* Font Family and Size Pickers */}
+      {(showFontPicker || showFontSizePicker) && wrapGroup('font', 7, (
         <ToolbarGroup label={t('formattingBar.groups.font')}>
           {showFontPicker && (
             <FontPicker
@@ -757,10 +853,11 @@ export function Toolbar(explicitProps: ToolbarProps) {
             />
           )}
         </ToolbarGroup>
-      )}
+      ))}
 
-      {/* Text Formatting Group */}
-      <ToolbarGroup label={t('formattingBar.groups.textFormatting')}>
+            {/* Text Formatting Group */}
+      {wrapGroup('textFormatting', 8, (
+        <ToolbarGroup label={t('formattingBar.groups.textFormatting')}>
         <ToolbarButton
           onClick={() => handleFormat('bold')}
           active={currentFormatting.bold}
@@ -826,9 +923,11 @@ export function Toolbar(explicitProps: ToolbarProps) {
           <MaterialSymbol name="link" size={ICON_SIZE} />
         </ToolbarButton>
       </ToolbarGroup>
+      ))}
 
-      {/* Superscript/Subscript Group */}
-      <ToolbarGroup label={t('formattingBar.groups.script')}>
+            {/* Superscript/Subscript Group */}
+      {wrapGroup('script', 3, (
+        <ToolbarGroup label={t('formattingBar.groups.script')}>
         <ToolbarButton
           onClick={() => handleFormat('superscript')}
           active={currentFormatting.superscript}
@@ -848,9 +947,10 @@ export function Toolbar(explicitProps: ToolbarProps) {
           <MaterialSymbol name="subscript" size={ICON_SIZE} />
         </ToolbarButton>
       </ToolbarGroup>
+      ))}
 
-      {/* Alignment Dropdown */}
-      {showAlignmentButtons && (
+            {/* Alignment Dropdown */}
+      {showAlignmentButtons && wrapGroup('alignment', 5, (
         <ToolbarGroup label={t('formattingBar.groups.alignment')}>
           <AlignmentButtons
             value={currentFormatting.alignment || 'left'}
@@ -858,10 +958,10 @@ export function Toolbar(explicitProps: ToolbarProps) {
             disabled={disabled}
           />
         </ToolbarGroup>
-      )}
+      ))}
 
-      {/* List Buttons and Line Spacing */}
-      {(showListButtons || showLineSpacingPicker) && (
+            {/* List Buttons and Line Spacing */}
+      {(showListButtons || showLineSpacingPicker) && wrapGroup('listFormatting', 4, (
         <ToolbarGroup label={t('formattingBar.groups.listFormatting')}>
           {showListButtons && (
             <ListButtons
@@ -884,10 +984,10 @@ export function Toolbar(explicitProps: ToolbarProps) {
             />
           )}
         </ToolbarGroup>
-      )}
+      ))}
 
-      {/* Image controls - shown when image is selected */}
-      {imageContext && onImageWrapType && (
+            {/* Image controls - shown when image is selected */}
+      {imageContext && onImageWrapType && wrapGroup('image', 5, (
         <ToolbarGroup label={t('formattingBar.groups.image')}>
           <ImageWrapDropdown
             imageContext={imageContext}
@@ -908,10 +1008,10 @@ export function Toolbar(explicitProps: ToolbarProps) {
             </ToolbarButton>
           )}
         </ToolbarGroup>
-      )}
+      ))}
 
-      {/* Table Options - shown when cursor is in a table */}
-      {tableContext?.isInTable && onTableAction && (
+            {/* Table Options - shown when cursor is in a table */}
+      {tableContext?.isInTable && onTableAction && wrapGroup('table', 5, (
         <ToolbarGroup label={t('formattingBar.groups.table')}>
           <TableBorderPicker onAction={handleTableAction} disabled={disabled} />
           <TableBorderColorPicker
@@ -933,9 +1033,10 @@ export function Toolbar(explicitProps: ToolbarProps) {
             tableContext={tableContext}
           />
         </ToolbarGroup>
-      )}
+      ))}
 
       {/* Clear Formatting */}
+      {wrapGroup('clear', 1, (
       <ToolbarButton
         onClick={() => handleFormat('clearFormatting')}
         disabled={disabled}
@@ -944,9 +1045,47 @@ export function Toolbar(explicitProps: ToolbarProps) {
       >
         <MaterialSymbol name="format_clear" size={ICON_SIZE} />
       </ToolbarButton>
+      ))}
 
-      {/* Custom toolbar items */}
-      {children}
+      {/* Host chrome (comments / save / theme / …) — same RTL overflow as format groups */}
+      {children ? wrapGroup('hostChrome', 1, (
+        <div className="docx-toolbar-host-chrome flex items-center">
+          {children}
+        </div>
+      )) : null}
+
+      {!inline && overflowIds.length > 0 && (
+        <div className="docx-toolbar-more relative flex-shrink-0">
+          <button
+            type="button"
+            className="docx-toolbar-more-btn ep-toolbar-toggle"
+            title="More"
+            aria-label="More"
+            aria-haspopup="true"
+            aria-expanded={moreOpen}
+            onClick={(event) => {
+              event.stopPropagation();
+              setMoreOpen((open) => !open);
+            }}
+          >
+            ···
+          </button>
+          {moreOpen && (
+            <div
+              className="docx-toolbar-more-menu absolute right-0 top-full z-50 mt-1 flex max-h-[70vh] flex-col gap-1 overflow-auto rounded-md border border-border bg-doc-surface p-2 shadow-lg"
+              role="menu"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {overflowIds.map((id) => (
+                <div key={`more-${id}`} className="docx-toolbar-more-item" role="menuitem">
+                  {overflowContent.get(id)}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      </div>
     </div>
   );
 }

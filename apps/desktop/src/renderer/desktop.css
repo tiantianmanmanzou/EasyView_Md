@@ -157,7 +157,10 @@ body { font-family: var(--easyview-document-font-family); }
 /* Editor overlays mount on <body>, so hiding the split root alone leaves them floating over the welcome page. */
 body.desktop-welcome-active :is(.ai-changes-toast, .ai-scroll-markers, .ai-left-markers, .easyview-change-scrollbar) { display: none !important; }
 body.desktop-welcome-full #workspace-explorer { display: none !important; }
-body.desktop-welcome-full #workspace-toggle { visibility: hidden; }
+body.desktop-welcome-full #workspace-toggle,
+body.desktop-welcome-full #version-guard-toggle { visibility: hidden; }
+/* display:none so the AI chat toggle sits at the far right (visibility:hidden would leave a hole). */
+body.desktop-welcome-full #browser-toggle { display: none; }
 body.desktop-welcome-full:not(.desktop-ai-chat-on-welcome) #desktop-ai-chat-host { display: none !important; }
 
 /* VS Code auxiliary / tear-off window: file surface only — no workbench sidebars. */
@@ -170,44 +173,57 @@ body.desktop-editor-only #desktop-ai-chat-host {
   display: none !important;
 }
 
-#desktop-welcome { --welcome-accent: var(--mdpre-accent, var(--vscode-focusBorder)); min-width: 0; min-height: 0; flex: 1; display: flex; justify-content: center; overflow: auto; padding: 12vh 32px 48px; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); }
-.desktop-welcome-inner { width: min(520px, 100%); display: flex; flex-direction: column; }
-.desktop-welcome-brand { display: flex; align-items: center; gap: 12px; }
+#desktop-welcome { --welcome-accent: var(--mdpre-accent, var(--vscode-focusBorder)); min-width: 0; min-height: 0; flex: 1; display: flex; justify-content: center; overflow: auto; padding: 8vh 32px 48px; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); }
+.desktop-welcome-inner { width: min(560px, 100%); display: flex; flex-direction: column; }
+.desktop-welcome-brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 28px; }
 .desktop-welcome-logo { width: 40px; height: 40px; color: var(--welcome-accent); }
 .desktop-welcome-logo svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .desktop-welcome-title { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: .02em; }
-.desktop-welcome-subtitle { margin: 8px 0 28px 52px; font-size: 13px; opacity: .65; }
-.desktop-welcome-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 36px; }
-.desktop-welcome-action { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-height: 84px; padding: 14px; border: 1px solid var(--vscode-panel-border); border-radius: 8px; background: var(--vscode-editorWidget-background); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
+.desktop-welcome-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 28px; }
+.desktop-welcome-action { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-height: 88px; padding: 14px; border: 1px solid var(--vscode-panel-border); border-radius: 10px; background: var(--vscode-editorWidget-background); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
 .desktop-welcome-action:hover, .desktop-welcome-action:focus-visible { border-color: var(--welcome-accent); background: var(--vscode-list-hoverBackground); outline: none; }
 .desktop-welcome-action-icon { width: 20px; height: 20px; color: var(--welcome-accent); }
-.desktop-welcome-action-icon svg, .desktop-welcome-recent-remove svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.desktop-welcome-action-icon svg,
+.desktop-welcome-resume-icon svg,
+.desktop-welcome-resume-chevron svg,
+.desktop-welcome-recent-icon svg,
+.desktop-welcome-recent-remove svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .desktop-welcome-action-label { font-size: 13px; font-weight: 600; }
-.desktop-welcome-action-hint { margin-top: -6px; font-size: 11px; opacity: .55; }
-.desktop-welcome-resume { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 14px; border: 1px solid color-mix(in srgb, var(--welcome-accent) 55%, var(--vscode-panel-border)); border-radius: 8px; background: color-mix(in srgb, var(--welcome-accent) 8%, var(--vscode-editorWidget-background)); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
-.desktop-welcome-resume:hover, .desktop-welcome-resume:focus-visible { border-color: var(--welcome-accent); background: color-mix(in srgb, var(--welcome-accent) 14%, var(--vscode-editorWidget-background)); outline: none; }
+.desktop-welcome-action-hint { font-size: 11px; opacity: .55; }
+.desktop-welcome-resume { display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; margin-bottom: 12px; padding: 16px 16px 16px 14px; border: 1px solid color-mix(in srgb, var(--welcome-accent) 42%, var(--vscode-panel-border)); border-radius: 12px; background: linear-gradient(90deg, color-mix(in srgb, var(--welcome-accent) 16%, var(--vscode-editorWidget-background)), color-mix(in srgb, var(--welcome-accent) 6%, var(--vscode-editorWidget-background))); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
+.desktop-welcome-resume:hover, .desktop-welcome-resume:focus-visible { border-color: var(--welcome-accent); background: linear-gradient(90deg, color-mix(in srgb, var(--welcome-accent) 20%, var(--vscode-editorWidget-background)), color-mix(in srgb, var(--welcome-accent) 8%, var(--vscode-editorWidget-background))); outline: none; }
+.desktop-welcome-resume-icon { flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--welcome-accent); background: color-mix(in srgb, var(--welcome-accent) 14%, transparent); }
+.desktop-welcome-resume-icon svg { width: 20px; height: 20px; }
 .desktop-welcome-resume-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .desktop-welcome-resume-detail { overflow: hidden; font-size: 12px; opacity: .65; white-space: nowrap; text-overflow: ellipsis; }
-.desktop-welcome-resume .desktop-welcome-action-hint { margin-top: 0; padding: 1px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; }
-.desktop-welcome-recent-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; font-size: 12px; }
-.desktop-welcome-recent-title { opacity: .65; }
+.desktop-welcome-resume-trail { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; }
+.desktop-welcome-resume .desktop-welcome-action-hint { padding: 1px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; }
+.desktop-welcome-resume-chevron { width: 14px; height: 14px; opacity: .55; }
+.desktop-welcome-recent-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; font-size: 13px; }
+.desktop-welcome-recent-title { font-weight: 600; opacity: .9; }
 .desktop-welcome-link { padding: 0; border: 0; background: none; color: var(--welcome-accent); font: inherit; cursor: pointer; }
 .desktop-welcome-link:hover { text-decoration: underline; }
 .desktop-welcome-empty { margin: 4px 0; font-size: 12px; opacity: .5; }
-.desktop-welcome-recent-list { margin: 0; padding: 0; list-style: none; }
-.desktop-welcome-recent-item { position: relative; display: flex; align-items: center; border-radius: 6px; }
+.desktop-welcome-recent-panel { border: 1px solid var(--vscode-panel-border); border-radius: 12px; background: var(--vscode-editorWidget-background); overflow: hidden; }
+.desktop-welcome-recent-list { margin: 0; padding: 6px; list-style: none; }
+.desktop-welcome-recent-stale-label { margin: 0; padding: 10px 14px 4px; border-top: 1px solid var(--vscode-panel-border); font-size: 11px; opacity: .5; }
+.desktop-welcome-recent-item { position: relative; display: flex; align-items: center; border-radius: 8px; }
 .desktop-welcome-recent-item:hover { background: var(--vscode-list-hoverBackground); }
-.desktop-welcome-recent-open { min-width: 0; flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.desktop-welcome-recent-open { min-width: 0; flex: 1; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .desktop-welcome-recent-open:focus-visible { outline: 1px solid var(--welcome-accent); }
 .desktop-welcome-recent-open:disabled { cursor: default; }
-.desktop-welcome-recent-name { min-width: 0; max-width: 65%; flex: 0 1 auto; display: flex; align-items: center; gap: 6px; color: var(--welcome-accent); white-space: nowrap; }
+.desktop-welcome-recent-icon { flex: 0 0 auto; width: 16px; height: 16px; color: var(--welcome-accent); opacity: .9; }
+.desktop-welcome-recent-name { min-width: 0; max-width: 55%; flex: 0 1 auto; display: flex; align-items: center; gap: 6px; color: var(--welcome-accent); white-space: nowrap; }
 .desktop-welcome-recent-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .desktop-welcome-recent-path { min-width: 0; flex: 1 1 0; overflow: hidden; font-size: 12px; opacity: .55; text-align: right; white-space: nowrap; text-overflow: ellipsis; }
+.desktop-welcome-recent-item.is-missing .desktop-welcome-recent-icon { color: var(--vscode-editor-foreground); opacity: .35; }
 .desktop-welcome-recent-item.is-missing .desktop-welcome-recent-label { color: var(--vscode-editor-foreground); opacity: .5; text-decoration: line-through; }
 .desktop-welcome-badge { flex-shrink: 0; padding: 0 6px; border: 1px solid var(--vscode-panel-border); border-radius: 8px; color: var(--vscode-editor-foreground); font-size: 10px; line-height: 16px; opacity: .8; }
 .desktop-welcome-badge.is-warning { border-color: #d97706; color: #d97706; text-decoration: none; }
-.desktop-welcome-recent-remove { flex-shrink: 0; width: 22px; height: 22px; margin-right: 4px; padding: 4px; border: 0; border-radius: 4px; background: none; color: inherit; opacity: 0; cursor: pointer; }
-.desktop-welcome-recent-item:hover .desktop-welcome-recent-remove, .desktop-welcome-recent-remove:focus-visible { opacity: .6; }
+.desktop-welcome-recent-remove { flex-shrink: 0; width: 22px; height: 22px; margin-right: 8px; padding: 4px; border: 0; border-radius: 4px; background: none; color: inherit; opacity: 0; cursor: pointer; }
+.desktop-welcome-recent-item:hover .desktop-welcome-recent-remove,
+.desktop-welcome-recent-item.is-missing .desktop-welcome-recent-remove,
+.desktop-welcome-recent-remove:focus-visible { opacity: .55; }
 .desktop-welcome-recent-remove:hover { opacity: 1 !important; background: var(--vscode-toolbar-hoverBackground); }
 #desktop-welcome[data-mode='empty'] { align-items: center; padding: 32px; }
 .desktop-welcome-hint { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: -6vh; text-align: center; user-select: none; }
@@ -662,12 +678,19 @@ body.tab-tear-off .dock-ghost-tab { outline: 1px solid color-mix(in srgb, var(--
   overflow: auto;
   height: auto;
   padding: 4px 0;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
 }
-/* Both scrollbars stay hidden until the pointer is over the tree (the track is part of the tree, so dragging keeps it visible). */
-.workspace-tree:hover {
-  scrollbar-color: color-mix(in srgb, var(--vscode-scrollbarSlider-background, #797979) 85%, transparent) transparent;
+.workspace-tree::-webkit-scrollbar { width: 3px; height: 3px; }
+.workspace-tree::-webkit-scrollbar-track { background: transparent; }
+.workspace-tree::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 2px;
+}
+/* Hidden until hover or active scrolling (track is part of the tree, so dragging keeps hover/visible). */
+.workspace-tree:hover::-webkit-scrollbar-thumb,
+.workspace-tree.is-scrolling::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--vscode-scrollbarSlider-background, #797979) 85%, transparent);
 }
 /*
  * Row shell sizes to max(viewport, widest name). Entries stretch to that width so
@@ -1004,12 +1027,47 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] #file-preview-root { 
 /* Replies read as plain text on the panel, so the bubble's padding doesn't add a blank strip on the left. */
 #desktop-ai-chat-host .ai-chat-messages { padding: 8px 8px 8px 10px; }
 #desktop-ai-chat-host .ai-chat-msg.assistant .ai-chat-bubble { padding: 0; border-radius: 0; background: transparent; }
-/* Slim scrollbars everywhere on desktop (editor-core defaults to 10px for the extension webview). */
-body.easyview-desktop ::-webkit-scrollbar { width: 6px; height: 6px; }
-body.easyview-desktop ::-webkit-scrollbar-thumb { border-radius: 3px; }
-/* Content runs up to the slim scrollbar instead of leaving an 8px strip beside it
-   (editor-core injects `padding-right: 8px !important`, so this needs !important and a stronger selector). */
+/*
+ * 3px scrollbars, hidden until hover or active scrolling (trackpad/wheel).
+ * Hovering children still matches :hover on the host; `.is-scrolling` is set by
+ * installOverlayScrollbarReveal while the host is scrolling.
+ * scrollbar-color/width stay auto so ::-webkit-scrollbar width is honored.
+ */
+body.easyview-desktop {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+body.easyview-desktop ::-webkit-scrollbar { width: 3px; height: 3px; }
+body.easyview-desktop ::-webkit-scrollbar-track,
+body.easyview-desktop ::-webkit-scrollbar-corner { background: transparent; }
+body.easyview-desktop ::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 2px;
+}
+body.easyview-desktop :hover::-webkit-scrollbar-thumb,
+body.easyview-desktop .is-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, .3));
+}
+body.easyview-desktop :hover::-webkit-scrollbar-thumb:hover,
+body.easyview-desktop .is-scrolling::-webkit-scrollbar-thumb:hover {
+  background-color: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, .5));
+}
+body.easyview-desktop :hover::-webkit-scrollbar-thumb:active,
+body.easyview-desktop .is-scrolling::-webkit-scrollbar-thumb:active {
+  background-color: var(--vscode-scrollbarSlider-activeBackground, rgba(128, 128, 128, .7));
+}
+/* Content runs up to the slim scrollbar (editor-core injects padding-right: 8px). */
 body.easyview-desktop #editor, body.easyview-desktop #editor.full-width { padding-right: 2px !important; }
+body.easyview-desktop .toc-list,
+body.easyview-desktop #editor-scroll-area {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+body.easyview-desktop .toc-list::-webkit-scrollbar,
+body.easyview-desktop #editor-scroll-area::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
 /* Every panel splitter: a 6px hit area on the border that shows a 2px focus-colored line on hover and while dragging
    (the panel carries .resizing during a drag), matching the outline's splitter. */
 .workspace-resizer, .guard-width-resizer, #desktop-ai-chat-host .ai-chat-resizer { width: 6px; touch-action: none; background: transparent !important; opacity: 1 !important; }
@@ -1131,11 +1189,14 @@ body.desktop-welcome-active:not(.desktop-welcome-full) #version-guard-host { bac
 
 .folder-icon-picker-tabs {
   display: flex; gap: 4px; padding: 12px 20px; border-bottom: 1px solid var(--vscode-panel-border); overflow-x: auto;
-  scrollbar-width: thin; scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
+  scrollbar-width: auto; scrollbar-color: auto;
 }
-.folder-icon-picker-tabs::-webkit-scrollbar { height: 6px; }
-.folder-icon-picker-tabs::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); border-radius: 3px; }
-.folder-icon-picker-tabs::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
+.folder-icon-picker-tabs::-webkit-scrollbar { height: 3px; }
+.folder-icon-picker-tabs::-webkit-scrollbar-thumb { background: transparent; border-radius: 2px; }
+.folder-icon-picker-tabs:hover::-webkit-scrollbar-thumb,
+.folder-icon-picker-tabs.is-scrolling::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); }
+.folder-icon-picker-tabs:hover::-webkit-scrollbar-thumb:hover,
+.folder-icon-picker-tabs.is-scrolling::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
 
 .folder-icon-picker-tab {
   background: var(--vscode-button-secondaryBackground); border: none; border-radius: 6px; padding: 6px 16px; font-size: 13px;
@@ -1147,9 +1208,6 @@ body.desktop-welcome-active:not(.desktop-welcome-full) #version-guard-host { bac
 }
 
 .folder-icon-picker-content { flex: 1; overflow-y: auto; padding: 20px; min-height: 0; }
-.folder-icon-picker-content::-webkit-scrollbar { width: 10px; }
-.folder-icon-picker-content::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); border-radius: 5px; }
-.folder-icon-picker-content::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
 
 .folder-icon-picker-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 12px;

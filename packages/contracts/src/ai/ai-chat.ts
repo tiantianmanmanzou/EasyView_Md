@@ -35,6 +35,33 @@ export interface AiChatHistoryEntry {
   content: string;
 }
 
+/** Skill discovered from workspace skill directories for `/` mentions. */
+export interface AiChatSkillRef {
+  id: string;
+  title: string;
+  description: string;
+}
+
+/** MCP server discovered from `.easyview/mcp.json` for `@` mentions. */
+export interface AiChatMcpRef {
+  id: string;
+  title: string;
+  description: string;
+}
+
+/** Workspace file attached to the composer as a chip (not an image attachment). */
+export interface AiChatFileRef {
+  relativePath: string;
+  name: string;
+}
+
+export const AI_CHAT_MAX_FILE_REFS = 4;
+export const AI_CHAT_MAX_FILE_REF_BYTES = 200 * 1024;
+
+export function aiChatFileRefsWithinBudget(count: number): boolean {
+  return count >= 0 && count <= AI_CHAT_MAX_FILE_REFS;
+}
+
 export const DEFAULT_AI_CHAT_SETTINGS: AiChatSettings = {
   baseUrl: 'https://api.deepseek.com',
   models: ['deepseek-flash', 'deepseek-v4-pro'],

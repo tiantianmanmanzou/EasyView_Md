@@ -119,6 +119,8 @@ export function validateEditorMessage(value: EditorToHostMessage): string | null
       return Number.isInteger(message.cols) && (message.cols as number) > 0 && Number.isInteger(message.rows) && (message.rows as number) > 0 ? null : tEditor('invalid.terminalSize');
     case 'aiChat.getSettings':
     case 'aiChat.abort':
+    case 'aiChat.listSkills':
+    case 'aiChat.listMcpServers':
       return isNonEmptyString(message.requestId) ? null : tEditor('invalid.aiRequestId');
     case 'aiChat.pickImage':
       return null;
@@ -174,6 +176,8 @@ export async function handleEditorMessage(message: EditorToHostMessage): Promise
     case 'aiChat.saveApiKey':
     case 'aiChat.saveWebSearchApiKey':
     case 'aiChat.pickImage':
+    case 'aiChat.listSkills':
+    case 'aiChat.listMcpServers':
     case 'aiChat.patchesApplied':
     case 'aiChat.officeDecision':
     case 'aiChat.officeUndo':

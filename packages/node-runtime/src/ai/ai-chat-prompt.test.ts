@@ -90,4 +90,19 @@ describe('buildAiChatMessages', () => {
     expect(system).toContain('replace_text');
     expect(system).not.toContain('apply_patch');
   });
+
+  it('appends activated skills to the system prompt', () => {
+    const messages = buildAiChatMessages({
+      systemPrompt: '',
+      mode: 'chat',
+      history: [],
+      userMessage: 'go /demo',
+      attachments: [],
+      skillsPrompt: 'The user activated skills.\n\n## Skill: demo (`/demo`)\n\nDo the demo.',
+    });
+    const system = messages[0].content as string;
+    expect(system).toContain('activated skills');
+    expect(system).toContain('/demo');
+    expect(system).toContain('Do the demo.');
+  });
 });

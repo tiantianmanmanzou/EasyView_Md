@@ -318,13 +318,22 @@ body {
   overflow: auto;
   height: 100%;
   padding: 4px 0;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
 }
 
-/* Both scrollbars stay hidden until the pointer is over the tree (the track is part of the tree, so dragging keeps it visible). */
-.workspace-tree:hover {
-  scrollbar-color: color-mix(in srgb, var(--vscode-scrollbarSlider-background, #797979) 85%, transparent) transparent;
+.workspace-tree::-webkit-scrollbar { width: 3px; height: 3px; }
+.workspace-tree::-webkit-scrollbar-track { background: transparent; }
+.workspace-tree::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 2px;
+}
+.workspace-tree::-webkit-scrollbar-corner { background: transparent; }
+
+/* Hidden until hover or active scrolling. */
+.workspace-tree:hover::-webkit-scrollbar-thumb,
+.workspace-tree.is-scrolling::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--vscode-scrollbarSlider-background, #797979) 85%, transparent);
 }
 
 /*

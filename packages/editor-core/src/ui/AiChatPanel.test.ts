@@ -9,7 +9,7 @@ describe('AiChatPanel host and document context', () => {
     window.localStorage.clear();
   });
 
-  it('mounts in the supplied global host and disables Agent outside Markdown', () => {
+  it('mounts in the supplied global host and keeps Agent selectable without a document', () => {
     const messages: EditorToHostMessage[] = [];
     const host = document.getElementById('global-ai-host')!;
     const panel = createAiChatPanel({
@@ -24,6 +24,10 @@ describe('AiChatPanel host and document context', () => {
 
     const root = host.querySelector<HTMLElement>('.ai-chat-panel');
     expect(root).not.toBeNull();
+    const sheet = document.getElementById('easyview-ai-chat-panel-styles')?.textContent ?? '';
+    expect(sheet).toContain('.ai-chat-msg.assistant .ai-chat-bubble');
+    expect(sheet).toMatch(/\.ai-chat-msg\.assistant \.ai-chat-bubble\s*\{[^}]*background:\s*transparent/s);
+    expect(sheet).toMatch(/\.ai-chat-panel\s*\{[^}]*--vscode-editorWidget-foreground/s);
     panel.open();
     expect(root?.classList.contains('hidden')).toBe(false);
     expect(messages.some((message) => message.type === 'aiChat.getSettings')).toBe(true);
@@ -31,12 +35,19 @@ describe('AiChatPanel host and document context', () => {
     panel.setDocumentContextAvailable(false);
     panel.setFilePath('');
     const agent = root?.querySelector<HTMLButtonElement>('[data-mode="agent"]');
-    expect(agent?.disabled).toBe(true);
-    expect(agent?.title).toContain('仅 Markdown');
-    expect(agent?.title).toContain('.xlsx');
-    expect(agent?.title).toContain('.docx');
-    expect(agent?.title).toContain('.pptx');
+    expect(agent?.disabled).toBe(false);
+    expect(agent?.title).toContain('工作区工具');
+    expect(agent?.title).toContain('MCP');
+    expect(root?.querySelector('[data-mode="agent"]')?.classList.contains('active')).toBe(true);
+    expect(root?.querySelector('.ai-chat-mode-label')?.textContent).toBe('Agent');
+
+    root?.querySelector<HTMLButtonElement>('.ai-chat-mode-current')?.click();
+    root?.querySelector<HTMLButtonElement>('[data-mode="chat"]')?.click();
     expect(root?.querySelector('[data-mode="chat"]')?.classList.contains('active')).toBe(true);
+    expect(root?.querySelector('.ai-chat-mode-label')?.textContent).toBe('询问');
+    root?.querySelector<HTMLButtonElement>('.ai-chat-mode-current')?.click();
+    root?.querySelector<HTMLButtonElement>('[data-mode="agent"]')?.click();
+    expect(root?.querySelector('[data-mode="agent"]')?.classList.contains('active')).toBe(true);
 
     panel.setDocumentContextAvailable(true);
     panel.setFilePath('/workspace/document.md');
@@ -45,7 +56,7 @@ describe('AiChatPanel host and document context', () => {
     expect(host.querySelector('.ai-chat-panel')).toBeNull();
   });
 
-  it('starts in Agent mode and returns to it once a document is available again', () => {
+  it('keeps the preferred Agent/Ask mode when document context appears or disappears', () => {
     const host = document.getElementById('global-ai-host')!;
     const panel = createAiChatPanel({
       container: host,
@@ -59,13 +70,16 @@ describe('AiChatPanel host and document context', () => {
     const active = () => host.querySelector('.ai-chat-mode-btn.active')?.getAttribute('data-mode');
     expect(active()).toBe('agent');
     panel.setDocumentContextAvailable(false);
+    expect(active()).toBe('agent');
+    host.querySelector<HTMLButtonElement>('.ai-chat-mode-current')!.click();
+    host.querySelector<HTMLButtonElement>('[data-mode="chat"]')!.click();
     expect(active()).toBe('chat');
     panel.setDocumentContextAvailable(true);
-    expect(active()).toBe('agent');
+    expect(active()).toBe('chat');
     panel.destroy();
   });
 
-  it('picks the mode from a dropdown beside the model, defaulting to Agent over a stored preference of chat only after the user chooses Chat', () => {
+  it('uses a two-row composer: input on top, + / model left and mode / send right, without annotation labels', () => {
     const host = document.getElementById('global-ai-host')!;
     const create = () => createAiChatPanel({
       container: host,
@@ -77,23 +91,70 @@ describe('AiChatPanel host and document context', () => {
       copyText: () => undefined,
     });
     let panel = create();
-    const picker = host.querySelector('.ai-chat-mode-picker')!;
-    expect(picker.previousElementSibling?.classList.contains('ai-chat-model-switcher')).toBe(true);
+    const shell = host.querySelector('.ai-chat-composer-shell');
+    expect(shell?.querySelector('.ai-chat-input')).not.toBeNull();
+    expect(shell?.querySelector('.ai-chat-composer-bar .ai-chat-plus-btn')).not.toBeNull();
+    expect(shell?.querySelector('.ai-chat-composer-bar .ai-chat-model-switcher')).not.toBeNull();
+    expect(shell?.querySelector('.ai-chat-composer-bar .ai-chat-mode-picker')).not.toBeNull();
+    expect(shell?.querySelector('.ai-chat-composer-bar .ai-chat-send-btn')).not.toBeNull();
+    expect(host.querySelector('.ai-chat-composer-trailing')).toBeNull();
+    expect(host.querySelector('.ai-chat-plus-search')).toBeNull();
+    expect(host.querySelector('.ai-chat-composer-label')).toBeNull();
     expect(host.querySelector('.ai-chat-header .ai-chat-mode-btn')).toBeNull();
     expect(host.querySelector('.ai-chat-header .ai-chat-panel-icon')?.getAttribute('title')).toBe('AI 对话');
-    expect(host.querySelector('.ai-chat-title')).toBeNull();
-    expect(host.querySelector('.ai-chat-mode-label')?.textContent).toBe('Agent');
+    expect([...host.querySelectorAll('.ai-chat-header .ai-chat-icon-btn')].map((btn) => btn.getAttribute('data-action')))
+      .toEqual(['new-chat', 'history', 'clear', 'settings']);
     expect(host.querySelector('[data-action="history"]')).not.toBeNull();
+    expect(host.querySelector('.ai-chat-mode-btn.active')?.getAttribute('data-mode')).toBe('agent');
+    expect(host.querySelector('.ai-chat-mode-label')?.textContent).toBe('Agent');
+    expect(host.querySelector<HTMLTextAreaElement>('.ai-chat-input')?.placeholder).toContain('@');
+
+    host.querySelector<HTMLButtonElement>('.ai-chat-plus-btn')!.click();
+    expect(host.querySelector('.ai-chat-plus-menu')?.classList.contains('open')).toBe(true);
+    expect(host.querySelector('.ai-chat-plus-menu [data-action="attach"]')).not.toBeNull();
+    expect(host.querySelector('.ai-chat-plus-menu [data-action="url"]')).not.toBeNull();
+    expect(host.querySelector('.ai-chat-plus-menu [data-mode]')).toBeNull();
 
     host.querySelector<HTMLButtonElement>('.ai-chat-mode-current')!.click();
     expect(host.querySelector('.ai-chat-mode-menu')?.classList.contains('open')).toBe(true);
-    host.querySelector<HTMLButtonElement>('.ai-chat-mode-option[data-mode="chat"]')!.click();
+    host.querySelector<HTMLButtonElement>('.ai-chat-mode-btn[data-mode="chat"]')!.click();
     expect(host.querySelector('.ai-chat-mode-menu')?.classList.contains('open')).toBe(false);
-    expect(host.querySelector('.ai-chat-mode-label')?.textContent).toBe('Chat');
+    expect(host.querySelector('.ai-chat-mode-btn.active')?.getAttribute('data-mode')).toBe('chat');
+    expect(host.querySelector('.ai-chat-mode-label')?.textContent).toBe('询问');
     panel.destroy();
 
     panel = create();
-    expect(host.querySelector('.ai-chat-mode-label')?.textContent).toBe('Chat');
+    expect(host.querySelector('.ai-chat-mode-btn.active')?.getAttribute('data-mode')).toBe('chat');
+    panel.destroy();
+  });
+
+  it('sends /skill and @mcp tokens parsed from the composer text', () => {
+    const messages: EditorToHostMessage[] = [];
+    const host = document.getElementById('global-ai-host')!;
+    const panel = createAiChatPanel({
+      container: host,
+      postMessage: (message) => messages.push(message),
+      getDocumentContent: () => '# Document',
+      getFilePath: () => '/workspace/document.md',
+      getFileName: () => 'document.md',
+      applyDocumentEdit: () => undefined,
+      copyText: () => undefined,
+    });
+    panel.open();
+    const settingsReq = messages.find((message) => message.type === 'aiChat.getSettings') as { requestId: string };
+    panel.handleMessage({
+      type: 'aiChat.settingsResponse',
+      requestId: settingsReq.requestId,
+      settings: { baseUrl: 'https://api.example.com', models: ['m'], defaultModel: 'm', temperature: 1, topP: 1, maxTokens: 100, systemPrompt: '', stream: true },
+      hasApiKey: true,
+      hasWebSearchApiKey: false,
+    });
+    const input = host.querySelector<HTMLTextAreaElement>('.ai-chat-input')!;
+    input.value = 'run /demo with @playwright';
+    host.querySelector<HTMLButtonElement>('.ai-chat-send-btn')!.click();
+    const send = messages.find((message) => message.type === 'aiChat.send') as Extract<EditorToHostMessage, { type: 'aiChat.send' }>;
+    expect(send.skillIds).toEqual(['demo']);
+    expect(send.mcpServerIds).toEqual(['playwright']);
     panel.destroy();
   });
 
@@ -150,6 +211,24 @@ describe('AiChatPanel host and document context', () => {
         container: host, postMessage: (message) => messages.push(message),
         getDocumentContent: () => '', getFilePath: () => '', getFileName: () => '', applyDocumentEdit: () => undefined, copyText: () => undefined,
       });
+      panel.open();
+      const getSettings = messages.find((message) => message.type === 'aiChat.getSettings') as { requestId: string };
+      panel.handleMessage({
+        type: 'aiChat.settingsResponse',
+        requestId: getSettings.requestId,
+        settings: {
+          baseUrl: 'https://api.example.com',
+          models: ['m'],
+          defaultModel: 'm',
+          temperature: 1,
+          topP: 1,
+          maxTokens: 100,
+          systemPrompt: '',
+          stream: true,
+        },
+        hasApiKey: true,
+        hasWebSearchApiKey: false,
+      });
       host.querySelector<HTMLButtonElement>('[data-action="settings"]')!.click();
       const dialog = document.querySelector<HTMLElement>('.easyview-settings-dialog')!;
       const [models] = dialog.querySelectorAll<HTMLTextAreaElement>('textarea');
@@ -165,11 +244,16 @@ describe('AiChatPanel host and document context', () => {
       };
     };
     const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-    it('opens the shared settings dialog with short labels and the keychain note', () => {
+    it('opens the sectioned settings dialog without helper notes', () => {
       const { panel, dialog } = setup();
+      expect([...dialog.querySelectorAll('.easyview-settings-section')].map((section) => section.textContent))
+        .toEqual(['连接', '模型', '生成']);
       expect([...dialog.querySelectorAll('.easyview-settings-label')].map((label) => label.textContent))
-        .toEqual(['API Key', 'Brave Search API Key', 'Base URL', '模型列表', 'Temperature', 'Top P', 'Max Tokens', '系统提示词', '输出']);
-      expect(dialog.querySelector('.easyview-settings-note')?.textContent).toContain('钥匙串');
+        .toEqual(['API Key', 'Brave Search API Key', 'Base URL', '模型列表', '系统提示词']);
+      expect(dialog.querySelector('.easyview-settings-param-group')).toBeTruthy();
+      expect(dialog.querySelector('.easyview-settings-note')).toBeNull();
+      expect(dialog.querySelector('.easyview-settings-hint.is-ok')?.textContent).toBe('已保存');
+      expect(dialog.querySelector('.easyview-settings-check')?.textContent).toContain('流式输出');
       panel.destroy();
       document.querySelector('.easyview-settings-overlay')?.remove();
     });
@@ -291,7 +375,12 @@ describe('AI conversation lifetime', () => {
 
     document.querySelector<HTMLButtonElement>('[data-action="history"]')!.click();
     expect(document.querySelector('[data-history-panel]')!.classList.contains('open')).toBe(true);
-    const items = document.querySelectorAll<HTMLButtonElement>('.ai-chat-history-item');
+    document.querySelector<HTMLButtonElement>('[data-action="history"]')!.click();
+    expect(document.querySelector('[data-history-panel]')!.classList.contains('open')).toBe(false);
+    document.querySelector<HTMLButtonElement>('[data-action="history"]')!.click();
+    expect(document.querySelector('.ai-chat-history-search')).not.toBeNull();
+    expect(document.querySelector('.ai-chat-history-section-title')).not.toBeNull();
+    const items = document.querySelectorAll<HTMLElement>('.ai-chat-history-item');
     expect(items.length).toBeGreaterThanOrEqual(2);
     items[items.length - 1]!.click(); // older first thread (list is newest-first)
     expect(document.querySelector('.ai-chat-msg.user')!.textContent).toContain('first thread');
@@ -433,6 +522,19 @@ describe('AI conversation lifetime', () => {
         { index: 1, accept: false },
       ],
     });
+    panel.destroy();
+  });
+
+  it('renders workspace file chips and sends fileRefs', () => {
+    const { panel, sent } = setup();
+    panel.addWorkspaceFileRefs(['docs/README.zh-CN.md', 'docs/README.zh-CN.md', '../escape.md']);
+    expect(document.querySelectorAll('.ai-chat-pending-file')).toHaveLength(1);
+    expect(document.querySelector('.ai-chat-pending-file-name')!.textContent).toBe('README.zh-CN.md');
+    document.querySelector<HTMLTextAreaElement>('.ai-chat-input')!.value = '总结一下';
+    document.querySelector<HTMLButtonElement>('.ai-chat-send-btn')!.click();
+    const send = sent.find((message): message is Extract<EditorToHostMessage, { type: 'aiChat.send' }> => message.type === 'aiChat.send');
+    expect(send?.fileRefs).toEqual([{ relativePath: 'docs/README.zh-CN.md', name: 'README.zh-CN.md' }]);
+    expect(send?.userMessage).toBe('总结一下');
     panel.destroy();
   });
 });

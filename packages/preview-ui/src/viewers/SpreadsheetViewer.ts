@@ -28,12 +28,14 @@ import {
   spreadsheetDefaultStyle,
 } from '../spreadsheet/spreadsheetTheme';
 import { attachSpreadsheetWheelNormalization } from '../spreadsheet/spreadsheetWheel';
+import { attachSpreadsheetScrollbarReveal } from '../spreadsheet/spreadsheetScrollbarReveal';
 import { attachSpreadsheetPaste } from '../spreadsheet/spreadsheetPaste';
 import { attachSpreadsheetFilter, patchSpreadsheetFilterRender } from '../spreadsheet/spreadsheetFilter';
 import { patchSpreadsheetPixelScroll } from '../spreadsheet/spreadsheetPixelScroll';
 import { patchSpreadsheetSelector } from '../spreadsheet/spreadsheetSelector';
 import { attachSpreadsheetTextWrapAutoHeight } from '../spreadsheet/spreadsheetTextWrap';
 import { attachSpreadsheetToolbarSplitDropdowns } from '../spreadsheet/spreadsheetToolbarSplitDropdown';
+import { attachSpreadsheetToolbarRtlOverflow } from '../spreadsheet/spreadsheetToolbarOverflow';
 import { guardSpreadsheetFocus } from '../spreadsheet/spreadsheetFocus';
 import {
   bindSpreadsheetZoom,
@@ -107,30 +109,6 @@ export function exposeToolbarIconSprite(toolbar: HTMLElement): void {
 }
 
 /**
- * x-spreadsheet fits its buttons into the toolbar's measured width and moves the rest into a
- * "More" menu. It does not know about the EasyView chrome we append to the same strip, so at
- * narrow widths its buttons (and the More button) overflowed onto Save/theme and swallowed their
- * clicks. Report the toolbar width minus our chrome to the library's measurement, and re-run its
- * layout whenever the chrome's width changes.
- */
-export function reserveToolbarChrome(toolbar: HTMLElement, slot: HTMLElement): void {
-  if ((toolbar as HTMLElement & { __easyviewReserve?: boolean }).__easyviewReserve) return;
-  (toolbar as HTMLElement & { __easyviewReserve?: boolean }).__easyviewReserve = true;
-  const native = toolbar.getBoundingClientRect.bind(toolbar);
-  toolbar.getBoundingClientRect = () => {
-    const rect = native();
-    const reserve = slot.isConnected ? slot.getBoundingClientRect().width + 16 : 0;
-    return new DOMRect(rect.x, rect.y, Math.max(0, rect.width - reserve), rect.height);
-  };
-  const win = toolbar.ownerDocument.defaultView;
-  if (win && typeof ResizeObserver !== 'undefined') {
-    // x-spreadsheet fills its button list in a setTimeout(0) queued at construction; a resize
-    // dispatched before that throws inside its moreResize, so queue ours behind it.
-    new ResizeObserver(() => { win.setTimeout(() => win.dispatchEvent(new Event('resize')), 0); }).observe(slot);
-  }
-}
-
-/**
  * Spreadsheet route:
  * - .xlsx/.xlsm with write host → editable x-spreadsheet (rich toolbar + save)
  * - .xls / .ods / .csv / .tsv / others → UniversalFilePreview (same chrome as PDF)
@@ -195,7 +173,7 @@ function SpreadsheetEditor({ descriptor, host }: { descriptor: ViewerProps['desc
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null);
   const [chromeSlot, setChromeSlot] = React.useState<HTMLElement | null>(null);
-  const { themeMode, cycleTheme, viewerVars } = useDocumentRouteTheme(descriptor.relativePath);
+  const { themeMode, themeDepth, cycleTheme, setThemeDepth, viewerVars } = useDocumentRouteTheme(descriptor.relativePath);
   const { pinnedOpen, togglePinned } = useToolbarPinned();
   const themeModeRef = React.useRef(themeMode);
   themeModeRef.current = themeMode;
@@ -237,10 +215,12 @@ function SpreadsheetEditor({ descriptor, host }: { descriptor: ViewerProps['desc
     let resizeObserver: ResizeObserver | null = null;
     let resizeFrame = 0;
     let detachWheel: (() => void) | null = null;
+    let detachScrollbarReveal: (() => void) | null = null;
     let detachPaste: (() => void) | null = null;
     let detachFilter: (() => void) | null = null;
     let detachTextWrap: (() => void) | null = null;
     let detachSplitDropdowns: (() => void) | null = null;
+    let detachToolbarOverflow: (() => void) | null = null;
     selectionTouchedRef.current = false;
 
     const refreshSelectionStats = (spreadsheet: XsSpreadsheetInstance): void => {
@@ -311,6 +291,46 @@ html, body, .preview-root, .preview-shell, .preview-content {
 .preview-spreadsheet-editor .x-spreadsheet,
 .preview-spreadsheet-editor .x-spreadsheet-sheet {
   background: var(--file-viewer-bg, #fff) !important;
+}
+/* Beat late-loaded xspreadsheet.css — MD-matched 3px H/V bars. */
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar {
+  background-color: transparent !important;
+  opacity: 1 !important;
+  scrollbar-width: auto !important;
+  scrollbar-color: auto !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar > div {
+  background: transparent !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar.vertical {
+  bottom: 3px !important;
+  width: 3px !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar.horizontal {
+  right: 3px !important;
+  height: 3px !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar::-webkit-scrollbar {
+  width: 3px !important;
+  height: 3px !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar::-webkit-scrollbar-track,
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar::-webkit-scrollbar-corner {
+  background: transparent !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar::-webkit-scrollbar-thumb {
+  background-color: transparent !important;
+  border-radius: 2px !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar:hover::-webkit-scrollbar-thumb,
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar.is-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.3)) !important;
+}
+.preview-spreadsheet-editor[data-preview-theme='dark'] .x-spreadsheet-scrollbar:hover::-webkit-scrollbar-thumb,
+.preview-spreadsheet-editor[data-preview-theme='dark'] .x-spreadsheet-scrollbar.is-scrolling::-webkit-scrollbar-thumb,
+.preview-spreadsheet-editor[data-preview-theme='gray'] .x-spreadsheet-scrollbar:hover::-webkit-scrollbar-thumb,
+.preview-spreadsheet-editor[data-preview-theme='gray'] .x-spreadsheet-scrollbar.is-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--vscode-scrollbarSlider-background, rgba(255, 255, 255, 0.4)) !important;
 }`;
           document.head.appendChild(style);
         }
@@ -369,6 +389,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
             refreshSpreadsheetLayout(sheetRef.current);
           },
         });
+        detachScrollbarReveal = attachSpreadsheetScrollbarReveal(mountRef.current);
         detachPaste = attachSpreadsheetPaste(spreadsheet, mountRef.current);
         detachFilter = attachSpreadsheetFilter(spreadsheet);
         detachTextWrap = attachSpreadsheetTextWrapAutoHeight(spreadsheet);
@@ -398,7 +419,8 @@ html, body, .preview-root, .preview-shell, .preview-content {
           if (btns?.nextSibling) toolbar.insertBefore(slot, btns.nextSibling);
           else if (btns) toolbar.appendChild(slot);
           else toolbar.appendChild(slot);
-          reserveToolbarChrome(toolbar, slot);
+          detachToolbarOverflow?.();
+          detachToolbarOverflow = attachSpreadsheetToolbarRtlOverflow(toolbar, slot);
           if (!disposed) setChromeSlot(slot);
         }
 
@@ -440,6 +462,8 @@ html, body, .preview-root, .preview-shell, .preview-content {
       workingSheets.current.clear();
       detachWheel?.();
       detachWheel = null;
+      detachScrollbarReveal?.();
+      detachScrollbarReveal = null;
       detachPaste?.();
       detachPaste = null;
       detachFilter?.();
@@ -448,6 +472,8 @@ html, body, .preview-root, .preview-shell, .preview-content {
       detachTextWrap = null;
       detachSplitDropdowns?.();
       detachSplitDropdowns = null;
+      detachToolbarOverflow?.();
+      detachToolbarOverflow = null;
       cancelAnimationFrame(resizeFrame);
       resizeObserver?.disconnect();
       releaseSpreadsheet();
@@ -709,7 +735,9 @@ html, body, .preview-root, .preview-shell, .preview-content {
         h(DocumentChromeActions, {
           embedded: true,
           themeMode,
+          themeDepth,
           onCycleTheme: cycleTheme,
+          onDepthChange: setThemeDepth,
           onTogglePinned: togglePinned,
           dirty,
           saving,
@@ -731,12 +759,14 @@ html, body, .preview-root, .preview-shell, .preview-content {
   return h(DocumentRouteShell, {
     className: 'preview-spreadsheet-editor',
     themeMode,
+    themeDepth,
     style: viewerVars,
     'data-ext': extension(descriptor.fileName),
     embedChrome: true,
     pinnedOpen,
     onTogglePinned: togglePinned,
     onCycleTheme: cycleTheme,
+    onDepthChange: setThemeDepth,
   },
     h('div', {
       className: 'preview-spreadsheet-mount',

@@ -9,6 +9,7 @@ export * from './messages/editor-messages';
 export * from './preview/preview';
 export * from './results/operation-result';
 export * from './theme/product-theme';
+export * from './theme/theme-depth';
 export * from './validation/runtime-validation';
 export * from './workspace/workspace';
 export * from './workspace/folder-icons';

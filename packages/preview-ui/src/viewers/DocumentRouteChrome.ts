@@ -1,15 +1,15 @@
 import * as React from 'react';
+import { clampThemeDepth, EASYVIEW_THEME_DEPTH_DEFAULT, resolveThemeDepthColors } from '@easyview/contracts';
 import {
-  PREVIEW_THEME_ICONS,
   createLocalPreviewThemeStorage,
   cyclePreviewThemeMode,
   previewThemeCssVars,
-  previewThemeTitle,
   resolvePreviewThemeMode,
   useLiftPreviewThemeSurface,
   type PreviewThemeMode,
   type PreviewThemeStorage,
 } from '../theme';
+import { ThemeDepthControl } from '../ThemeDepthControl';
 import { appearanceFromThemeMode, h, PreviewToolbarPinIcon } from './shared';
 import { usePreviewAssets } from '../assets';
 import { tPreview } from '../preview.i18n';
@@ -64,11 +64,13 @@ function resolveThemeStorage(explicit?: PreviewThemeStorage): PreviewThemeStorag
 
 /**
  * Same per-file theme contract as UniversalFilePreview:
- * product default + optional per-file override (light/gray/dark).
+ * product default + optional per-file override (light/gray/dark) and depth.
  */
 export function useDocumentRouteTheme(relativePath: string): {
   themeMode: PreviewThemeMode;
+  themeDepth: number;
   cycleTheme: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  setThemeDepth: (depth: number) => void;
   appearance: ReturnType<typeof appearanceFromThemeMode>;
   viewerVars: React.CSSProperties;
 } {
@@ -80,15 +82,22 @@ export function useDocumentRouteTheme(relativePath: string): {
   const [themeMode, setThemeMode] = React.useState<PreviewThemeMode>(() => (
     resolvePreviewThemeMode(themeStorage, relativePath)
   ));
+  const [themeDepth, setThemeDepthState] = React.useState<number>(() => (
+    themeStorage.readFileThemeDepth(relativePath, resolvePreviewThemeMode(themeStorage, relativePath))
+  ));
 
   React.useEffect(() => {
-    setThemeMode(resolvePreviewThemeMode(themeStorage, relativePath));
+    const mode = resolvePreviewThemeMode(themeStorage, relativePath);
+    setThemeMode(mode);
+    setThemeDepthState(themeStorage.readFileThemeDepth(relativePath, mode));
   }, [relativePath, themeStorage]);
 
   React.useEffect(() => {
     const refreshProductDefault = () => {
       if (themeStorage.readFileTheme(relativePath)) return;
-      setThemeMode(themeStorage.getProductTheme());
+      const mode = themeStorage.getProductTheme();
+      setThemeMode(mode);
+      setThemeDepthState(themeStorage.readFileThemeDepth(relativePath, mode));
     };
     window.addEventListener('inlinemd:themeChanged', refreshProductDefault);
     window.addEventListener('easyview:productThemeChanged', refreshProductDefault);
@@ -103,19 +112,34 @@ export function useDocumentRouteTheme(relativePath: string): {
     setThemeMode((current) => {
       const next = cyclePreviewThemeMode(current);
       themeStorage.writeFileTheme(relativePath, next);
+      setThemeDepthState(themeStorage.readFileThemeDepth(relativePath, next));
       return next;
     });
   }, [relativePath, themeStorage]);
 
-  const appearance = appearanceFromThemeMode(themeMode);
+  const setThemeDepth = React.useCallback((depth: number) => {
+    const next = clampThemeDepth(depth);
+    setThemeDepthState(next);
+    themeStorage.writeFileThemeDepth(relativePath, themeMode, next);
+  }, [relativePath, themeMode, themeStorage]);
+
+  const depthColors = resolveThemeDepthColors(themeMode, themeDepth);
+  const appearance = {
+    ...appearanceFromThemeMode(themeMode),
+    background: depthColors.background,
+    panelBackground: depthColors.panelBackground,
+    foreground: depthColors.foreground,
+    textColor: depthColors.foreground,
+    accent: depthColors.foreground,
+  };
   const viewerVars = {
-    ...previewThemeCssVars(themeMode),
+    ...previewThemeCssVars(themeMode, themeDepth),
     height: '100%',
     color: appearance.textColor,
     background: appearance.background,
   } as React.CSSProperties;
 
-  return { themeMode, cycleTheme, appearance, viewerVars };
+  return { themeMode, themeDepth, cycleTheme, setThemeDepth, appearance, viewerVars };
 }
 
 function ChromeIcon(props: { path: string | string[] }): React.ReactElement {
@@ -180,7 +204,9 @@ export function DocumentHighlightIcon(): React.ReactElement {
 
 export type DocumentChromeActionsProps = {
   themeMode: PreviewThemeMode;
+  themeDepth?: number;
   onCycleTheme: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  onDepthChange?: (depth: number) => void;
   /** When set, collapse is rendered as the last control in the view group. */
   onTogglePinned?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   dirty?: boolean;
@@ -196,16 +222,15 @@ export type DocumentChromeActionsProps = {
 
 export function DocumentThemeButton(props: {
   themeMode: PreviewThemeMode;
+  themeDepth?: number;
   onCycleTheme: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  onDepthChange?: (depth: number) => void;
 }): React.ReactElement {
-  return h('button', {
-    type: 'button',
-    className: 'preview-chrome-btn preview-chrome-btn--icon preview-toolbar-theme',
-    title: previewThemeTitle(props.themeMode),
-    'aria-label': previewThemeTitle(props.themeMode),
-    'data-mode': props.themeMode,
-    onClick: props.onCycleTheme,
-    dangerouslySetInnerHTML: { __html: PREVIEW_THEME_ICONS[props.themeMode] },
+  return h(ThemeDepthControl, {
+    themeMode: props.themeMode,
+    depth: props.themeDepth ?? EASYVIEW_THEME_DEPTH_DEFAULT,
+    onCycleTheme: props.onCycleTheme,
+    onDepthChange: props.onDepthChange ?? (() => undefined),
   });
 }
 
@@ -258,7 +283,9 @@ export function DocumentChromeActions(props: DocumentChromeActionsProps): React.
   },
     h(DocumentThemeButton, {
       themeMode: props.themeMode,
+      themeDepth: props.themeDepth,
       onCycleTheme: props.onCycleTheme,
+      onDepthChange: props.onDepthChange,
     }),
     props.onTogglePinned
       ? h(DocumentCollapseButton, { onTogglePinned: props.onTogglePinned })
@@ -293,6 +320,7 @@ export function DocumentToolbarExpandButton(props: {
 export function DocumentRouteShell(props: React.PropsWithChildren<{
   className: string;
   themeMode: PreviewThemeMode;
+  themeDepth?: number;
   style: React.CSSProperties;
   'data-ext'?: string;
   dirty?: boolean;
@@ -302,6 +330,7 @@ export function DocumentRouteShell(props: React.PropsWithChildren<{
   onSave?: () => void;
   documentActions?: React.ReactNode;
   onCycleTheme: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  onDepthChange?: (depth: number) => void;
   /**
    * When true, save/theme/collapse chrome is owned by the child host (e.g. DocxEditor
    * toolbarExtra). Shell only owns the floating expand control when collapsed.
@@ -314,7 +343,7 @@ export function DocumentRouteShell(props: React.PropsWithChildren<{
   const pinnedOpen = props.pinnedOpen ?? localPin.pinnedOpen;
   const togglePinned = props.onTogglePinned ?? localPin.togglePinned;
 
-  useLiftPreviewThemeSurface(props.themeMode);
+  useLiftPreviewThemeSurface(props.themeMode, props.themeDepth ?? EASYVIEW_THEME_DEPTH_DEFAULT);
 
   return h('div', {
     className: `${props.className} preview-universal-viewer ${pinnedOpen ? 'is-toolbar-pinned' : 'is-toolbar-collapsed'}`,
@@ -327,7 +356,9 @@ export function DocumentRouteShell(props: React.PropsWithChildren<{
     !props.embedChrome
       ? h(DocumentChromeActions, {
           themeMode: props.themeMode,
+          themeDepth: props.themeDepth,
           onCycleTheme: props.onCycleTheme,
+          onDepthChange: props.onDepthChange,
           onTogglePinned: togglePinned,
           dirty: props.dirty,
           saving: props.saving,

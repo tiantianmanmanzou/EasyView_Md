@@ -25,6 +25,7 @@ import {
 import { openMarkdownInEasyViewEditor } from '../application/document/openMarkdownEditor';
 import { getLocale } from '@easyview/contracts/i18n';
 import { tWorkspace } from './workspace.i18n';
+import { attachFilesToCursorComposer } from './attachFilesToCursorComposer';
 
 const VIEW_ID = 'easyviewMd.workspaceFiles';
 const VIEW_CONTAINER_COMMAND = 'workbench.view.extension.easyviewMd-workspacePanel';
@@ -689,6 +690,12 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
       case 'convertToMarkdown':
         await this.handleConvertToMarkdown(message.relativePath);
         return;
+      case 'addToComposer':
+        await this.handleAddToComposer(message.relativePaths, false);
+        return;
+      case 'addToNewComposer':
+        await this.handleAddToComposer(message.relativePaths, true);
+        return;
       case 'extractArchive':
         await this.handleExtractArchive(message);
         return;
@@ -918,6 +925,14 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
     if (!opened) {
       throw new Error(tWorkspace('openExternal.failed', { name: workspaceBasename(uri) }));
     }
+  }
+
+  private async handleAddToComposer(relativePaths: string[], newChat: boolean): Promise<void> {
+    const root = this.requireRoot();
+    const uris = relativePaths
+      .map((relativePath) => uriFromRelativePath(root, relativePath))
+      .filter((uri) => uri.scheme === 'file' && workspaceRelativePath(root, uri) !== undefined);
+    await attachFilesToCursorComposer(uris, { newChat });
   }
 
   private async handleConvertToMarkdown(relativePath: string): Promise<void> {

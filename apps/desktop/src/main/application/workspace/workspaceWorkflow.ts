@@ -4,7 +4,7 @@ import { captureDesktopHistoryPath, desktopHistory } from '../document/desktopHi
 import { extractableArchiveSuffix, isMarkdownFilePath, WORKSPACE_CREATABLE_FILE_TYPES, type WorkspaceCreatableFileTypeId } from '@easyview/contracts';
 import { Menu, clipboard, dialog, screen, shell } from 'electron';
 import { once } from 'node:events';
-import { promises as fs } from 'node:fs';
+import { promises as fs, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isLocalHtmlPath } from '../browser/browserPolicy';
@@ -881,6 +881,17 @@ export function showWorkspaceContextMenu(
       sender.send('workspace.contextCommand', 'customizeIcon', relativePath);
       return;
     }
+    if (command === 'addToAiChat') {
+      const fileTargets = targets.filter((target) => {
+        try {
+          return statSync(workspaceEntryAbsolutePath(target)).isFile();
+        } catch {
+          return false;
+        }
+      });
+      sender.send('workspace.contextCommand', 'addToAiChat', relativePath, JSON.stringify(fileTargets));
+      return;
+    }
     if (command === 'expandNextLevel') {
       sender.send('workspace.contextCommand', 'expandNextLevel', relativePath);
       return;
@@ -959,6 +970,7 @@ export function showWorkspaceContextMenu(
   const template: Electron.MenuItemConstructorOptions[] = [
     ...createItems,
     { label: tWorkspace('menu.openPreview'), enabled: isFile, click: () => run('openPreview') },
+    { label: tWorkspace('menu.addToAiChat'), enabled: isFile, click: () => run('addToAiChat') },
     { label: tWorkspace('menu.openWith'), enabled: isFile, click: () => run('openWith') },
     { label: tWorkspace('menu.openDefault'), enabled: isFile, click: () => run('openDefault') },
     ...(isFile && extractableArchiveSuffix(relativePath) ? [{ label: tWorkspace('menu.extractArchive'), click: () => run('extractArchive') }] : []),

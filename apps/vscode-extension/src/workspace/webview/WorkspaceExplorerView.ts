@@ -1,3 +1,4 @@
+import { installOverlayScrollbarReveal } from '@easyview/editor-core';
 import { TimelinePanel } from '@easyview/editor-core/timeline';
 import {
   WorkspaceSearchPanel,
@@ -51,6 +52,11 @@ import type {
   WorkspaceExplorerSortConfig,
 } from './workspace-explorer-messages';
 import { tExplorer } from './workspaceExplorer.i18n';
+import {
+  isDragEndOutsideWebview,
+  isDragPointerOnWebviewEdge,
+  resolveExplorerDragAttachPaths,
+} from './explorerDragToComposer';
 
 /** Same glyph as VS Code `$(new-file)` / toolbar new-file. */
 const WORKSPACE_NEW_FILE_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M5 14C4.448 14 4 13.552 4 13V3C4 2.448 4.448 2 5 2H8V4.5C8 5.328 8.672 6 9.5 6H12V6.025C12.344 6.056 12.677 6.121 13 6.213V5.414C13 5.016 12.842 4.635 12.561 4.353L9.647 1.439C9.366 1.158 8.984 1 8.586 1H5C3.895 1 3 1.895 3 3V13C3 14.105 3.895 15 5 15H7.261C7.008 14.693 6.791 14.357 6.607 14H5ZM9 2.207L11.793 5H9.5C9.224 5 9 4.776 9 4.5V2.207ZM11.5 7C9.015 7 7 9.015 7 11.5C7 13.985 9.015 16 11.5 16C13.985 16 16 13.985 16 11.5C16 9.015 13.985 7 11.5 7ZM14 12H12V14C12 14.276 11.776 14.5 11.5 14.5C11.224 14.5 11 14.276 11 14V12H9C8.724 12 8.5 11.776 8.5 11.5C8.5 11.224 8.724 11 9 11H11V9C11 8.724 11.224 8.5 11.5 8.5C11.776 8.5 12 8.724 12 9V11H14C14.276 11 14.5 11.224 14.5 11.5C14.5 11.776 14.276 12 14 12Z"/></svg>';
@@ -145,6 +151,10 @@ export class WorkspaceExplorerView {
   private readonly pendingSearches = new Map<string, (result: WorkspaceSearchResult | null) => void>();
   private dragRelativePath: string | null = null;
   private dragRelativePaths: string[] = [];
+  /** True when the current drag was consumed by an IndexArea move/import. */
+  private dragHandledInternally = false;
+  /** True once the pointer leaves the IndexArea webview during a drag (toward Cursor Chat, etc.). */
+  private dragLeftWebview = false;
   private dropIntent: { targetRelativePath: string; target: WorkspaceTreeDropTarget } | null = null;
   private dropIndicator: HTMLElement | null = null;
   /** Deferred single-click toggle so a double-click is not ruined by an immediate re-render. */
@@ -202,7 +212,10 @@ export class WorkspaceExplorerView {
     this.container.addEventListener('drop', this.handleContainerDrop);
     // The webview host steals OS file drags on any dragenter that is not default-prevented.
     document.addEventListener('dragenter', this.handleDocumentDragEnter);
+    document.addEventListener('dragleave', this.handleDocumentDragLeaveForComposer);
+    document.addEventListener('dragover', this.handleDocumentDragOverForComposer);
     window.addEventListener('pointerdown', this.handleWindowPointerDown, true);
+    installOverlayScrollbarReveal(document);
     this.render();
   }
 
@@ -214,6 +227,8 @@ export class WorkspaceExplorerView {
     this.container.removeEventListener('dragleave', this.handleContainerDragLeave);
     this.container.removeEventListener('drop', this.handleContainerDrop);
     document.removeEventListener('dragenter', this.handleDocumentDragEnter);
+    document.removeEventListener('dragleave', this.handleDocumentDragLeaveForComposer);
+    document.removeEventListener('dragover', this.handleDocumentDragOverForComposer);
     window.removeEventListener('pointerdown', this.handleWindowPointerDown, true);
     this.closeContextMenu();
     this.hideTimestampTooltip();
@@ -1141,10 +1156,12 @@ export class WorkspaceExplorerView {
         if (event.target instanceof Element && event.target.closest('.workspace-icon-tile')) return;
         event.preventDefault();
         event.stopPropagation();
+        this.dragHandledInternally = true;
         void this.reorderIcon(this.dragRelativePath);
       } else if (event.dataTransfer && isExternalWorkspaceFileDrag(event.dataTransfer, false)) {
         event.preventDefault();
         event.stopPropagation();
+        this.dragHandledInternally = true;
         void this.importExternalDrop(event.dataTransfer, this.iconDirectory);
       }
     });
@@ -1153,20 +1170,25 @@ export class WorkspaceExplorerView {
   }
 
   private attachIconDragHandlers(tile: HTMLElement, entry: WorkspaceExplorerEntry): void {
-    if (!entry.writable) return;
+    if (!entry.writable && entry.kind === 'directory') return;
     tile.draggable = true;
     tile.addEventListener('dragstart', (event) => {
       this.dragRelativePath = entry.relativePath;
-      event.dataTransfer?.setData('text/plain', entry.relativePath);
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      this.dragRelativePaths = [entry.relativePath];
+      this.dragHandledInternally = false;
+      this.dragLeftWebview = false;
+      this.writeExplorerDragPayload(event.dataTransfer, [entry.relativePath]);
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copyMove';
       tile.classList.add('is-dragging');
     });
-    tile.addEventListener('dragend', () => {
-      this.dragRelativePath = null;
+    tile.addEventListener('drag', (event) => this.noteDragPointer(event));
+    tile.addEventListener('dragend', (event) => {
       tile.classList.remove('is-dragging');
       this.container.querySelectorAll('.workspace-icon-tile').forEach((item) => item.classList.remove('is-drop-before', 'is-drop-after'));
+      this.finishExplorerDrag(event);
     });
     tile.addEventListener('dragover', (event) => {
+      if (!entry.writable) return;
       if (!this.dragRelativePath || this.dragRelativePath === entry.relativePath
         || parentRelativePath(this.dragRelativePath) !== this.iconDirectory) return;
       event.preventDefault();
@@ -1176,10 +1198,12 @@ export class WorkspaceExplorerView {
         ? 'is-drop-before' : 'is-drop-after');
     });
     tile.addEventListener('drop', (event) => {
+      if (!entry.writable) return;
       if (!this.dragRelativePath || this.dragRelativePath === entry.relativePath
         || parentRelativePath(this.dragRelativePath) !== this.iconDirectory) return;
       event.preventDefault();
       event.stopPropagation();
+      this.dragHandledInternally = true;
       const after = tile.classList.contains('is-drop-after');
       void this.reorderIcon(this.dragRelativePath, entry.name, after);
     });
@@ -1841,8 +1865,23 @@ export class WorkspaceExplorerView {
     const items: ContextMenuItem[] = [];
 
     if (isFile) {
+      const selectedFiles = ([...this.selected].length ? [...this.selected] : [entry.relativePath])
+        .filter((relativePath) => {
+          const candidate = relativePath === entry.relativePath
+            ? entry
+            : this.findEntry(relativePath);
+          return !candidate || candidate.kind === 'file' || candidate.kind === 'symlink';
+        });
       items.push(
         { label: tExplorer('context.openPreview'), action: () => this.post({ type: 'open', relativePath: entry.relativePath }) },
+        {
+          label: tExplorer('context.addToComposer'),
+          action: () => this.post({ type: 'addToComposer', relativePaths: selectedFiles }),
+        },
+        {
+          label: tExplorer('context.addToNewComposer'),
+          action: () => this.post({ type: 'addToNewComposer', relativePaths: selectedFiles }),
+        },
         { label: tExplorer('context.openWithDefaultApp'), action: () => this.post({ type: 'openExternal', relativePath: entry.relativePath }) },
       );
       if (/\.(pdf|docx|doc)$/i.test(entry.name)) {
@@ -2032,8 +2071,14 @@ export class WorkspaceExplorerView {
     });
     input.addEventListener('focus', () => this.setEditing(true));
     requestAnimationFrame(() => {
-      input.focus();
+      if (!input.isConnected || document.activeElement === input) return;
+      // Keep horizontal tree scroll: focus/selection would otherwise scroll long names into view.
+      const tree = input.closest('.workspace-tree');
+      const scrollLeft = tree?.scrollLeft ?? 0;
+      input.focus({ preventScroll: true });
       input.setSelectionRange(...workspaceEntryNameSelectionRange(input.value));
+      if (tree) tree.scrollLeft = scrollLeft;
+      requestAnimationFrame(() => { if (tree?.isConnected) tree.scrollLeft = scrollLeft; });
     });
     return input;
   }
@@ -2197,7 +2242,7 @@ export class WorkspaceExplorerView {
     paintIcon(draftName);
     wrapper.appendChild(icon);
     const input = document.createElement('input');
-    input.autofocus = true;
+    // No HTML autofocus: it scrolls the wide tree horizontally to the focused field.
     input.value = draftName;
     wrapper.appendChild(input);
     let submitting = false;
@@ -2234,8 +2279,12 @@ export class WorkspaceExplorerView {
     });
     requestAnimationFrame(() => {
       if (!input.isConnected || document.activeElement === input) return;
-      input.focus();
+      const tree = input.closest('.workspace-tree');
+      const scrollLeft = tree?.scrollLeft ?? 0;
+      input.focus({ preventScroll: true });
       if (pending?.draftName === undefined) input.setSelectionRange(...workspaceEntryNameSelectionRange(input.value));
+      if (tree) tree.scrollLeft = scrollLeft;
+      requestAnimationFrame(() => { if (tree?.isConnected) tree.scrollLeft = scrollLeft; });
     });
     return wrapper;
   }
@@ -2459,22 +2508,112 @@ export class WorkspaceExplorerView {
     this.render();
   }
 
+  private writeExplorerDragPayload(dataTransfer: DataTransfer | null | undefined, paths: readonly string[]): void {
+    if (!dataTransfer) return;
+    dataTransfer.setData('text/plain', paths[0] ?? '');
+    if (!this.rootUri) return;
+    const filePaths = resolveExplorerDragAttachPaths(paths, (relativePath) => this.findEntry(relativePath)?.kind);
+    const uris = filePaths
+      .map((relativePath) => {
+        try {
+          const base = this.rootUri!.endsWith('/') ? this.rootUri! : `${this.rootUri!}/`;
+          return new URL(relativePath.split('/').map(encodeURIComponent).join('/'), base).href;
+        } catch {
+          return '';
+        }
+      })
+      .filter(Boolean);
+    if (uris.length === 0) return;
+    const uriList = uris.join('\r\n');
+    dataTransfer.setData('text/uri-list', uriList);
+    dataTransfer.setData('application/vnd.code.uri-list', uriList);
+    // Some Cursor/VS Code drop targets still look for this legacy type.
+    dataTransfer.setData('ResourceURLs', uris.join('\n'));
+  }
+
+  private isExplorerFileDragActive(): boolean {
+    return this.dragRelativePath !== null || this.dragRelativePaths.length > 0;
+  }
+
+  private noteDragPointer(event: DragEvent): void {
+    if (!this.isExplorerFileDragActive()) return;
+    if (isDragEndOutsideWebview(event.clientX, event.clientY, window.innerWidth, window.innerHeight)) {
+      this.dragLeftWebview = true;
+      return;
+    }
+    // After leaving once, sticky edge samples still count (Electron clamps coords).
+    if (
+      this.dragLeftWebview
+      && isDragPointerOnWebviewEdge(event.clientX, event.clientY, window.innerWidth, window.innerHeight)
+    ) {
+      this.dragLeftWebview = true;
+    }
+  }
+
+  private readonly handleDocumentDragLeaveForComposer = (event: DragEvent): void => {
+    if (!this.isExplorerFileDragActive()) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && document.documentElement.contains(next)) return;
+    if (
+      isDragEndOutsideWebview(event.clientX, event.clientY, window.innerWidth, window.innerHeight)
+      || isDragPointerOnWebviewEdge(event.clientX, event.clientY, window.innerWidth, window.innerHeight)
+    ) {
+      this.dragLeftWebview = true;
+    }
+  };
+
+  private readonly handleDocumentDragOverForComposer = (event: DragEvent): void => {
+    this.noteDragPointer(event);
+  };
+
+  /** Webview→workbench drops are unsupported; drag files out of IndexArea and release to attach. */
+  private finishExplorerDrag(event: DragEvent): void {
+    this.noteDragPointer(event);
+    // Release outside the webview commonly reports (0,0) or an edge-clamped sample.
+    if (
+      isDragEndOutsideWebview(event.clientX, event.clientY, window.innerWidth, window.innerHeight)
+      || (
+        event.dataTransfer?.dropEffect === 'none'
+        && isDragPointerOnWebviewEdge(event.clientX, event.clientY, window.innerWidth, window.innerHeight)
+      )
+    ) {
+      this.dragLeftWebview = true;
+    }
+    const paths = resolveExplorerDragAttachPaths(
+      this.dragRelativePaths.length > 0
+        ? this.dragRelativePaths
+        : (this.dragRelativePath ? [this.dragRelativePath] : []),
+      (relativePath) => this.findEntry(relativePath)?.kind,
+    );
+    const shouldAttach = !this.dragHandledInternally && this.dragLeftWebview && paths.length > 0;
+    this.dragRelativePath = null;
+    this.dragRelativePaths = [];
+    this.dragHandledInternally = false;
+    this.dragLeftWebview = false;
+    if (shouldAttach) {
+      this.post({ type: 'addToComposer', relativePaths: paths });
+    }
+  }
+
   private attachDragHandlers(row: HTMLElement, entry: WorkspaceExplorerEntry): void {
-    if (!entry.writable) return;
+    // Files can drag out to Cursor Chat even when read-only; directories still need write for move.
+    if (!entry.writable && entry.kind === 'directory') return;
     row.draggable = true;
     row.addEventListener('dragstart', (event) => {
       this.dragRelativePath = entry.relativePath;
       this.dragRelativePaths = resolveWorkspaceTreeDragSources(this.orderedSelection(), entry.relativePath);
-      event.dataTransfer?.setData('text/plain', entry.relativePath);
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      this.dragHandledInternally = false;
+      this.dragLeftWebview = false;
+      this.writeExplorerDragPayload(event.dataTransfer, this.dragRelativePaths);
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copyMove';
       row.classList.add('is-dragging');
       this.clearDropVisuals();
     });
-    row.addEventListener('dragend', () => {
-      this.dragRelativePath = null;
-      this.dragRelativePaths = [];
+    row.addEventListener('drag', (event) => this.noteDragPointer(event));
+    row.addEventListener('dragend', (event) => {
       row.classList.remove('is-dragging');
       this.clearDropVisuals();
+      this.finishExplorerDrag(event);
     });
     row.addEventListener('dragover', (event) => {
       const external = isExternalWorkspaceFileDrag(event.dataTransfer, this.dragRelativePath !== null);
@@ -2507,6 +2646,7 @@ export class WorkspaceExplorerView {
         : this.resolveDropTarget(row, event, external);
       this.clearDropVisuals();
       if (!target) return;
+      this.dragHandledInternally = true;
       if (external && event.dataTransfer) {
         void this.importExternalDrop(
           event.dataTransfer,
@@ -2627,6 +2767,7 @@ export class WorkspaceExplorerView {
     if (!isExternalWorkspaceFileDrag(event.dataTransfer, this.dragRelativePath !== null)) return;
     event.preventDefault();
     this.clearDropVisuals();
+    this.dragHandledInternally = true;
     void this.importExternalDrop(event.dataTransfer, this.currentDirectory());
   };
 

@@ -21,6 +21,11 @@ import {
 } from './office-tools';
 import { undoOfficeCommit } from './docx-edit';
 import { OfficeBackupStore, describeOfficeBackup, type OfficeBackupRef } from './office-backups';
+import { formatSkillsForSystemPrompt, listWorkspaceSkillRefs, loadSkillsByIds } from './skill-loader';
+import { listWorkspaceMcpRefs } from './mcp/mcp-config';
+import { formatAiChatFileRefsForUserMessage, loadAiChatFileRefContents } from './file-ref-context';
+import { McpSessionManager } from './mcp/mcp-session-manager';
+import type { ToolSet } from 'ai';
 
 export interface AiChatSecretStore {
   getApiKey(): Promise<string | null>;
@@ -71,6 +76,7 @@ export class AiChatHost {
   private readonly officeProposals = new Map<string, { requestId: string; resolve(decision: OfficeEditDecision): void }>();
   private readonly officeCommits = new Map<string, OfficeCommitRecord>();
   private officeBackups?: OfficeBackupStore;
+  private readonly mcpSessions = new McpSessionManager();
 
   constructor(private readonly options: AiChatHostOptions) {}
 
@@ -106,6 +112,18 @@ export class AiChatHost {
       case 'aiChat.pickImage':
         await this.pickImages(message.requestId);
         return;
+      case 'aiChat.listSkills': {
+        const toolContext = await this.options.getToolContext?.() ?? { workspaceRootPath: null };
+        const skills = await listWorkspaceSkillRefs(toolContext.workspaceRootPath, message.query);
+        this.options.postMessage({ type: 'aiChat.skills', requestId: message.requestId, skills });
+        return;
+      }
+      case 'aiChat.listMcpServers': {
+        const toolContext = await this.options.getToolContext?.() ?? { workspaceRootPath: null };
+        const servers = await listWorkspaceMcpRefs(toolContext.workspaceRootPath, message.query);
+        this.options.postMessage({ type: 'aiChat.mcpServers', requestId: message.requestId, servers });
+        return;
+      }
       case 'aiChat.officeDecision':
         this.resolveOfficeEdit(message.proposalId, {
           accepted: message.accepted,
@@ -370,21 +388,28 @@ export class AiChatHost {
       const officeKind = message.mode === 'agent' && message.documentFilePath && this.options.officeEdits
         ? officeDocumentKind(message.documentFilePath)
         : null;
+      const [toolContext, webSearchApiKey] = await Promise.all([
+        this.options.getToolContext?.() ?? { workspaceRootPath: null },
+        this.options.secretStore.getWebSearchApiKey(),
+      ]);
+      const loadedSkills = await loadSkillsByIds(toolContext.workspaceRootPath, message.skillIds ?? []);
+      const fileRefContents = await loadAiChatFileRefContents(toolContext.workspaceRootPath, message.fileRefs);
+      const fileRefBlock = formatAiChatFileRefsForUserMessage(fileRefContents);
+      const userMessage = fileRefBlock
+        ? (message.userMessage.trim() ? `${fileRefBlock}\n\n${message.userMessage}` : fileRefBlock)
+        : message.userMessage;
       const messages = buildAiChatMessages({
         documentKind: officeKind ?? 'text',
         systemPrompt: settings.systemPrompt,
         mode: message.mode,
         history: message.history,
-        userMessage: message.userMessage,
+        userMessage,
         attachments: message.attachments,
         documentContent: message.documentContent,
         documentFileName: message.documentFileName,
+        skillsPrompt: formatSkillsForSystemPrompt(loadedSkills),
       });
-      const [toolContext, webSearchApiKey] = await Promise.all([
-        this.options.getToolContext?.() ?? { workspaceRootPath: null },
-        this.options.secretStore.getWebSearchApiKey(),
-      ]);
-      const tools = await createAiAgentTools({
+      const tools: ToolSet = await createAiAgentTools({
         workspaceRootPath: toolContext.workspaceRootPath,
         activeDocument: !officeKind && message.mode === 'agent' && message.documentFilePath && message.documentContent !== undefined
           ? {
@@ -398,6 +423,21 @@ export class AiChatHost {
         webSearchApiKey,
         fetchImpl: this.options.fetchImpl,
       });
+      if (message.mode === 'agent' && (message.mcpServerIds?.length ?? 0) > 0) {
+        await this.mcpSessions.refreshConfig(toolContext.workspaceRootPath);
+        const mcp = await this.mcpSessions.ensureConnected(message.mcpServerIds ?? []);
+        Object.assign(tools, mcp.tools);
+        for (const error of mcp.errors) {
+          this.options.postMessage({
+            type: 'aiChat.tool',
+            requestId,
+            phase: 'result',
+            toolName: 'mcp_connect',
+            input: { servers: message.mcpServerIds },
+            output: error,
+          });
+        }
+      }
       if (officeKind && message.documentFilePath) {
         const root = toolContext.workspaceRootPath ? path.resolve(toolContext.workspaceRootPath) : null;
         // Preview tabs send a workspace-relative path; editors send an absolute one.

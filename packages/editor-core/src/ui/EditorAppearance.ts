@@ -1,6 +1,11 @@
 import {
+  clampThemeDepth,
+  EASYVIEW_THEME_DEPTH_DEFAULT,
+  EASYVIEW_THEME_DEPTH_LEGACY_STORAGE_KEY,
   nextEasyViewThemeMode,
   readLocalProductTheme,
+  resolveThemeDepthColors,
+  themeDepthStorageKey,
   writeLocalProductTheme,
   type EasyViewThemeMode as ThemeModeName,
 } from '@easyview/contracts';
@@ -17,123 +22,75 @@ type AppearanceStorage = Pick<Storage, 'getItem' | 'setItem'>;
 const ACCENT_STORAGE_KEY = 'mdpre-zalman-accent-theme';
 const ACCENT_THEMES: readonly EasyViewAccentTheme[] = ['default', 'blue', 'orangeRed', 'green', 'purple', 'cherryRed'];
 
-type RgbTuple = [number, number, number];
+/** In-memory store for page-local Markdown theme when the Desktop shell owns product appearance. */
+export function createMemoryAppearanceStorage(): AppearanceStorage {
+  const data = new Map<string, string>();
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => {
+      data.set(key, value);
+    },
+  };
+}
 
-/** Older single depth shared by every mode; seeds the active mode once. */
-const LEGACY_THEME_DEPTH_STORAGE_KEY = 'mdpre-zalman-theme-depth';
-const themeDepthStorageKey = (mode: ThemeModeName): string => `mdpre-zalman-theme-depth-${mode}`;
-const THEME_DEPTH_DEFAULT = 0.5;
 const THEME_MODES: readonly ThemeModeName[] = ['light', 'gray', 'dark'];
 
-/** Per-mode bg/fg anchors at depth 0 (top/light), 0.5 (default), 1 (bottom/deep). */
-const THEME_DEPTH_AXIS: Record<ThemeModeName, { bg: [string, string, string]; fg: [string, string, string] }> = {
-  light: {
-    bg: ['#ffffff', '#ffffff', '#8b929e'],
-    fg: ['#050608', '#1f2328', '#f3f5f7'],
-  },
-  gray: {
-    bg: ['#e4e7ec', '#b0b6c0', '#5c6470'],
-    fg: ['#020304', '#050608', '#f5f6f8'],
-  },
-  dark: {
-    bg: ['#3c3c3c', '#1e1e1e', '#0a0a0a'],
-    fg: ['#9a9a9a', '#d4d4d4', '#ffffff'],
-  },
-};
-
-function parseHexColor(hex: string): RgbTuple {
-  const h = hex.replace('#', '');
-  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-}
-
-function rgbToHex([r, g, b]: RgbTuple): string {
-  return `#${[r, g, b]
-    .map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0'))
-    .join('')}`;
-}
-
-function lerpRgb(a: RgbTuple, b: RgbTuple, t: number): RgbTuple {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-}
-
-function lerpHex(a: string, b: string, t: number): string {
-  return rgbToHex(lerpRgb(parseHexColor(a), parseHexColor(b), t));
-}
-
-function axisLerp(low: string, mid: string, high: string, depth: number): string {
-  if (depth <= 0.5) return lerpHex(low, mid, depth / 0.5);
-  return lerpHex(mid, high, (depth - 0.5) / 0.5);
-}
-
-function mixHex(a: string, b: string, amountTowardB: number): string {
-  return lerpHex(a, b, amountTowardB);
-}
-
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value));
-}
-
 function applyThemeDepthColors(mode: ThemeModeName, depth: number, themeRoot: HTMLElement): void {
-  const axis = THEME_DEPTH_AXIS[mode];
-  const t = clamp01(depth);
-  const bg = axisLerp(axis.bg[0], axis.bg[1], axis.bg[2], t);
-  const fg = axisLerp(axis.fg[0], axis.fg[1], axis.fg[2], t);
-  const widget = mixHex(bg, fg, 0.1);
-  const input = mixHex(bg, fg, 0.06);
-  const border = mixHex(bg, fg, 0.28);
-  const desc = mixHex(fg, bg, 0.38);
-  const icon = mixHex(fg, bg, 0.22);
-  const selection = mixHex(bg, fg, 0.18);
-  const hover = mixHex(bg, fg, 0.12);
+  const colors = resolveThemeDepthColors(mode, depth);
   const body = themeRoot;
-  body.style.setProperty('--vscode-editor-background', bg);
-  body.style.setProperty('--vscode-editor-foreground', fg);
-  body.style.setProperty('--vscode-foreground', fg);
-  body.style.setProperty('--vscode-icon-foreground', icon);
-  body.style.setProperty('--vscode-descriptionForeground', desc);
-  body.style.setProperty('--vscode-input-background', input);
-  body.style.setProperty('--vscode-input-foreground', fg);
-  body.style.setProperty('--vscode-input-border', border);
-  body.style.setProperty('--vscode-input-placeholderForeground', mixHex(desc, bg, 0.15));
-  body.style.setProperty('--vscode-editorWidget-background', widget);
-  body.style.setProperty('--vscode-editorWidget-foreground', fg);
-  body.style.setProperty('--vscode-editorWidget-border', border);
-  body.style.setProperty('--vscode-menu-background', input);
-  body.style.setProperty('--vscode-menu-foreground', fg);
-  body.style.setProperty('--vscode-menu-border', border);
-  body.style.setProperty('--vscode-menu-selectionBackground', selection);
-  body.style.setProperty('--vscode-menu-selectionForeground', fg);
-  body.style.setProperty('--vscode-list-hoverBackground', hover);
-  body.style.setProperty('--vscode-list-activeSelectionBackground', mixHex(bg, '#0969da', 0.35));
-  body.style.setProperty('--vscode-list-activeSelectionForeground', fg);
-  body.style.setProperty('--vscode-textCodeBlock-background', mixHex(bg, fg, 0.1));
-  body.style.setProperty('--vscode-textBlockQuote-border', border);
-  body.style.setProperty('--vscode-textBlockQuote-background', widget);
-  body.style.setProperty('--vscode-dropdown-background', input);
-  body.style.setProperty('--vscode-dropdown-foreground', fg);
-  body.style.setProperty('--vscode-dropdown-border', border);
-  body.style.setProperty('--vscode-toolbar-hoverBackground', mixHex(bg, fg, 0.1));
-  body.style.setProperty('--vscode-scrollbarSlider-background', mixHex(fg, bg, 0.55) + '66');
-  body.style.setProperty('--vscode-scrollbarSlider-hoverBackground', mixHex(fg, bg, 0.45) + '99');
-  body.style.setProperty('--vscode-scrollbarSlider-activeBackground', mixHex(fg, bg, 0.35) + 'b3');
+  body.style.setProperty('--vscode-editor-background', colors.background);
+  body.style.setProperty('--vscode-editor-foreground', colors.foreground);
+  body.style.setProperty('--vscode-foreground', colors.foreground);
+  body.style.setProperty('--vscode-icon-foreground', colors.icon);
+  body.style.setProperty('--vscode-descriptionForeground', colors.muted);
+  body.style.setProperty('--vscode-input-background', colors.inputBackground);
+  body.style.setProperty('--vscode-input-foreground', colors.foreground);
+  body.style.setProperty('--vscode-input-border', colors.border);
+  body.style.setProperty('--vscode-input-placeholderForeground', colors.placeholder);
+  body.style.setProperty('--vscode-editorWidget-background', colors.panelBackground);
+  body.style.setProperty('--vscode-editorWidget-foreground', colors.foreground);
+  body.style.setProperty('--vscode-editorWidget-border', colors.border);
+  body.style.setProperty('--vscode-menu-background', colors.inputBackground);
+  body.style.setProperty('--vscode-menu-foreground', colors.foreground);
+  body.style.setProperty('--vscode-menu-border', colors.border);
+  body.style.setProperty('--vscode-menu-selectionBackground', colors.selection);
+  body.style.setProperty('--vscode-menu-selectionForeground', colors.foreground);
+  body.style.setProperty('--vscode-list-hoverBackground', colors.hoverBackground);
+  body.style.setProperty('--vscode-list-activeSelectionBackground', colors.listActive);
+  body.style.setProperty('--vscode-list-activeSelectionForeground', colors.foreground);
+  body.style.setProperty('--vscode-textCodeBlock-background', colors.codeBlock);
+  body.style.setProperty('--vscode-textBlockQuote-border', colors.border);
+  body.style.setProperty('--vscode-textBlockQuote-background', colors.panelBackground);
+  body.style.setProperty('--vscode-dropdown-background', colors.inputBackground);
+  body.style.setProperty('--vscode-dropdown-foreground', colors.foreground);
+  body.style.setProperty('--vscode-dropdown-border', colors.border);
+  body.style.setProperty('--vscode-toolbar-hoverBackground', colors.hoverBackground);
+  body.style.setProperty('--vscode-scrollbarSlider-background', colors.scrollbar);
+  body.style.setProperty('--vscode-scrollbarSlider-hoverBackground', colors.scrollbarHover);
+  body.style.setProperty('--vscode-scrollbarSlider-activeBackground', colors.scrollbarActive);
 }
 
 /** One owner for persisted product appearance; editor instances subscribe as views. */
 export class EditorAppearanceStore {
   private value: EditorAppearanceState;
-  private readonly depths: Record<ThemeModeName, number> = { light: THEME_DEPTH_DEFAULT, gray: THEME_DEPTH_DEFAULT, dark: THEME_DEPTH_DEFAULT };
+  private readonly depths: Record<ThemeModeName, number> = {
+    light: EASYVIEW_THEME_DEPTH_DEFAULT,
+    gray: EASYVIEW_THEME_DEPTH_DEFAULT,
+    dark: EASYVIEW_THEME_DEPTH_DEFAULT,
+  };
   private readonly listeners = new Set<(state: Readonly<EditorAppearanceState>) => void>();
 
   constructor(private readonly storage: AppearanceStorage, defaultMode: ThemeModeName = 'light') {
     const mode = readLocalProductTheme(storage, defaultMode);
     let accent: EasyViewAccentTheme = 'default';
     try {
-      const parse = (raw: string | null): number | undefined => raw !== null && raw.trim() !== '' && Number.isFinite(Number(raw)) ? clamp01(Number(raw)) : undefined;
+      const parse = (raw: string | null): number | undefined =>
+        raw !== null && raw.trim() !== '' && Number.isFinite(Number(raw)) ? clampThemeDepth(Number(raw)) : undefined;
       for (const each of THEME_MODES) {
         const stored = parse(storage.getItem(themeDepthStorageKey(each)));
         if (stored !== undefined) this.depths[each] = stored;
       }
-      const legacy = parse(storage.getItem(LEGACY_THEME_DEPTH_STORAGE_KEY));
+      const legacy = parse(storage.getItem(EASYVIEW_THEME_DEPTH_LEGACY_STORAGE_KEY));
       if (legacy !== undefined && storage.getItem(themeDepthStorageKey(mode)) === null) {
         this.depths[mode] = legacy;
         storage.setItem(themeDepthStorageKey(mode), String(legacy));
@@ -156,7 +113,20 @@ export class EditorAppearanceStore {
 
   cycleMode(): void { this.setMode(nextEasyViewThemeMode(this.value.mode)); }
   setMode(mode: ThemeModeName, persist = true): void { this.update({ ...this.value, mode, depth: this.depths[mode] }, persist); }
-  setDepth(depth: number): void { this.update({ ...this.value, depth: clamp01(depth) }); }
+  setDepth(depth: number, persist = true): void {
+    const next = clampThemeDepth(depth);
+    if (this.value.depth === next) {
+      if (persist) {
+        try {
+          this.storage.setItem(themeDepthStorageKey(this.value.mode), String(next));
+        } catch {
+          // Webview storage can be unavailable in restricted contexts.
+        }
+      }
+      return;
+    }
+    this.update({ ...this.value, depth: next }, persist);
+  }
   setAccent(accent: EasyViewAccentTheme): void { this.update({ ...this.value, accent }); }
 
   private update(next: EditorAppearanceState, persist = true): void {

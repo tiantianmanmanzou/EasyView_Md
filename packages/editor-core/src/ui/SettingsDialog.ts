@@ -1,8 +1,12 @@
 import { tSettingsDialog } from './settingsDialog.i18n';
 
+export type SettingsDialogField =
+  | { section: string }
+  | { label: string; control: HTMLElement; alignTop?: boolean; fullWidth?: boolean };
+
 export interface SettingsDialogOptions {
   title: string;
-  fields: Array<{ label: string; control: HTMLElement; alignTop?: boolean }>;
+  fields: SettingsDialogField[];
   /** Muted text spanning the form below the fields. */
   note?: string;
   wide?: boolean;
@@ -73,6 +77,18 @@ export function openSettingsDialog(options: SettingsDialogOptions): SettingsDial
   const form = document.createElement('div');
   form.className = 'easyview-settings-form';
   for (const field of options.fields) {
+    if ('section' in field) {
+      const section = document.createElement('div');
+      section.className = 'easyview-settings-section';
+      section.textContent = field.section;
+      form.append(section);
+      continue;
+    }
+    if (field.fullWidth) {
+      field.control.classList.add('easyview-settings-full');
+      form.append(field.control);
+      continue;
+    }
     const label = document.createElement('div');
     label.className = field.alignTop ? 'easyview-settings-label is-top' : 'easyview-settings-label';
     label.textContent = field.label;
@@ -144,6 +160,25 @@ export function settingsFieldWithHint(control: HTMLElement, hint: string): HTMLE
   return stack;
 }
 
+/** Compact labeled number inputs in one row (Temperature / Top P / Max Tokens). */
+export function settingsParamGroup(
+  items: Array<{ label: string; input: HTMLInputElement }>,
+): HTMLElement {
+  const group = document.createElement('div');
+  group.className = 'easyview-settings-param-group';
+  for (const item of items) {
+    const cell = document.createElement('label');
+    cell.className = 'easyview-settings-param';
+    const caption = document.createElement('span');
+    caption.className = 'easyview-settings-param-label';
+    caption.textContent = item.label;
+    item.input.classList.add('is-wide');
+    cell.append(caption, item.input);
+    group.append(cell);
+  }
+  return group;
+}
+
 function footerButton(text: string, primary: boolean, onClick: () => void): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
@@ -165,10 +200,13 @@ export function ensureSettingsDialogStyles(): void {
 .easyview-settings-title{flex:1;min-width:0;margin:0;overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
 .easyview-settings-close{flex:none;width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;opacity:.6}
 .easyview-settings-close:hover{opacity:1;background:var(--vscode-toolbar-hoverBackground,rgba(128,128,128,.16))}
-.easyview-settings-form{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:14px 24px;min-height:0;overflow:auto;padding:6px 20px 20px}
+.easyview-settings-form{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:12px 20px;min-height:0;overflow:auto;padding:6px 20px 20px}
+.easyview-settings-section{grid-column:1/-1;margin:4px 0 0;padding-top:12px;border-top:1px solid var(--es-border);font-size:11px;font-weight:600;letter-spacing:.06em;opacity:.55}
+.easyview-settings-form>.easyview-settings-section:first-child{margin-top:0;padding-top:2px;border-top:0}
 .easyview-settings-label{color:var(--vscode-descriptionForeground,inherit);opacity:.85;white-space:nowrap}
 .easyview-settings-error{grid-column:1/-1;margin:0;color:var(--vscode-errorForeground,#f48771)}
 .easyview-settings-error[hidden]{display:none}
+.easyview-settings-full{grid-column:1/-1;min-width:0}
 .easyview-settings-input{justify-self:start;box-sizing:border-box;width:110px;height:30px;padding:0 10px;border:1px solid var(--vscode-input-border,var(--es-border));border-radius:6px;color:var(--vscode-input-foreground,inherit);background:var(--vscode-input-background,transparent);font:inherit;font-variant-numeric:tabular-nums;user-select:text}
 .easyview-settings-input.is-wide{justify-self:stretch;width:100%}
 .easyview-settings-textarea{box-sizing:border-box;width:100%;min-height:64px;padding:6px 10px;border:1px solid var(--vscode-input-border,var(--es-border));border-radius:6px;color:var(--vscode-input-foreground,inherit);background:var(--vscode-input-background,transparent);font:inherit;line-height:1.5;resize:vertical;user-select:text}
@@ -176,12 +214,15 @@ export function ensureSettingsDialogStyles(): void {
 .easyview-settings-label.is-top{align-self:start;padding-top:5px}
 .easyview-settings-stack{display:flex;flex-direction:column;gap:4px;min-width:0}
 .easyview-settings-inline{display:flex;align-items:center;gap:10px;min-width:0}
+.easyview-settings-param-group{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;min-width:0}
+.easyview-settings-param{display:flex;flex-direction:column;gap:6px;min-width:0}
+.easyview-settings-param-label{font-size:12px;opacity:.7;white-space:nowrap}
 .easyview-settings-hint{font-size:12px;opacity:.6}
 .easyview-settings-hint.is-ok{color:var(--vscode-testing-iconPassed,#3fa266);opacity:1}
 .easyview-settings-note{grid-column:1/-1;margin:0;padding-top:12px;border-top:1px solid var(--es-border);font-size:12px;line-height:1.6;opacity:.6;user-select:text}
 .easyview-settings-input:focus{outline:1px solid var(--vscode-focusBorder,var(--es-accent));outline-offset:-1px}
-.easyview-settings-segmented{display:inline-flex;flex-wrap:wrap;gap:2px;justify-self:start;box-sizing:border-box;max-width:100%;padding:2px;border:1px solid var(--es-border);border-radius:7px;background:color-mix(in srgb,currentColor 4%,transparent)}
-.easyview-settings-segmented button{display:inline-flex;flex:1 1 auto;align-items:center;justify-content:center;gap:6px;min-width:0;max-width:100%;height:28px;padding:0 12px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;white-space:nowrap;cursor:pointer;opacity:.75}
+.easyview-settings-segmented{display:inline-flex;flex-wrap:nowrap;gap:2px;justify-self:start;box-sizing:border-box;width:100%;max-width:100%;padding:2px;border:1px solid var(--es-border);border-radius:7px;background:color-mix(in srgb,currentColor 4%,transparent)}
+.easyview-settings-segmented button{display:inline-flex;flex:1 1 0;align-items:center;justify-content:center;gap:4px;min-width:0;height:28px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;white-space:nowrap;cursor:pointer;opacity:.75}
 .easyview-settings-segmented button:hover{opacity:1}
 .easyview-settings-segmented button[aria-checked='true']{opacity:1;color:var(--vscode-button-foreground,#fff);background:var(--es-accent)}
 .easyview-settings-segmented button>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -206,7 +247,7 @@ export function ensureSettingsDialogStyles(): void {
 .easyview-settings-button.is-primary{border-color:transparent;color:var(--vscode-button-foreground,#fff);background:var(--es-accent)}
 .easyview-settings-button.is-primary:hover:not(:disabled){background:color-mix(in srgb,var(--es-accent) 85%,#fff)}
 .easyview-settings-dialog button:focus-visible,.easyview-settings-check input:focus-visible{outline:1px solid var(--vscode-focusBorder,var(--es-accent));outline-offset:1px}
-@media (max-width:420px){.easyview-settings-form{grid-template-columns:minmax(0,1fr);gap:6px}.easyview-settings-form>.easyview-settings-label:not(:first-child){margin-top:8px}.easyview-settings-label.is-top{padding-top:0}}
+@media (max-width:420px){.easyview-settings-form{grid-template-columns:minmax(0,1fr);gap:6px}.easyview-settings-form>.easyview-settings-label:not(:first-child){margin-top:8px}.easyview-settings-label.is-top{padding-top:0}.easyview-settings-param-group{grid-template-columns:1fr}}
 `;
   document.head.appendChild(style);
 }

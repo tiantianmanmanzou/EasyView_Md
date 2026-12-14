@@ -34,7 +34,7 @@ export function BasicPreviewShell({
 }: BasicPreviewShellProps): React.ReactElement {
   const assets = usePreviewAssets();
   const { pinnedOpen, togglePinned } = useToolbarPinned();
-  const { themeMode, cycleTheme, viewerVars, appearance } = useDocumentRouteTheme(descriptor.relativePath);
+  const { themeMode, themeDepth, cycleTheme, setThemeDepth, viewerVars, appearance } = useDocumentRouteTheme(descriptor.relativePath);
   const nativeToolbar = descriptor.route === 'html' || descriptor.route === 'http';
   const rootRef = React.useRef<HTMLElement | null>(null);
   const [nativeChrome, setNativeChrome] = React.useState<HTMLElement | null>(null);
@@ -61,7 +61,7 @@ export function BasicPreviewShell({
     return () => { observer.disconnect(); slot.remove(); };
   }, [nativeToolbar, pinnedOpen]);
 
-  const themeButton = React.createElement(DocumentThemeButton, { themeMode, onCycleTheme: cycleTheme });
+  const themeButton = React.createElement(DocumentThemeButton, { themeMode, themeDepth, onCycleTheme: cycleTheme, onDepthChange: setThemeDepth });
   const collapseButton = !assets.compactToolbars
     ? React.createElement(DocumentCollapseButton, { onTogglePinned: togglePinned })
     : null;

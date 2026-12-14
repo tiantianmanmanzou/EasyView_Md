@@ -8,7 +8,8 @@ import type { HostToEditorMessage, EditorToHostMessage } from '@easyview/contrac
 import { isMarkdownFilePath, readLocalProductTheme } from '@easyview/contracts';
 import { applyDesktopProductAppearance } from './productThemeControl';
 import { applyDocumentFont, readDocumentFont, saveDocumentFont } from './documentFont';
-import { AI_CHAT_ICON_HTML, createEasyViewEditor, createLazyAiChatPanel, EditorAppearanceStore, type AiChatPanel, type EasyViewEditorInstance } from '@easyview/editor-core';
+import { AI_CHAT_ICON_HTML, createEasyViewEditor, createLazyAiChatPanel, EditorAppearanceStore, installOverlayScrollbarReveal, type AiChatPanel, type EasyViewEditorInstance } from '@easyview/editor-core';
+installOverlayScrollbarReveal();
 import { defaultDesktopPanelLayout, isDesktopAppearanceCommand, normalizeDesktopPanelLayout } from '../contracts';
 import type { DesktopAppearanceMode, DesktopDocumentFont, DesktopEditorTab, DesktopPanelLayout, DesktopTab, DesktopTabSnapshot, DesktopThemeMode } from '../contracts';
 import { applyTitleBarToggles, applyWorkbenchPanelLayout, installPanelDock, type PanelDockElements, type TitleBarToggleElements } from './panelDock';
@@ -332,6 +333,18 @@ function syncStandaloneAiChat(): void {
   if (!hasEditor) { if (aiChatVisible) panel.open(); else panel.close(); }
 }
 
+function attachWorkspaceFilesToAiChat(relativePaths: string[]): void {
+  const paths = [...new Set(relativePaths.map((item) => item.trim()).filter(Boolean))];
+  if (paths.length === 0) return;
+  updateAiChatVisible(true);
+  const editor = activeEditor();
+  if (editor) {
+    editor.addWorkspaceFileRefs(paths);
+    return;
+  }
+  getStandaloneAiChat().addWorkspaceFileRefs(paths);
+}
+
 function bindActiveEditor(editor: EasyViewEditorInstance | null): void {
   editorStateSubscription?.unsubscribe();
   // Apply the persisted outline layout before subscribing: subscribeUiState emits
@@ -533,6 +546,7 @@ const workspaceExplorer = new WorkspaceExplorer({
   },
   onOpenWithDefaultApp: (relativePath) => { void previewApi.system.openWithDefaultApp(relativePath); },
   onRevealInFolder: (relativePath) => { void previewApi.system.revealInFolder(relativePath); },
+  onAddToAiChat: (relativePaths) => attachWorkspaceFilesToAiChat(relativePaths),
 });
 
 const guardHost = panelDockElements.panels.versionGuard;

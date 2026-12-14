@@ -1,8 +1,9 @@
 /**
- * Inline SVG Icons - Material Symbols
+ * Inline SVG Icons
  *
- * Official Material Symbols from Google Fonts, bundled as inline SVGs.
- * Source: https://fonts.google.com/icons
+ * Formatting-bar glyphs match EasyView Excel toolbar: 24×24 outline strokes
+ * (same paths as preview-ui SPREADSHEET_TOOLBAR_ICONS). Other surfaces still use
+ * Material Symbols (viewBox 0 -960 960 960, filled).
  */
 
 import type { CSSProperties } from 'react';
@@ -14,6 +15,8 @@ export interface IconProps {
 }
 
 const defaultSize = 20;
+/** Matches Excel / document toolbar control icon box. */
+const outlineDefaultSize = 16;
 
 // SVG wrapper for Material Symbols (viewBox 0 -960 960 960)
 function SvgIcon({
@@ -38,215 +41,248 @@ function SvgIcon({
   );
 }
 
+/** Excel-matched outline icon (24×24, 1.5 stroke → ~1.5px at 16px box). */
+function OutlineSvgIcon({
+  size = outlineDefaultSize,
+  className = '',
+  style,
+  children,
+}: IconProps & { children: React.ReactNode }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={{ display: 'inline-flex', flexShrink: 0, ...style }}
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
 // ============================================================================
-// TOOLBAR ICONS
+// TOOLBAR ICONS (outline — align with Excel x-spreadsheet glyphs)
 // ============================================================================
 
 export function IconUndo(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M280-200v-80h284q63 0 109.5-40T720-420q0-60-46.5-100T564-560H312l104 104-56 56-200-200 200-200 56 56-104 104h252q97 0 166.5 63T800-420q0 94-69.5 157T564-200H280Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconRedo(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M396-200q-97 0-166.5-63T160-420q0-94 69.5-157T396-640h252L544-744l56-56 200 200-200 200-56-56 104-104H396q-63 0-109.5 40T240-420q0 60 46.5 100T396-280h284v80H396Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconPrint(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M640-640v-120H320v120h-80v-200h480v200h-80Zm-480 80h640-640Zm560 100q17 0 28.5-11.5T760-500q0-17-11.5-28.5T720-540q-17 0-28.5 11.5T680-500q0 17 11.5 28.5T720-460Zm-80 260v-160H320v160h320Zm80 80H240v-160H80v-240q0-51 35-85.5t85-34.5h560q51 0 85.5 34.5T880-520v240H720v160Zm80-240v-160q0-17-11.5-28.5T760-560H200q-17 0-28.5 11.5T160-520v160h80v-80h480v80h80Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M7 9V4h10v5M6 17H4.5A1.5 1.5 0 0 1 3 15.5v-5A1.5 1.5 0 0 1 4.5 9h15a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H18M7 14h10v6H7z" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconFileDownload(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconFileUpload(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M440-320v-326L336-542l-56-58 200-200 200 200-56 58-104-104v326h-80ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M12 20V9M7 14l5-5 5 5M5 4h14" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconBold(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M272-200v-560h221q65 0 120 40t55 111q0 51-23 78.5T602-491q25 11 55.5 41t30.5 90q0 89-65 124.5T501-200H272Zm121-112h104q48 0 58.5-24.5T566-372q0-11-10.5-35.5T494-432H393v120Zm0-228h93q33 0 48-17t15-38q0-24-17-39t-44-15h-95v109Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconItalic(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M200-200v-100h160l120-360H320v-100h400v100H580L460-300h140v100H200Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M19 4h-9M14 20H5M15 4 9 20" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconUnderline(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M200-120v-80h560v80H200Zm123-223q-56-63-56-167v-330h103v336q0 56 28 91t82 35q54 0 82-35t28-91v-336h103v330q0 104-56 167t-157 63q-101 0-157-63Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M7 4v6a5 5 0 0 0 10 0V4M5 20h14" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconStrikethrough(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M486-160q-76 0-135-45t-85-123l88-38q14 48 48.5 79t85.5 31q42 0 76-20t34-64q0-18-7-33t-19-27h112q5 14 7.5 28.5T694-340q0 86-61.5 133T486-160ZM80-480v-80h800v80H80Zm402-326q66 0 115.5 32.5T674-674l-88 39q-9-29-33.5-52T484-710q-41 0-68 18.5T386-640h-96q2-69 54.5-117.5T482-806Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M16 6.5C15.3 5 13.8 4 12 4c-2.5 0-4.5 1.5-4.5 3.8 0 1.4.8 2.5 2.4 3.2M4 12h16M8 17c.7 1.8 2.3 3 4.3 3 2.6 0 4.7-1.6 4.7-3.8 0-.8-.2-1.5-.7-2.2" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconSuperscript(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M760-600v-80q0-17 11.5-28.5T800-720h80v-40H760v-40h120q17 0 28.5 11.5T920-760v40q0 17-11.5 28.5T880-680h-80v40h120v40H760ZM235-160l185-291-172-269h106l124 200h4l123-200h107L539-451l186 291H618L482-377h-4L342-160H235Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M5 20 12 4l7 16M8.5 13h7" />
+      <path d="M17 4h4v1.2l-2.2 2.6H21V9h-4V7.8l2.2-2.6H17V4z" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconSubscript(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M760-160v-80q0-17 11.5-28.5T800-280h80v-40H760v-40h120q17 0 28.5 11.5T920-320v40q0 17-11.5 28.5T880-240h-80v40h120v40H760Zm-525-80 185-291-172-269h106l124 200h4l123-200h107L539-531l186 291H618L482-457h-4L342-240H235Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M5 20 12 4l7 16M8.5 13h7" />
+      <path d="M17 15h4v1.2l-2.2 2.6H21V20h-4v-1.2l2.2-2.6H17V15z" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconLink(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M440-280H280q-83 0-141.5-58.5T80-480q0-83 58.5-141.5T280-680h160v80H280q-50 0-85 35t-35 85q0 50 35 85t85 35h160v80ZM320-440v-80h320v80H320Zm200 160v-80h160q50 0 85-35t35-85q0-50-35-85t-85-35H520v-80h160q83 0 141.5 58.5T880-480q0 83-58.5 141.5T680-280H520Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconFormatClear(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="m528-546-93-93-121-121h486v120H568l-40 94ZM792-56 460-388l-80 188H249l119-280L56-792l56-56 736 736-56 56Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M5 7V5h12v2M11 5 8 19M14 14l6 6M20 14l-6 6" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconAlignLeft(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M120-120v-80h720v80H120Zm0-160v-80h480v80H120Zm0-160v-80h720v80H120Zm0-160v-80h480v80H120Zm0-160v-80h720v80H120Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M4 6h16M4 10h10M4 14h16M4 18h10" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconAlignCenter(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M120-120v-80h720v80H120Zm160-160v-80h400v80H280ZM120-440v-80h720v80H120Zm160-160v-80h400v80H280ZM120-760v-80h720v80H120Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M4 6h16M7 10h10M4 14h16M7 18h10" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconAlignRight(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M120-760v-80h720v80H120Zm240 160v-80h480v80H360ZM120-440v-80h720v80H120Zm240 160v-80h480v80H360ZM120-120v-80h720v80H120Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M4 6h16M10 10h10M4 14h16M10 18h10" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconAlignJustify(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M120-120v-80h720v80H120Zm0-160v-80h720v80H120Zm0-160v-80h720v80H120Zm0-160v-80h720v80H120Zm0-160v-80h720v80H120Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconLineSpacing(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M240-160 80-320l56-56 64 62v-332l-64 62-56-56 160-160 160 160-56 56-64-62v332l64-62 56 56-160 160Zm240-40v-80h400v80H480Zm0-240v-80h400v80H480Zm0-240v-80h400v80H480Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M6 7V4m0 0L4 5.5M6 4l2 1.5M6 17v3m0 0 2-1.5M6 20l-2-1.5M11 6h9M11 12h9M11 18h9" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconListBulleted(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M360-200v-80h480v80H360Zm0-240v-80h480v80H360Zm0-240v-80h480v80H360ZM200-160q-33 0-56.5-23.5T120-240q0-33 23.5-56.5T200-320q33 0 56.5 23.5T280-240q0 33-23.5 56.5T200-160Zm0-240q-33 0-56.5-23.5T120-480q0-33 23.5-56.5T200-560q33 0 56.5 23.5T280-480q0 33-23.5 56.5T200-400Zm-56.5-263.5Q120-687 120-720t23.5-56.5Q167-800 200-800t56.5 23.5Q280-753 280-720t-23.5 56.5Q233-640 200-640t-56.5-23.5Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <circle cx="5" cy="7" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="5" cy="17" r="1.25" fill="currentColor" stroke="none" />
+      <path d="M9 7h11M9 12h11M9 17h11" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconListNumbered(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M120-80v-60h100v-30h-60v-60h60v-30H120v-60h120q17 0 28.5 11.5T280-280v40q0 17-11.5 28.5T240-200q17 0 28.5 11.5T280-160v40q0 17-11.5 28.5T240-80H120Zm0-280v-110q0-17 11.5-28.5T160-510h60v-30H120v-60h120q17 0 28.5 11.5T280-560v70q0 17-11.5 28.5T240-450h-60v30h100v60H120Zm60-280v-180h-60v-60h120v240h-60Zm180 440v-80h480v80H360Zm0-240v-80h480v80H360Zm0-240v-80h480v80H360Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M4 6h2M5 6v4M4 16h3M4 18h3M4 14h2.5L4 16M9 7h11M9 12h11M9 17h11" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconIndentIncrease(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M120-120v-80h720v80H120Zm320-160v-80h400v80H440Zm0-160v-80h400v80H440Zm0-160v-80h400v80H440ZM120-760v-80h720v80H120Zm0 440v-320l160 160-160 160Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M4 6h16M12 10h8M12 14h8M4 18h16M4 9l3 3-3 3" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconIndentDecrease(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M120-120v-80h720v80H120Zm320-160v-80h400v80H440Zm0-160v-80h400v80H440Zm0-160v-80h400v80H440ZM120-760v-80h720v80H120Zm160 440L120-480l160-160v320Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M4 6h16M12 10h8M12 14h8M4 18h16M7 9 4 12l3 3" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconTextColor(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M80 0v-160h800V0H80Zm140-280 210-560h100l210 560h-96l-50-144H368l-52 144h-96Zm176-224h168l-82-232h-4l-82 232Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M6 20 12 4l6 16M8.3 14h7.4" />
+      <path d="M5 21h14" strokeWidth={2.5} />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconHighlight(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M544-400 440-504 240-304l104 104 200-200Zm-47-161 104 104 199-199-104-104-199 199Zm-84-28 216 216-229 229q-24 24-56 24t-56-24l-2-2-26 26H60l126-126-2-2q-24-24-24-56t24-56l229-229Zm0 0 227-227q24-24 56-24t56 24l104 104q24 24 24 56t-24 56L629-373 413-589Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="m18 11-7-7-7.5 7.5a2 2 0 0 0 0 2.8l4.2 4.2a2 2 0 0 0 2.8 0zM6 3l4 4M3 12.5h14.5M20.5 15.5s-1.5 1.8-1.5 2.8a1.5 1.5 0 0 0 3 0c0-1-1.5-2.8-1.5-2.8z" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconColorReset(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M800-436q0 36-8 69t-22 63l-62-60q6-17 9-34.5t3-37.5q0-47-17.5-89T650-600L480-768l-88 86-56-56 144-142 226 222q44 42 69 99.5T800-436Zm-8 380L668-180q-41 29-88 44.5T480-120q-133 0-226.5-92.5T160-436q0-51 16-98t48-90L56-792l56-56 736 736-56 56ZM480-200q36 0 68.5-10t61.5-28L280-566q-21 32-30.5 64t-9.5 66q0 98 70 167t170 69Zm-37-204Zm110-116Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M5 7V5h12v2M11 5 8 19M14 14l6 6M20 14l-6 6" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconDropdown(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M480-360 280-560h400L480-360Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="m8 10 4 4 4-4" />
+    </OutlineSvgIcon>
   );
 }
 
@@ -328,17 +364,17 @@ export function IconBorderClear(props: IconProps) {
 
 export function IconAdd(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M12 5v14M5 12h14" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconRemove(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M200-440v-80h560v80H200Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M5 12h14" />
+    </OutlineSvgIcon>
   );
 }
 
@@ -496,25 +532,25 @@ export function IconShapes(props: IconProps) {
 
 export function IconFormatPaint(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M440-80q-33 0-56.5-23.5T360-160v-160H240q-33 0-56.5-23.5T160-400v-280q0-66 47-113t113-47h480v440q0 33-23.5 56.5T720-320H600v160q0 33-23.5 56.5T520-80h-80ZM240-560h480v-200h-40v160h-80v-160h-40v80h-80v-80H320q-33 0-56.5 23.5T240-680v120Zm0 160h480v-80H240v80Zm0 0v-80 80Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M5 4h12a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM18 6.5h2v5h-8v3M11 14.5h2v6h-2z" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconExpandMore(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M480-345 240-585l56-56 184 184 184-184 56 56-240 240Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="m7 10 5 5 5-5" />
+    </OutlineSvgIcon>
   );
 }
 
 export function IconExpandLess(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="m296-345-56-56 240-240 240 240-56 56-184-184-184 184Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="m7 14 5-5 5 5" />
+    </OutlineSvgIcon>
   );
 }
 
@@ -584,9 +620,9 @@ export function IconTextRotationNone(props: IconProps) {
 
 export function IconWrapText(props: IconProps) {
   return (
-    <SvgIcon {...props}>
-      <path d="M588-132 440-280l148-148 56 58-50 50h96q29 0 49.5-20.5T760-390q0-29-20.5-49.5T690-460H160v-80h530q63 0 106.5 43.5T840-390q0 63-43.5 106.5T690-240h-96l50 50-56 58ZM160-240v-80h200v80H160Zm0-440v-80h640v80H160Z" />
-    </SvgIcon>
+    <OutlineSvgIcon {...props}>
+      <path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M15 16l-2 2 2 2M4 18h6" />
+    </OutlineSvgIcon>
   );
 }
 

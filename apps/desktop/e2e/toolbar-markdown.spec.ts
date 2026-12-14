@@ -92,7 +92,7 @@ test('markdown header: view buttons (outline, source, width, table wrap, fold, z
   } finally { await ws.dispose(); }
 });
 
-test('markdown header: git (changes, stage, commit), terminal, history, export, theme, accent, shortcuts', async () => {
+test('markdown header: git (changes, stage, commit), terminal, history, export, page theme, shortcuts', async () => {
   test.setTimeout(150_000);
   const ws = await launch(); const { page, application } = ws;
   try {
@@ -137,21 +137,20 @@ test('markdown header: git (changes, stage, commit), terminal, history, export, 
     await page.getByText(/HTML/).locator('visible=true').first().click();
     await expect.poll(async () => (await readdir(ws.downloads)).includes('notes-export.html'), { timeout: 30_000 }).toBe(true);
 
-    const mode = () => page.evaluate(() => ['mdpre-light', 'mdpre-gray', 'mdpre-dark'].find((c) => document.body.classList.contains(c)) ?? 'none');
+    const pageMode = () => page.evaluate(() => {
+      const root = document.querySelector('.desktop-editor-session:not([hidden])') ?? document.body;
+      return ['mdpre-light', 'mdpre-gray', 'mdpre-dark'].find((c) => root.classList.contains(c)) ?? 'none';
+    });
+    const shellMode = () => page.evaluate(() => ['mdpre-light', 'mdpre-gray', 'mdpre-dark'].find((c) => document.body.classList.contains(c)) ?? 'none');
     const themeBtn = page.locator('[title*="（点击切换）"]').locator('visible=true').first();
-    const m0 = await mode();
-    await themeBtn.click(); await expect.poll(mode).not.toBe(m0);
-    for (let i = 0; i < 3 && (await mode()) !== m0; i += 1) await themeBtn.click();
-    await expect.poll(mode).toBe(m0);
-    const accentNow = () => page.evaluate(() => document.body.dataset.mdpreAccent ?? 'default');
-    const a0 = await accentNow();
-    const accent = page.locator('.file-header-accent-select').locator('visible=true').first();
-    await accent.click();
-    await page.locator(`.file-header-accent-menu.open .file-header-accent-option:not([data-value="${a0}"])`).first().click();
-    await expect.poll(accentNow).not.toBe(a0);
-    await accent.click();
-    await page.locator(`.file-header-accent-menu.open .file-header-accent-option[data-value="${a0}"]`).click();
-    await expect.poll(accentNow).toBe(a0);
+    const m0 = await pageMode();
+    const shell0 = await shellMode();
+    await themeBtn.click();
+    await expect.poll(pageMode).not.toBe(m0);
+    await expect.poll(shellMode).toBe(shell0);
+    for (let i = 0; i < 3 && (await pageMode()) !== m0; i += 1) await themeBtn.click();
+    await expect.poll(pageMode).toBe(m0);
+    await expect(page.locator('.file-header-accent-select')).toHaveCount(0);
 
     await byTitle(page, '配置工具栏快捷键').click();
     const dialog = page.locator('.file-header-shortcuts-modal').locator('visible=true').first();

@@ -1,12 +1,16 @@
 import * as React from 'react';
 import type { EasyViewThemeMode } from '@easyview/contracts';
 import {
-  EASYVIEW_THEME_PALETTE,
+  EASYVIEW_THEME_DEPTH_DEFAULT,
   easyViewThemeToViewerTheme,
   nextEasyViewThemeMode,
   readLocalFileTheme,
+  readLocalFileThemeDepth,
   readLocalProductTheme,
+  readLocalThemeDepth,
+  resolveThemeDepthColors,
   writeLocalFileTheme,
+  writeLocalFileThemeDepth,
 } from '@easyview/contracts';
 import { tPreview } from './preview.i18n';
 
@@ -16,6 +20,8 @@ export interface PreviewThemeStorage {
   getProductTheme(): PreviewThemeMode;
   readFileTheme(relativePath: string): PreviewThemeMode | null;
   writeFileTheme(relativePath: string, mode: PreviewThemeMode): void;
+  readFileThemeDepth(relativePath: string, mode: PreviewThemeMode): number;
+  writeFileThemeDepth(relativePath: string, mode: PreviewThemeMode, depth: number): void;
 }
 
 export function createLocalPreviewThemeStorage(
@@ -26,6 +32,10 @@ export function createLocalPreviewThemeStorage(
     getProductTheme: () => readLocalProductTheme(storage, fallback),
     readFileTheme: (relativePath) => readLocalFileTheme(storage, relativePath),
     writeFileTheme: (relativePath, mode) => writeLocalFileTheme(storage, relativePath, mode),
+    readFileThemeDepth: (relativePath, mode) =>
+      readLocalFileThemeDepth(storage, relativePath, mode)
+      ?? readLocalThemeDepth(storage, mode, EASYVIEW_THEME_DEPTH_DEFAULT),
+    writeFileThemeDepth: (relativePath, mode, depth) => writeLocalFileThemeDepth(storage, relativePath, mode, depth),
   };
 }
 
@@ -106,42 +116,52 @@ const SYNTAX_BY_VIEWER_THEME: Record<'light' | 'dark', Record<string, string>> =
   },
 };
 
-export function previewThemeCssVars(mode: PreviewThemeMode): Record<string, string> {
-  const palette = EASYVIEW_THEME_PALETTE[mode];
+export function previewThemeCssVars(
+  mode: PreviewThemeMode,
+  depth: number = EASYVIEW_THEME_DEPTH_DEFAULT,
+): Record<string, string> {
+  const colors = resolveThemeDepthColors(mode, depth);
   const chrome = PREVIEW_CHROME_BY_THEME[mode];
   const syntax = SYNTAX_BY_VIEWER_THEME[easyViewThemeToViewerTheme(mode)];
+  const groupBackground = mode === 'dark'
+    ? 'rgba(148, 163, 184, 0.1)'
+    : mode === 'gray'
+      ? 'rgba(15, 23, 42, 0.12)'
+      : 'rgba(31, 35, 40, 0.04)';
   return {
     ...syntax,
-    '--vscode-editor-background': palette.background,
-    '--vscode-editor-foreground': palette.textColor,
-    '--vscode-editorWidget-background': palette.panelBackground,
-    '--vscode-editorWidget-foreground': palette.foreground,
-    '--vscode-input-background': chrome.inputBackground,
-    '--vscode-input-foreground': palette.textColor,
-    '--vscode-input-border': chrome.border,
-    '--vscode-panel-border': chrome.border,
-    '--vscode-toolbar-hoverBackground': chrome.hoverBackground,
-    '--easyview-preview-text-color': palette.textColor,
-    '--easyview-preview-foreground': palette.textColor,
-    '--easyview-preview-panel-bg': palette.panelBackground,
-    '--easyview-preview-border': chrome.border,
-    '--easyview-preview-hover-bg': chrome.hoverBackground,
-    '--easyview-preview-muted': chrome.muted,
-    '--file-viewer-bg': palette.background,
-    '--file-viewer-content-bg': palette.background,
-    '--file-viewer-text': palette.textColor,
-    '--file-viewer-muted': chrome.muted,
-    '--file-viewer-border': chrome.border,
-    '--file-viewer-toolbar-bg': palette.panelBackground,
-    '--file-viewer-toolbar-border': chrome.border,
-    '--file-viewer-group-bg': chrome.groupBackground,
-    '--file-viewer-group-border': chrome.border,
-    '--file-viewer-button-color': palette.textColor,
-    '--file-viewer-button-hover-bg': chrome.hoverBackground,
-    '--file-viewer-button-hover-color': palette.textColor,
-    '--file-viewer-button-disabled-color': chrome.muted,
-    '--file-viewer-input-bg': chrome.inputBackground,
-    '--file-viewer-input-color': palette.textColor,
+    '--vscode-editor-background': colors.background,
+    '--vscode-editor-foreground': colors.foreground,
+    '--vscode-editorWidget-background': colors.panelBackground,
+    '--vscode-editorWidget-foreground': colors.foreground,
+    '--vscode-input-background': colors.inputBackground,
+    '--vscode-input-foreground': colors.foreground,
+    '--vscode-input-border': colors.border,
+    '--vscode-panel-border': colors.border,
+    '--vscode-toolbar-hoverBackground': colors.hoverBackground,
+    '--easyview-preview-text-color': colors.foreground,
+    '--easyview-preview-foreground': colors.foreground,
+    '--easyview-preview-panel-bg': colors.panelBackground,
+    '--easyview-preview-border': colors.border,
+    '--easyview-preview-hover-bg': colors.hoverBackground,
+    '--easyview-preview-muted': colors.muted,
+    '--file-viewer-bg': colors.background,
+    '--file-viewer-content-bg': colors.background,
+    '--file-viewer-text': colors.foreground,
+    '--file-viewer-muted': colors.muted,
+    '--file-viewer-border': colors.border,
+    '--file-viewer-toolbar-bg': colors.panelBackground,
+    '--file-viewer-toolbar-border': colors.border,
+    '--file-viewer-group-bg': groupBackground,
+    '--file-viewer-group-border': colors.border,
+    '--file-viewer-button-color': colors.foreground,
+    '--file-viewer-button-hover-bg': colors.hoverBackground,
+    '--file-viewer-button-hover-color': colors.foreground,
+    '--file-viewer-button-disabled-color': colors.muted,
+    '--file-viewer-input-bg': colors.inputBackground,
+    '--file-viewer-input-color': colors.foreground,
+    // Keep a fixed chrome fallback available for controls that still read PREVIEW_CHROME_BY_THEME.
+    '--easyview-preview-chrome-border': chrome.border,
   };
 }
 
@@ -187,9 +207,12 @@ export function resolvePreviewThemeLiftTargets(
  * - Desktop shares html/body with the app shell (`#desktop-root`) → never lift
  *   there; toolbar theme must stay file-preview-only.
  */
-export function useLiftPreviewThemeSurface(themeMode: PreviewThemeMode): void {
+export function useLiftPreviewThemeSurface(
+  themeMode: PreviewThemeMode,
+  depth: number = EASYVIEW_THEME_DEPTH_DEFAULT,
+): void {
   React.useEffect(() => {
-    const vars = previewThemeCssVars(themeMode);
+    const vars = previewThemeCssVars(themeMode, depth);
     const bg = String(vars['--file-viewer-bg'] ?? '');
     const targets = resolvePreviewThemeLiftTargets();
     const previous = targets.map((el) => ({
@@ -219,5 +242,5 @@ export function useLiftPreviewThemeSurface(themeMode: PreviewThemeMode): void {
         entry.el.style.backgroundColor = entry.backgroundColor;
       }
     };
-  }, [themeMode]);
+  }, [themeMode, depth]);
 }

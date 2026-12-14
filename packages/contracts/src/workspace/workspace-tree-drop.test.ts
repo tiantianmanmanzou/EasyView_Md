@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   collectWorkspaceExternalDropSources,
+  EASYVIEW_WORKSPACE_PATHS_MIME,
   filePathToWorkspaceDropUri,
   isExternalWorkspaceFileDrag,
+  parseEasyViewWorkspacePaths,
   parseWorkspaceDropPlainPath,
   parseWorkspaceDropUriList,
   resolveWorkspaceTreeDropMode,
@@ -10,6 +12,8 @@ import {
   resolveWorkspaceTreeDropTarget,
   resolveWorkspaceTreeGapPlacement,
   resolveWorkspaceTreeRowDropZone,
+  serializeEasyViewWorkspacePaths,
+  serializeWorkspaceUriList,
   workspaceTreeDepthFromPointer,
   workspaceTreeDropParentRelativePath,
   workspaceTreeGapBeforeName,
@@ -129,6 +133,17 @@ describe('workspace tree external drop helpers', () => {
       uri: filePathToWorkspaceDropUri('C:\\docs\\a.md'),
     });
     expect(parseWorkspaceDropPlainPath('docs/notes.md')).toEqual({});
+  });
+
+  it('round-trips EasyView workspace path MIME payloads', () => {
+    const raw = serializeEasyViewWorkspacePaths(['a.md', 'docs/b.md']);
+    expect(parseEasyViewWorkspacePaths(raw)).toEqual(['a.md', 'docs/b.md']);
+    expect(parseEasyViewWorkspacePaths('not-json')).toEqual([]);
+    expect(EASYVIEW_WORKSPACE_PATHS_MIME).toBe('application/x-easyview-workspace-paths+json');
+  });
+
+  it('serializes absolute paths as uri-list for Cursor/VS Code drops', () => {
+    expect(serializeWorkspaceUriList(['/tmp/a.md', '/tmp/b.md'])).toBe('file:///tmp/a.md\r\nfile:///tmp/b.md');
   });
 
   it('imports every dropped file, though the drag data turns unreadable once the drop handler yields', async () => {

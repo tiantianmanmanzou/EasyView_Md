@@ -23,6 +23,7 @@ function createFakeEditor(label: string, disposed: string[]): EasyViewEditorInst
     executeCommand: vi.fn(),
     setOutlineVisible: vi.fn(),
     setAiChatVisible: vi.fn(),
+    addWorkspaceFileRefs: vi.fn(),
     getUiState: () => ({ sourceMode: false, outlineVisible: false, aiChatVisible: false, fullWidth: true, tableWrap: false, viewChanges: false }),
     subscribeUiState: () => ({ unsubscribe: vi.fn() }),
     setOutlineWidth: vi.fn(),

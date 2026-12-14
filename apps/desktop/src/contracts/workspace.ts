@@ -310,7 +310,8 @@ export type WorkspaceContextCommand =
   | 'customizeIcon'
   | 'expandNextLevel'
   | 'focusFolder'
-  | 'clearFolderFocus';
+  | 'clearFolderFocus'
+  | 'addToAiChat';
 
 export type DesktopTabContextCommand =
   | 'close'

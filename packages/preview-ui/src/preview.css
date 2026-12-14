@@ -1241,6 +1241,69 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   font: inherit;
 }
 
+.preview-theme-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.preview-theme-depth {
+  width: 28px;
+  height: 96px;
+  padding: 8px 0;
+  border-radius: 999px;
+  background: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, #252526));
+  border: 1px solid var(--file-viewer-border, rgba(128, 128, 128, 0.35));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1300;
+  touch-action: none;
+  user-select: none;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+/* Portaled out of overflow toolbars (Word formatting-bar clips absolute children). */
+.preview-theme-depth--portal {
+  position: fixed;
+  margin: 0;
+}
+.preview-theme-depth::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -14px;
+  width: 40px;
+  height: 14px;
+  transform: translateX(-50%);
+}
+.preview-theme-depth-track {
+  position: relative;
+  width: 4px;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--file-viewer-button-color, #ccc) 18%, transparent),
+    color-mix(in srgb, var(--file-viewer-button-color, #ccc) 55%, transparent)
+  );
+}
+.preview-theme-depth-thumb {
+  position: absolute;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--file-viewer-button-color, #d4d4d4);
+  border: 2px solid var(--file-viewer-bg, #1e1e1e);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  cursor: ns-resize;
+  touch-action: none;
+  pointer-events: none;
+}
+
 /* Shared non-md toolbar strip + control chrome (Office / PDF / image / Excel / Word). */
 .preview-universal-viewer,
 .preview-spreadsheet-editor,
@@ -1337,7 +1400,9 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
 }
 
 /* Word formatting-bar: no group borders / native separators (group+separator doubled the lines). */
-.preview-word-editor [data-testid='formatting-bar'] > [role='group'] {
+.preview-word-editor [data-testid='formatting-bar'] > [role='group'],
+.preview-word-editor [data-testid='formatting-bar'] .docx-formatting-tools [role='group'],
+.preview-word-editor [data-testid='formatting-bar'] .docx-toolbar-more-item [role='group'] {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -1349,7 +1414,8 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   background: transparent;
   min-height: var(--preview-toolbar-control-height, 28px);
 }
-.preview-word-editor [data-testid='formatting-bar'] > [role='separator'] {
+.preview-word-editor [data-testid='formatting-bar'] > [role='separator'],
+.preview-word-editor [data-testid='formatting-bar'] .docx-formatting-tools > [role='separator'] {
   display: none !important;
 }
 
@@ -2207,7 +2273,16 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
  * DocxEditor ships `scrollbar-gutter: stable both-edges` + transparent track.
  * Inside a dark IDE webview that left gutter paints as a full-height strip/gap.
  * Beat `.ep-root .docx-editor__scroll-container` (including late-injected styles).
+ *
+ * Scrollbar width must match MD (#editor-scroll-area): keep scrollbar-width/color
+ * as `auto` so Chromium honors ::-webkit-scrollbar { width: 3px }. `thin` would
+ * ignore the 3px rule and draw a thicker OS bar.
  */
+.preview-word-editor,
+.preview-word-editor .ep-root {
+  /* Beat DocxEditor --doc-scrollbar-size: 14px so MD/desktop 3px bars win. */
+  --doc-scrollbar-size: 3px;
+}
 .preview-word-editor .ep-root,
 .preview-word-editor .ep-root .docx-editor__scroll-container,
 .preview-word-editor .docx-editor__scroll-container,
@@ -2216,7 +2291,8 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
 .preview-word-editor .paged-editor,
 .preview-word-editor [data-testid='docx-editor'] {
   scrollbar-gutter: auto !important;
-  scrollbar-width: thin !important;
+  scrollbar-width: auto !important;
+  scrollbar-color: auto !important;
   background: var(--file-viewer-bg, var(--doc-bg, #fff)) !important;
   background-color: var(--file-viewer-bg, var(--doc-bg, #fff)) !important;
   border: 0 !important;
@@ -2225,6 +2301,60 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   box-shadow: none !important;
   padding-left: 0 !important;
   margin-left: 0 !important;
+}
+.preview-word-editor .ep-root .docx-editor__scroll-container::-webkit-scrollbar,
+.preview-word-editor .docx-editor__scroll-container::-webkit-scrollbar,
+.preview-word-editor .ep-root .docx-editor-vue__pages-viewport::-webkit-scrollbar,
+.preview-word-editor .docx-editor-vue__pages-viewport::-webkit-scrollbar,
+.preview-word-editor .paged-editor::-webkit-scrollbar {
+  width: 3px !important;
+  height: 3px !important;
+}
+.preview-word-editor .ep-root .docx-editor__scroll-container::-webkit-scrollbar-track,
+.preview-word-editor .ep-root .docx-editor__scroll-container::-webkit-scrollbar-corner,
+.preview-word-editor .docx-editor__scroll-container::-webkit-scrollbar-track,
+.preview-word-editor .docx-editor__scroll-container::-webkit-scrollbar-corner,
+.preview-word-editor .ep-root .docx-editor-vue__pages-viewport::-webkit-scrollbar-track,
+.preview-word-editor .ep-root .docx-editor-vue__pages-viewport::-webkit-scrollbar-corner,
+.preview-word-editor .docx-editor-vue__pages-viewport::-webkit-scrollbar-track,
+.preview-word-editor .docx-editor-vue__pages-viewport::-webkit-scrollbar-corner,
+.preview-word-editor .paged-editor::-webkit-scrollbar-track,
+.preview-word-editor .paged-editor::-webkit-scrollbar-corner {
+  background: transparent !important;
+}
+.preview-word-editor .ep-root .docx-editor__scroll-container::-webkit-scrollbar-thumb,
+.preview-word-editor .docx-editor__scroll-container::-webkit-scrollbar-thumb,
+.preview-word-editor .ep-root .docx-editor-vue__pages-viewport::-webkit-scrollbar-thumb,
+.preview-word-editor .docx-editor-vue__pages-viewport::-webkit-scrollbar-thumb,
+.preview-word-editor .paged-editor::-webkit-scrollbar-thumb {
+  background-color: transparent !important;
+  background-clip: border-box !important;
+  border: 0 !important;
+  border-radius: 2px !important;
+}
+.preview-word-editor .ep-root .docx-editor__scroll-container:hover::-webkit-scrollbar-thumb,
+.preview-word-editor .ep-root .docx-editor__scroll-container.is-scrolling::-webkit-scrollbar-thumb,
+.preview-word-editor .docx-editor__scroll-container:hover::-webkit-scrollbar-thumb,
+.preview-word-editor .docx-editor__scroll-container.is-scrolling::-webkit-scrollbar-thumb,
+.preview-word-editor .ep-root .docx-editor-vue__pages-viewport:hover::-webkit-scrollbar-thumb,
+.preview-word-editor .ep-root .docx-editor-vue__pages-viewport.is-scrolling::-webkit-scrollbar-thumb,
+.preview-word-editor .docx-editor-vue__pages-viewport:hover::-webkit-scrollbar-thumb,
+.preview-word-editor .docx-editor-vue__pages-viewport.is-scrolling::-webkit-scrollbar-thumb,
+.preview-word-editor .paged-editor:hover::-webkit-scrollbar-thumb,
+.preview-word-editor .paged-editor.is-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.3)) !important;
+}
+.preview-word-editor .ep-root .docx-editor__scroll-container:hover::-webkit-scrollbar-thumb:hover,
+.preview-word-editor .ep-root .docx-editor__scroll-container.is-scrolling::-webkit-scrollbar-thumb:hover,
+.preview-word-editor .docx-editor__scroll-container:hover::-webkit-scrollbar-thumb:hover,
+.preview-word-editor .docx-editor__scroll-container.is-scrolling::-webkit-scrollbar-thumb:hover,
+.preview-word-editor .ep-root .docx-editor-vue__pages-viewport:hover::-webkit-scrollbar-thumb:hover,
+.preview-word-editor .ep-root .docx-editor-vue__pages-viewport.is-scrolling::-webkit-scrollbar-thumb:hover,
+.preview-word-editor .docx-editor-vue__pages-viewport:hover::-webkit-scrollbar-thumb:hover,
+.preview-word-editor .docx-editor-vue__pages-viewport.is-scrolling::-webkit-scrollbar-thumb:hover,
+.preview-word-editor .paged-editor:hover::-webkit-scrollbar-thumb:hover,
+.preview-word-editor .paged-editor.is-scrolling::-webkit-scrollbar-thumb:hover {
+  background-color: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, 0.5)) !important;
 }
 .preview-word-editor,
 .preview-word-editor .ep-root,
@@ -2372,10 +2502,11 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   width: 14px !important;
   height: 14px !important;
 }
-/* Match Word formatting-bar: centred strip, tight gap, one divider before EasyView chrome. */
+/* One centered cluster: format + chrome + ··· (RTL overflow, same as DOCX). */
 .preview-spreadsheet-editor .x-spreadsheet-toolbar {
   width: 100% !important;
   box-sizing: border-box;
+  /* visible so library dropdowns/palettes are not clipped by the 30px strip */
   overflow: visible !important;
   height: var(--preview-toolbar-strip-height) !important;
   min-height: var(--preview-toolbar-strip-height) !important;
@@ -2383,24 +2514,79 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   padding: 0 8px !important;
   display: flex !important;
   align-items: center !important;
-  justify-content: center !important;
+  justify-content: safe center !important;
+  flex-wrap: nowrap !important;
   gap: 0;
 }
 .preview-spreadsheet-editor .x-spreadsheet-toolbar .x-spreadsheet-toolbar-btns {
   flex: 0 1 auto;
-  flex-shrink: 1;
   min-width: 0;
+  max-width: 100%;
 }
 /* Portal mount only — divider lives on embedded DocumentChrome (same as Word). */
 .preview-spreadsheet-editor .x-spreadsheet-toolbar > [data-easyview-spreadsheet-chrome] {
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto;
   flex-shrink: 0;
-  margin: 0;
+  margin-left: 0;
+  margin-right: 0;
   padding: 0;
   border: 0;
   box-sizing: border-box;
   min-height: var(--preview-toolbar-control-height, 24px);
+}
+.preview-spreadsheet-editor .x-spreadsheet-toolbar > .preview-spreadsheet-toolbar-more {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-btn {
+  width: var(--preview-toolbar-control-height, 24px) !important;
+  height: var(--preview-toolbar-control-height, 24px) !important;
+  min-width: var(--preview-toolbar-control-height, 24px) !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: inherit !important;
+  cursor: pointer;
+  line-height: 1 !important;
+  letter-spacing: 0.05em;
+}
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-btn:hover {
+  border: 1px solid var(--file-viewer-toolbar-border, var(--vscode-panel-border)) !important;
+  background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground)) !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 50;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--file-viewer-toolbar-border, var(--vscode-panel-border));
+  background: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background));
+  color: var(--file-viewer-button-color);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu[hidden] {
+  display: none !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu .x-spreadsheet-toolbar-btn,
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu [data-easyview-spreadsheet-chrome] {
+  flex: 0 0 auto;
+}
+/* Library More is replaced by our RTL ··· — keep it out of the strip. */
+.preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-icon-img.ellipsis) {
+  display: none !important;
 }
 .preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-document-chrome--embedded {
   display: inline-flex;
@@ -2457,6 +2643,69 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   background: var(--file-viewer-bg, #fff) !important;
   overflow: hidden !important;
 }
+/*
+ * x-spreadsheet uses real overflow hosts (`.x-spreadsheet-scrollbar`) for H/V bars.
+ * Match MD (#editor-scroll-area): 3px, transparent until hover / .is-scrolling.
+ * Keep scrollbar-width/color auto so Chromium honors ::-webkit-scrollbar width.
+ */
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar {
+  background-color: transparent !important;
+  opacity: 1 !important;
+  scrollbar-width: auto !important;
+  scrollbar-color: auto !important;
+  z-index: 12;
+}
+/* Library paints the scroll sentinel as `background: #ddd` — a 1px light hairline in dark mode. */
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar > div {
+  background: transparent !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar.vertical {
+  /* Library defaults to bottom: 15px for a thick OS bar; 3px matches the slim thumb. */
+  bottom: 3px !important;
+  width: 3px !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar.horizontal {
+  right: 3px !important;
+  height: 3px !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar::-webkit-scrollbar {
+  width: 3px !important;
+  height: 3px !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar::-webkit-scrollbar-track,
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar::-webkit-scrollbar-corner {
+  background: transparent !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar::-webkit-scrollbar-thumb {
+  background-color: transparent !important;
+  border-radius: 2px !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar:hover::-webkit-scrollbar-thumb,
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar.is-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.3)) !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar:hover::-webkit-scrollbar-thumb:hover,
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar.is-scrolling::-webkit-scrollbar-thumb:hover {
+  background-color: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, 0.5)) !important;
+}
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar:hover::-webkit-scrollbar-thumb:active,
+.preview-spreadsheet-editor .x-spreadsheet-scrollbar.is-scrolling::-webkit-scrollbar-thumb:active {
+  background-color: var(--vscode-scrollbarSlider-activeBackground, rgba(128, 128, 128, 0.7)) !important;
+}
+/* Dark/gray: grey-on-black 0.3 is nearly invisible — use a light thumb fallback. */
+.preview-spreadsheet-editor[data-preview-theme='dark'] .x-spreadsheet-scrollbar:hover::-webkit-scrollbar-thumb,
+.preview-spreadsheet-editor[data-preview-theme='dark'] .x-spreadsheet-scrollbar.is-scrolling::-webkit-scrollbar-thumb,
+.preview-spreadsheet-editor[data-preview-theme='gray'] .x-spreadsheet-scrollbar:hover::-webkit-scrollbar-thumb,
+.preview-spreadsheet-editor[data-preview-theme='gray'] .x-spreadsheet-scrollbar.is-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--vscode-scrollbarSlider-background, rgba(255, 255, 255, 0.4)) !important;
+}
+.preview-spreadsheet-editor[data-preview-theme='dark'] .x-spreadsheet-scrollbar:hover::-webkit-scrollbar-thumb:hover,
+.preview-spreadsheet-editor[data-preview-theme='dark'] .x-spreadsheet-scrollbar.is-scrolling::-webkit-scrollbar-thumb:hover,
+.preview-spreadsheet-editor[data-preview-theme='gray'] .x-spreadsheet-scrollbar:hover::-webkit-scrollbar-thumb:hover,
+.preview-spreadsheet-editor[data-preview-theme='gray'] .x-spreadsheet-scrollbar.is-scrolling::-webkit-scrollbar-thumb:hover {
+  background-color: var(--vscode-scrollbarSlider-hoverBackground, rgba(255, 255, 255, 0.55)) !important;
+}
+
 .preview-spreadsheet-editor .x-spreadsheet-sheet {
   flex: 1 1 auto !important;
   min-height: 0 !important;
@@ -2657,6 +2906,7 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   --doc-card-shadow-strong: none;
   --doc-shadow: transparent;
   --doc-page-bg: var(--file-viewer-bg);
+  --doc-scrollbar-size: 3px;
   --doc-scrollbar-track: var(--file-viewer-bg);
   --doc-scrollbar-thumb: color-mix(in srgb, var(--file-viewer-button-color) 35%, transparent);
   --doc-scrollbar-thumb-hover: color-mix(in srgb, var(--file-viewer-button-color) 55%, transparent);
@@ -2694,15 +2944,56 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   gap: 0 !important;
   display: flex !important;
   align-items: center !important;
-  justify-content: center !important;
-  overflow-x: auto !important;
-  overflow-y: hidden !important;
+  /* One centered cluster: format + chrome + ··· (RTL overflow). */
+  justify-content: safe center !important;
+  flex-wrap: nowrap !important;
+  overflow: visible !important;
   box-shadow: none !important;
   color: var(--file-viewer-button-color) !important;
   box-sizing: border-box !important;
 }
 
-/* Embedded EasyView chrome stays inline after Word tools — do not pin to far right. */
+.preview-word-editor [data-testid='formatting-bar'] .docx-formatting-tools {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+}
+
+.preview-word-editor [data-testid='formatting-bar'] .docx-toolbar-host-chrome {
+  display: inline-flex !important;
+  align-items: center !important;
+  flex-shrink: 0 !important;
+}
+
+.preview-word-editor [data-testid='formatting-bar'] .preview-word-leading-actions {
+  flex: 0 0 auto !important;
+}
+
+.preview-word-editor [data-testid='formatting-bar'] .docx-toolbar-more-btn {
+  width: var(--preview-toolbar-control-height, 24px) !important;
+  height: var(--preview-toolbar-control-height, 24px) !important;
+  min-width: var(--preview-toolbar-control-height, 24px) !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: inherit !important;
+  cursor: pointer;
+  line-height: 1 !important;
+  letter-spacing: 0.05em;
+}
+
+.preview-word-editor [data-testid='formatting-bar'] .docx-toolbar-more-menu {
+  background: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background)) !important;
+  color: var(--file-viewer-button-color) !important;
+  border-color: var(--file-viewer-toolbar-border, var(--vscode-panel-border)) !important;
+}
+
+/* Embedded EasyView chrome participates in the centered strip (can overflow into ···). */
 .preview-word-editor [data-testid='formatting-bar'] .preview-document-chrome--embedded {
   display: inline-flex;
   align-items: center;
@@ -2720,15 +3011,17 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
 }
 
 /* Kill DocxEditor default group padding/border classes. */
-.preview-word-editor [data-testid='formatting-bar'] > [role='group'] {
+.preview-word-editor [data-testid='formatting-bar'] > [role='group'],
+.preview-word-editor [data-testid='formatting-bar'] .docx-formatting-tools [role='group'],
+.preview-word-editor [data-testid='formatting-bar'] .docx-toolbar-more-item [role='group'] {
   gap: 2px !important;
   padding: 0 2px !important;
   border: 0 !important;
 }
-.preview-word-editor [data-testid='formatting-bar'] > [role='group']:first-child {
+.preview-word-editor [data-testid='formatting-bar'] .docx-formatting-tools > .docx-formatting-group-slot:first-child [role='group'] {
   padding-left: 0 !important;
 }
-.preview-word-editor [data-testid='formatting-bar'] > [role='group']:last-child {
+.preview-word-editor [data-testid='formatting-bar'] .docx-formatting-tools > .docx-formatting-group-slot:last-of-type [role='group'] {
   padding-right: 0 !important;
 }
 
@@ -2759,17 +3052,19 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   padding-right: 6px !important;
 }
 
+/* Ghost controls (match Excel): hover/active = fill only, no outlined box. */
 .preview-word-editor [data-testid='formatting-bar'] .ep-toolbar-toggle:hover,
 .preview-word-editor [data-testid='formatting-bar'] button:where(:not(.docx-color-picker-dropdown *)):hover:not(:disabled),
 .preview-word-editor [data-testid='formatting-bar'] [role='combobox']:hover,
 .preview-word-editor [data-testid='font-size-display']:hover {
-  border-color: var(--file-viewer-toolbar-border) !important;
+  border-color: transparent !important;
   background: var(--file-viewer-button-hover-bg) !important;
   color: var(--file-viewer-button-hover-color, var(--file-viewer-button-color)) !important;
 }
 
 .preview-word-editor [data-testid='formatting-bar'] .ep-toolbar-toggle[data-active='true'],
 .preview-word-editor [data-testid='formatting-bar'] button:where(:not(.docx-color-picker-dropdown *))[aria-pressed='true'] {
+  border-color: transparent !important;
   background: var(--file-viewer-button-hover-bg) !important;
   color: var(--file-viewer-button-color) !important;
 }
@@ -2804,7 +3099,7 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   display: none !important;
 }
 .preview-word-editor [data-testid='editor-toolbar'] button[title*='Ctrl+Shift+E']:hover {
-  border-color: var(--file-viewer-toolbar-border) !important;
+  border-color: transparent !important;
   background: var(--file-viewer-button-hover-bg) !important;
 }
 
@@ -2922,12 +3217,28 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
 .preview-spreadsheet-editor .x-spreadsheet-toolbar .x-spreadsheet-toolbar-btn.active:not(:hover) {
   border-color: transparent !important;
 }
-:is(.preview-spreadsheet-editor .x-spreadsheet-toolbar, .preview-word-editor [data-testid='editor-toolbar']) :is(.preview-document-chrome svg, .preview-toolbar-icon, .preview-toolbar-pin-icon) {
+:is(
+  .preview-spreadsheet-editor .x-spreadsheet-toolbar,
+  .preview-word-editor [data-testid='editor-toolbar'],
+  .preview-word-editor [data-testid='formatting-bar']
+) :is(.preview-document-chrome svg, .preview-toolbar-icon, .preview-toolbar-pin-icon) {
   width: var(--preview-toolbar-icon-size) !important;
   height: var(--preview-toolbar-icon-size) !important;
 }
-:is(.preview-spreadsheet-editor .x-spreadsheet-toolbar, .preview-word-editor [data-testid='editor-toolbar']) :is(.preview-document-chrome svg, .preview-toolbar-icon, .preview-toolbar-pin-icon) :is(path, circle, rect, line, polyline, polygon, ellipse) {
+:is(
+  .preview-spreadsheet-editor .x-spreadsheet-toolbar,
+  .preview-word-editor [data-testid='editor-toolbar'],
+  .preview-word-editor [data-testid='formatting-bar']
+) :is(.preview-document-chrome svg, .preview-toolbar-icon, .preview-toolbar-pin-icon) :is(path, circle, rect, line, polyline, polygon, ellipse) {
   stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+/* Word formatting glyphs: Excel-matched outline strokes (Material filled icons elsewhere keep fill). */
+.preview-word-editor [data-testid='formatting-bar'] svg:where(:not(.docx-color-picker-dropdown *)):not([viewBox^='0 -960']) {
+  width: var(--preview-toolbar-icon-size) !important;
+  height: var(--preview-toolbar-icon-size) !important;
+}
+.preview-word-editor [data-testid='formatting-bar'] svg:where(:not(.docx-color-picker-dropdown *)):not([viewBox^='0 -960']) :is(path, circle, rect, line, polyline, polygon, ellipse) {
   vector-effect: non-scaling-stroke;
 }
 
@@ -3044,7 +3355,8 @@ body.easyview-desktop .preview-word-editor [data-testid='editor-toolbar'] {
   div:has(> [aria-label='Zoom out']):has(> [aria-label='Zoom in']),
   div:has(> [aria-label='Decrease font size']):has(> [aria-label='Increase font size'])
 ):hover {
-  border-color: var(--file-viewer-toolbar-border, var(--vscode-panel-border, rgba(128, 128, 128, .35)));
+  border-color: transparent;
+  background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .18)));
 }
 .preview-word-editor.preview-word-editor [data-testid='formatting-bar'] :is([aria-label='Zoom: 100%'], [aria-label^='Zoom:']),
 .preview-word-editor.preview-word-editor [data-testid='formatting-bar'] div:has(> [aria-label='Decrease font size']) > div {
@@ -3131,13 +3443,9 @@ body.easyview-desktop .preview-word-editor [data-testid='editor-toolbar'] {
 }
 
 /*
- * Value controls (zoom and font-size steppers, paragraph style, font family) read as
- * outlined inputs. --vscode-input-border is re-pointed at the per-file EasyView theme by
- * previewThemeCssVars, so it is tried first; then the IDE dropdown/panel tokens, then grey.
+ * Value controls (style / font / steppers): ghost like Excel — no outlined field chrome.
+ * Transparent 1px border keeps box-sizing aligned with icon buttons.
  */
-.preview-word-editor {
-  --preview-toolbar-field-border: var(--vscode-input-border, var(--vscode-dropdown-border, var(--vscode-panel-border, rgba(128, 128, 128, .45))));
-}
 .preview-word-editor.preview-word-editor [data-testid='formatting-bar'] :is(
   [aria-label='Select paragraph style'],
   [aria-label='Select font family'],
@@ -3146,21 +3454,20 @@ body.easyview-desktop .preview-word-editor [data-testid='editor-toolbar'] {
 ) {
   box-sizing: border-box !important;
   height: var(--preview-toolbar-item-height) !important;
-  border: 1px solid var(--preview-toolbar-field-border) !important;
+  border: 1px solid transparent !important;
   border-radius: 4px !important;
-}
-.preview-word-editor.preview-word-editor [data-testid='formatting-bar'] :is([aria-label='Select paragraph style'], [aria-label='Select font family']):hover {
-  border-color: var(--vscode-focusBorder, var(--preview-toolbar-field-border)) !important;
+  background: transparent !important;
 }
 .preview-word-editor.preview-word-editor [data-testid='formatting-bar'] :is(
-  div:has(> [aria-label='Zoom out']):has(> [aria-label='Zoom in']),
-  div:has(> [aria-label='Decrease font size']):has(> [aria-label='Increase font size'])
+  [aria-label='Select paragraph style'],
+  [aria-label='Select font family']
 ):hover {
-  border-color: var(--vscode-focusBorder, var(--preview-toolbar-field-border)) !important;
+  border-color: transparent !important;
+  background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .18))) !important;
 }
-/* Stepper arrows: a hairline splits the value from the chevron column. */
+/* Stepper arrows: no hairline divider (Excel-style flat cluster). */
 .preview-word-editor.preview-word-editor [data-testid='formatting-bar'] :is([aria-label='Zoom in'], [aria-label='Zoom out'], [aria-label='Increase font size'], [aria-label='Decrease font size']) {
-  border-left: 1px solid var(--preview-toolbar-field-border) !important;
+  border-left: 0 !important;
 }
 
 /* Leading sidebar toggle (portaled by DocViewer) before undo, with one divider after it. */
@@ -3178,9 +3485,9 @@ body.easyview-desktop .preview-word-editor [data-testid='editor-toolbar'] {
 }
 
 /*
- * Bordered steppers: every child stays inside the 1px border. The value spans the full inner
- * height; each chevron is exactly half of it (desktop's control min-height would otherwise
- * push them 24px tall and over the border).
+ * Ghost steppers: every child stays inside the transparent 1px border box. The value spans
+ * the full inner height; each chevron is exactly half of it (desktop's control min-height
+ * would otherwise push them 24px tall and overflow).
  */
 .preview-word-editor.preview-word-editor [data-testid='formatting-bar'] :is(
   div:has(> [aria-label='Zoom out']):has(> [aria-label='Zoom in']),
@@ -3216,21 +3523,14 @@ body.easyview-desktop .preview-word-editor [data-testid='editor-toolbar'] {
 }
 /*
  * Centre every glyph on the strip's midline (the library uses inline-block + line-height).
- * Exclude the overflow "More" (ellipsis) button: the library hides it with inline
- * display:none when nothing overflows, and display:inline-flex !important was keeping
- * an empty More visible.
+ * Library More (ellipsis) stays display:none via the rule above.
  */
 .preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:not(:has(.x-spreadsheet-icon-img.ellipsis)),
 .preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown,
-.preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown > .x-spreadsheet-dropdown-header {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center;
-  vertical-align: middle;
-}
-/* When the library shows More (display:block), match the other toolbar buttons. */
-.preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-icon-img.ellipsis)[style*="display: block"],
-.preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn:has(.x-spreadsheet-icon-img.ellipsis)[style*="display:block"] {
+.preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown > .x-spreadsheet-dropdown-header,
+.preview-spreadsheet-editor .preview-spreadsheet-toolbar-more-menu > .x-spreadsheet-toolbar-btn,
+.preview-spreadsheet-editor .preview-spreadsheet-toolbar-more-menu > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown,
+.preview-spreadsheet-editor .preview-spreadsheet-toolbar-more-menu > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown > .x-spreadsheet-dropdown-header {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center;

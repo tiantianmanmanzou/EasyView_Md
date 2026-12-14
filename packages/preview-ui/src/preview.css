@@ -2563,10 +2563,11 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground)) !important;
 }
 .preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu {
+  /* Opened state sets position:fixed via JS so the menu escapes strip clipping. */
   position: absolute;
   right: 0;
   top: 100%;
-  z-index: 50;
+  z-index: 10000;
   margin-top: 4px;
   display: flex;
   flex-direction: column;
@@ -2575,10 +2576,10 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   overflow: auto;
   padding: 8px;
   border-radius: 6px;
-  border: 1px solid var(--file-viewer-toolbar-border, var(--vscode-panel-border));
-  background: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background));
-  color: var(--file-viewer-button-color);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--file-viewer-toolbar-border, var(--vscode-panel-border, #3c3c3c));
+  background: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, #252526));
+  color: var(--file-viewer-button-color, var(--vscode-foreground, #cccccc));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 .preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu[hidden] {
   display: none !important;
@@ -2966,6 +2967,14 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   justify-content: flex-start !important;
 }
 
+/* ··· is a sibling of tools (not inside overflow:hidden); menu is position:fixed. */
+.preview-word-editor [data-testid='formatting-bar'] > .docx-toolbar-more {
+  position: relative !important;
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
 .preview-word-editor [data-testid='formatting-bar'] .docx-toolbar-host-chrome {
   display: inline-flex !important;
   align-items: center !important;
@@ -2990,10 +2999,28 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   letter-spacing: 0.05em;
 }
 
+.preview-word-editor .docx-toolbar-more-menu,
 .preview-word-editor [data-testid='formatting-bar'] .docx-toolbar-more-menu {
-  background: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background)) !important;
-  color: var(--file-viewer-button-color) !important;
-  border-color: var(--file-viewer-toolbar-border, var(--vscode-panel-border)) !important;
+  /* Same chrome palette as the strip / theme-depth portal (never ep-root light surface). */
+  --doc-surface: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, #252526));
+  --doc-bg-hover: var(--file-viewer-button-hover-bg, rgba(128, 128, 128, 0.22));
+  --doc-bg-input: var(--file-viewer-input-bg, var(--file-viewer-toolbar-bg, #252526));
+  --doc-text: var(--file-viewer-button-color, var(--vscode-foreground, #cccccc));
+  --doc-text-muted: color-mix(in srgb, var(--file-viewer-button-color, #ccc) 72%, transparent);
+  --doc-border: var(--file-viewer-toolbar-border, var(--vscode-panel-border, #3c3c3c));
+  background: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, #252526)) !important;
+  background-color: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, #252526)) !important;
+  color: var(--file-viewer-button-color, var(--vscode-foreground, #cccccc)) !important;
+  border: 1px solid var(--file-viewer-toolbar-border, var(--vscode-panel-border, #3c3c3c)) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+  /* useFixedDropdown sets position/top/left; keep absolute fallback out of the clip path */
+  z-index: 10000 !important;
+}
+
+.preview-word-editor .docx-toolbar-more-menu .ep-toolbar-toggle,
+.preview-word-editor .docx-toolbar-more-menu button,
+.preview-word-editor .docx-toolbar-more-menu [role='combobox'] {
+  color: var(--file-viewer-button-color, var(--vscode-foreground, #cccccc)) !important;
 }
 
 /* Embedded EasyView chrome participates in the centered strip (can overflow into ···). */

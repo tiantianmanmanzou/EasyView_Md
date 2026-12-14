@@ -1638,8 +1638,24 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
 
   const onDocumentKeydown = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') {
-      moreMenu?.classList.remove('open');
-      exportDropdown.classList.remove('open');
+      if (moreMenu?.classList.contains('open')) {
+        moreMenu.classList.remove('open');
+        moreMenu.style.removeProperty('position');
+        moreMenu.style.removeProperty('top');
+        moreMenu.style.removeProperty('left');
+        moreMenu.style.removeProperty('right');
+        moreMenu.style.removeProperty('margin-top');
+        moreMenu.style.removeProperty('z-index');
+      }
+      if (exportDropdown.classList.contains('open')) {
+        exportDropdown.classList.remove('open');
+        exportDropdown.style.removeProperty('position');
+        exportDropdown.style.removeProperty('top');
+        exportDropdown.style.removeProperty('left');
+        exportDropdown.style.removeProperty('right');
+        exportDropdown.style.removeProperty('margin-top');
+        exportDropdown.style.removeProperty('z-index');
+      }
       accentMenu?.classList.remove('open');
       closeShortcutModal();
       if (!commitModalBusy) commitBackdrop.classList.remove('open');
@@ -1647,18 +1663,63 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
   };
   dom.root.addEventListener('keydown', onDocumentKeydown as EventListener);
 
+  const placeFixedDropdown = (trigger: HTMLElement, menu: HTMLElement): void => {
+    const rect = trigger.getBoundingClientRect();
+    menu.style.position = 'fixed';
+    menu.style.top = `${Math.round(rect.bottom + 4)}px`;
+    menu.style.right = 'auto';
+    menu.style.marginTop = '0';
+    menu.style.zIndex = '10000';
+    // Keep menu chrome on the active product theme (toolbar / widget surface).
+    menu.style.background =
+      'var(--file-viewer-toolbar-bg, var(--vscode-menu-background, var(--vscode-editorWidget-background, #252526)))';
+    menu.style.color =
+      'var(--file-viewer-button-color, var(--vscode-menu-foreground, var(--vscode-editor-foreground, #ccc)))';
+    menu.style.borderColor =
+      'var(--file-viewer-toolbar-border, var(--vscode-menu-border, var(--vscode-editorWidget-border, rgba(128,128,128,.28))))';
+    const menuWidth = menu.getBoundingClientRect().width || 160;
+    menu.style.left = `${Math.max(8, Math.round(rect.right - menuWidth))}px`;
+  };
+  const clearFixedDropdown = (menu: HTMLElement): void => {
+    menu.style.removeProperty('position');
+    menu.style.removeProperty('top');
+    menu.style.removeProperty('left');
+    menu.style.removeProperty('right');
+    menu.style.removeProperty('margin-top');
+    menu.style.removeProperty('z-index');
+    menu.style.removeProperty('background');
+    menu.style.removeProperty('color');
+    menu.style.removeProperty('border-color');
+  };
+  const closeHeaderDropdowns = (): void => {
+    if (moreMenu?.classList.contains('open')) {
+      moreMenu.classList.remove('open');
+      clearFixedDropdown(moreMenu);
+    }
+    if (exportDropdown.classList.contains('open')) {
+      exportDropdown.classList.remove('open');
+      clearFixedDropdown(exportDropdown);
+    }
+    accentMenu?.classList.remove('open');
+  };
+
   // Toggle dropdown on button click
   exportBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     accentMenu?.classList.remove('open');
-    exportDropdown.classList.toggle('open');
+    if (moreMenu?.classList.contains('open')) {
+      moreMenu.classList.remove('open');
+      clearFixedDropdown(moreMenu);
+    }
+    const opening = !exportDropdown.classList.contains('open');
+    exportDropdown.classList.toggle('open', opening);
+    if (opening) placeFixedDropdown(exportBtn, exportDropdown);
+    else clearFixedDropdown(exportDropdown);
   });
 
   // Close dropdown on outside click
   const onDocumentClick = (): void => {
-    moreMenu?.classList.remove('open');
-    exportDropdown.classList.remove('open');
-    accentMenu?.classList.remove('open');
+    closeHeaderDropdowns();
   };
   dom.root.addEventListener('click', onDocumentClick);
 
@@ -1752,8 +1813,15 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
     }
     moreButton.addEventListener('click', (event) => {
       event.stopPropagation();
-      exportDropdown.classList.remove('open');
-      moreMenu!.classList.toggle('open');
+      if (exportDropdown.classList.contains('open')) {
+        exportDropdown.classList.remove('open');
+        clearFixedDropdown(exportDropdown);
+      }
+      accentMenu?.classList.remove('open');
+      const opening = !moreMenu!.classList.contains('open');
+      moreMenu!.classList.toggle('open', opening);
+      if (opening) placeFixedDropdown(moreButton, moreMenu!);
+      else clearFixedDropdown(moreMenu!);
     });
     moreMenu.addEventListener('click', (event) => event.stopPropagation());
     more.append(moreButton, moreMenu);
@@ -1777,7 +1845,10 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
       const available = bar.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
       if (available <= 0) return;
       for (const group of groups) bar.insertBefore(group.el, more);
-      moreMenu!.classList.remove('open');
+      if (moreMenu!.classList.contains('open')) {
+        moreMenu!.classList.remove('open');
+        clearFixedDropdown(moreMenu!);
+      }
       more.hidden = true;
       if (contentWidth() <= available) return;
       more.hidden = false;

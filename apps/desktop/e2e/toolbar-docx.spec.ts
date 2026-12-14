@@ -216,10 +216,17 @@ test('docx formatting bar overflows into a ··· menu when controls do not fit'
     expect(overflowX).toMatch(/hidden|clip|visible/);
     const more = bar.locator('.docx-toolbar-more-btn');
     await expect(more).toBeVisible();
+    // ··· is a sibling of overflow:hidden tools — not clipped inside them.
+    const moreInsideTools = await more.evaluate((el) => Boolean(el.closest('.docx-formatting-tools')));
+    expect(moreInsideTools).toBe(false);
     await more.click();
-    const menu = bar.locator('.docx-toolbar-more-menu');
+    const menu = page.locator('.docx-toolbar-more-menu');
     await expect(menu).toBeVisible();
-    expect(await menu.locator('button, [role="combobox"], input').count()).toBeGreaterThan(0);
+    const controls = menu.locator('button, [role="combobox"], input');
+    expect(await controls.count()).toBeGreaterThan(0);
+    await expect(controls.first()).toBeVisible();
+    const menuPos = await menu.evaluate((el) => getComputedStyle(el).position);
+    expect(menuPos).toBe('fixed');
   } finally {
     await ws.dispose();
   }

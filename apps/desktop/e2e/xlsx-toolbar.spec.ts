@@ -222,8 +222,10 @@ test('xlsx print preview, theme and the overflow menu work', async () => {
     await moreBtn.click();
     const menu = page.locator('.preview-spreadsheet-toolbar-more-menu');
     await expect(menu).toBeVisible();
+    await expect.poll(() => menu.evaluate((el) => getComputedStyle(el).position)).toBe('fixed');
     const menuItems = menu.locator('.x-spreadsheet-toolbar-btn, [data-easyview-spreadsheet-chrome] button');
     expect(await menuItems.count()).toBeGreaterThan(0);
+    await expect(menuItems.first()).toBeVisible();
     const hit = await menu.evaluate((element) => {
       const r = element.getBoundingClientRect();
       return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 10));

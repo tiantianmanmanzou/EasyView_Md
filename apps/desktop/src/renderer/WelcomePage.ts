@@ -13,6 +13,8 @@ const ICONS = {
   window: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17M12 12v4M10 14h4"/></svg>',
   resume: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 1.5"/><path d="M5.2 8.2A8 8 0 0 1 12 4"/><path d="M4.5 5.5v3.2h3.2"/></svg>',
   chevron: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>',
+  arrowRight: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M9 4.5 12.5 8 9 11.5"/></svg>',
+  trash: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 4.5l.5 8.5h5l.5-8.5"/></svg>',
   close: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
 } as const;
 
@@ -122,9 +124,9 @@ export class WelcomePage {
       this.actionCard(ICONS.window, tDesktop('welcome.newWindow'), '', () => { void this.options.api.app.newWindow(); }, 'new-window'),
     );
 
-    inner.append(brand);
+    inner.append(brand, actions);
     if (this.resume) inner.appendChild(this.renderResume(this.resume));
-    inner.append(actions, this.renderRecent());
+    inner.append(this.renderRecent());
     container.appendChild(inner);
   }
 
@@ -148,25 +150,59 @@ export class WelcomePage {
     return hint;
   }
 
-  private renderResume(resume: WelcomeResumeInfo): HTMLButtonElement {
+  private renderResume(resume: WelcomeResumeInfo): HTMLElement {
+    const section = element('section', 'desktop-welcome-resume-section');
+
+    const labelRow = element('div', 'desktop-welcome-section-label');
+    labelRow.append(
+      element('span', 'desktop-welcome-dot'),
+      element('span', '', tDesktop('welcome.resume')),
+    );
+    section.appendChild(labelRow);
+
     const button = element('button', 'desktop-welcome-resume') as HTMLButtonElement;
     button.type = 'button';
     button.dataset.action = 'resume';
-    const iconWrap = element('span', 'desktop-welcome-resume-icon');
-    iconWrap.innerHTML = ICONS.resume;
+
+    const thumb = element('span', 'desktop-welcome-resume-thumb');
+    thumb.setAttribute('aria-hidden', 'true');
+    const lines = element('span', 'desktop-welcome-resume-thumb-lines');
+    lines.append(
+      element('span', 'is-heading'),
+      element('span', 'is-short'),
+      element('span', ''),
+      element('span', 'is-med'),
+    );
+    const thumbBadge = element('span', 'desktop-welcome-resume-thumb-badge');
+    thumbBadge.innerHTML = ICONS.file;
+    thumb.append(lines, thumbBadge);
+
     const text = element('span', 'desktop-welcome-resume-text');
-    text.appendChild(element('span', 'desktop-welcome-action-label', tDesktop('welcome.resume')));
     const folderName = resume.folderPath?.split(/[\\/]/).filter(Boolean).at(-1);
-    const detail = [folderName, resume.tabCount === 1 ? tDesktop('welcome.tabCountOne') : tDesktop('welcome.tabCount', { count: resume.tabCount }), resume.activeFileName].filter(Boolean).join(' · ');
-    text.appendChild(element('span', 'desktop-welcome-resume-detail', detail));
-    const trail = element('span', 'desktop-welcome-resume-trail');
-    trail.appendChild(element('span', 'desktop-welcome-action-hint', 'Esc'));
-    const chevron = element('span', 'desktop-welcome-resume-chevron');
-    chevron.innerHTML = ICONS.chevron;
-    trail.appendChild(chevron);
-    button.append(iconWrap, text, trail);
+    const tabCountText = resume.tabCount === 1 ? tDesktop('welcome.tabCountOne') : tDesktop('welcome.tabCount', { count: resume.tabCount });
+    const titleLine = [folderName, tabCountText].filter(Boolean).join(' · ');
+    text.appendChild(element('span', 'desktop-welcome-resume-title', titleLine));
+
+    if (resume.activeFileName) {
+      const detail = element('span', 'desktop-welcome-resume-detail');
+      detail.appendChild(element('span', 'desktop-welcome-sr-sep', ' · '));
+      const fileIcon = element('span', 'desktop-welcome-resume-detail-icon');
+      fileIcon.innerHTML = ICONS.file;
+      detail.append(fileIcon, element('span', 'desktop-welcome-resume-detail-name', resume.activeFileName));
+      text.appendChild(detail);
+    }
+
+    const cta = element('span', 'desktop-welcome-resume-cta');
+    const key = element('kbd', 'desktop-welcome-resume-key', 'Esc');
+    const continueLabel = element('span', '', tDesktop('welcome.continue'));
+    const arrow = element('span', 'desktop-welcome-resume-arrow');
+    arrow.innerHTML = ICONS.arrowRight;
+    cta.append(key, continueLabel, arrow);
+
+    button.append(thumb, text, cta);
     button.addEventListener('click', () => this.options.onResume());
-    return button;
+    section.appendChild(button);
+    return section;
   }
 
   private actionCard(icon: string, label: string, hint: string, onClick: () => void, id: string): HTMLButtonElement {
@@ -176,7 +212,7 @@ export class WelcomePage {
     const iconElement = element('span', 'desktop-welcome-action-icon');
     iconElement.innerHTML = icon;
     button.append(iconElement, element('span', 'desktop-welcome-action-label', label));
-    if (hint) button.appendChild(element('span', 'desktop-welcome-action-hint', hint));
+    if (hint) button.appendChild(element('kbd', 'desktop-welcome-action-hint', hint));
     button.addEventListener('click', onClick);
     return button;
   }
@@ -202,20 +238,37 @@ export class WelcomePage {
       return section;
     }
 
-    const panel = element('div', 'desktop-welcome-recent-panel');
-    const list = element('ul', 'desktop-welcome-recent-list');
-    const shownExisting = this.expanded ? existing : existing.slice(0, COLLAPSED_RECENT_COUNT);
-    for (const folder of shownExisting) list.appendChild(this.renderRecentItem(folder));
-    panel.appendChild(list);
-
-    if (missing.length > 0) {
-      panel.appendChild(element('div', 'desktop-welcome-recent-stale-label', tDesktop('welcome.staleTitle')));
-      const stale = element('ul', 'desktop-welcome-recent-list is-stale');
-      for (const folder of missing) stale.appendChild(this.renderRecentItem(folder));
-      panel.appendChild(stale);
+    if (existing.length > 0) {
+      const list = element('ul', 'desktop-welcome-recent-list');
+      const shownExisting = this.expanded ? existing : existing.slice(0, COLLAPSED_RECENT_COUNT);
+      for (const folder of shownExisting) list.appendChild(this.renderRecentItem(folder));
+      section.appendChild(list);
     }
 
-    section.appendChild(panel);
+    if (missing.length > 0) {
+      const staleWrap = element('div', 'desktop-welcome-stale');
+      const staleHeader = element('div', 'desktop-welcome-stale-header');
+      staleHeader.appendChild(element('span', 'desktop-welcome-stale-label', tDesktop('welcome.staleTitle')));
+      const clearBtn = element('button', 'desktop-welcome-stale-clear') as HTMLButtonElement;
+      clearBtn.type = 'button';
+      const trashIcon = element('span', 'desktop-welcome-stale-clear-icon');
+      trashIcon.innerHTML = ICONS.trash;
+      clearBtn.append(trashIcon, element('span', '', tDesktop('welcome.clearStale')));
+      clearBtn.addEventListener('click', async () => {
+        for (const folder of missing) {
+          await this.options.api.workspace.removeRecentFolder(folder.path);
+        }
+        await this.refresh();
+      });
+      staleHeader.appendChild(clearBtn);
+      staleWrap.appendChild(staleHeader);
+
+      const stale = element('ul', 'desktop-welcome-recent-list is-stale');
+      for (const folder of missing) stale.appendChild(this.renderRecentItem(folder));
+      staleWrap.appendChild(stale);
+      section.appendChild(staleWrap);
+    }
+
     return section;
   }
 
@@ -230,11 +283,18 @@ export class WelcomePage {
     open.disabled = !folder.exists;
     const icon = element('span', 'desktop-welcome-recent-icon');
     icon.innerHTML = ICONS.folder;
+
+    const info = element('span', 'desktop-welcome-recent-info');
     const name = element('span', 'desktop-welcome-recent-name');
     name.appendChild(element('span', 'desktop-welcome-recent-label', folder.name));
     if (folder.path === this.currentRootPath) name.appendChild(element('span', 'desktop-welcome-badge', tDesktop('welcome.current')));
     if (!folder.exists) name.appendChild(element('span', 'desktop-welcome-badge is-warning', tDesktop('welcome.missing')));
-    open.append(icon, name, element('span', 'desktop-welcome-recent-path', folder.displayPath));
+    info.appendChild(name);
+    if (folder.exists && folder.displayPath) {
+      info.appendChild(element('span', 'desktop-welcome-recent-path', folder.displayPath));
+    }
+
+    open.append(icon, info);
     open.addEventListener('click', () => this.options.onOpenRecentFolder(folder.path));
 
     const remove = element('button', 'desktop-welcome-recent-remove') as HTMLButtonElement;

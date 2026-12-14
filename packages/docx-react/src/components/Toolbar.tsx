@@ -21,6 +21,7 @@ import type {
   Theme,
 } from '@easyview/docx-core/types/document';
 import { resolveColorToHex } from '@easyview/docx-core/utils';
+import { useFixedDropdown } from '../hooks/useFixedDropdown';
 import { Button } from './ui/Button';
 import { Tooltip } from './ui/Tooltip';
 import { FontPicker } from './ui/FontPicker';
@@ -674,10 +675,23 @@ export function Toolbar(explicitProps: ToolbarProps) {
   );
 
   // ── Overflow: hide right → left into ··· (including host chrome); bar stays centered ──
+  // ··· sits outside `.docx-formatting-tools` (overflow:hidden) and the menu uses
+  // position:fixed so it is never clipped to an empty white box.
   const toolsRef = useRef<HTMLDivElement>(null);
   const widthCacheRef = useRef<Map<string, number>>(new Map());
   const [overflowIds, setOverflowIds] = useState<string[]>([]);
   const [moreOpen, setMoreOpen] = useState(false);
+  const closeMore = useCallback(() => setMoreOpen(false), []);
+  const {
+    containerRef: moreContainerRef,
+    dropdownRef: moreMenuRef,
+    dropdownStyle: moreMenuStyle,
+    handleMouseDown: handleMoreMouseDown,
+  } = useFixedDropdown({
+    isOpen: moreOpen,
+    onClose: closeMore,
+    align: 'right',
+  });
   const overflowSet = useMemo(() => new Set(overflowIds), [overflowIds]);
 
   useLayoutEffect(() => {
@@ -714,7 +728,10 @@ export function Toolbar(explicitProps: ToolbarProps) {
         };
       }).filter((g) => g.id);
       const next = pickOverflowGroupIds(available, specs);
-      setOverflowIds((prev) => (prev.length === next.length && prev.every((id, i) => id === next[i]) ? prev : next));
+      setOverflowIds((prev) => {
+        if (prev.length === next.length && prev.every((id, i) => id === next[i])) return prev;
+        return next;
+      });
     };
 
     fit();
@@ -736,11 +753,8 @@ export function Toolbar(explicitProps: ToolbarProps) {
   ]);
 
   useEffect(() => {
-    if (!moreOpen) return;
-    const onDoc = (): void => setMoreOpen(false);
-    document.addEventListener('click', onDoc);
-    return () => document.removeEventListener('click', onDoc);
-  }, [moreOpen]);
+    if (overflowIds.length === 0 && moreOpen) setMoreOpen(false);
+  }, [overflowIds.length, moreOpen]);
 
   const overflowContent = new Map<string, ReactNode>();
   const wrapGroup = (id: string, priority: number, node: ReactNode): ReactNode => {
@@ -1053,9 +1067,10 @@ export function Toolbar(explicitProps: ToolbarProps) {
           {children}
         </div>
       )) : null}
+      </div>
 
       {!inline && overflowIds.length > 0 && (
-        <div className="docx-toolbar-more relative flex-shrink-0">
+        <div ref={moreContainerRef} className="docx-toolbar-more relative flex-shrink-0">
           <button
             type="button"
             className="docx-toolbar-more-btn ep-toolbar-toggle"
@@ -1063,6 +1078,7 @@ export function Toolbar(explicitProps: ToolbarProps) {
             aria-label="More"
             aria-haspopup="true"
             aria-expanded={moreOpen}
+            onMouseDown={handleMoreMouseDown}
             onClick={(event) => {
               event.stopPropagation();
               setMoreOpen((open) => !open);
@@ -1072,8 +1088,32 @@ export function Toolbar(explicitProps: ToolbarProps) {
           </button>
           {moreOpen && (
             <div
-              className="docx-toolbar-more-menu absolute right-0 top-full z-50 mt-1 flex max-h-[70vh] flex-col gap-1 overflow-auto rounded-md border border-border bg-doc-surface p-2 shadow-lg"
+              ref={moreMenuRef}
+              className="docx-toolbar-more-menu flex max-h-[70vh] flex-col gap-1 overflow-auto rounded-md p-2"
+              style={{
+                ...moreMenuStyle,
+                // Match EasyView toolbar chrome (not ep-root light --doc-surface defaults).
+                backgroundColor:
+                  'var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, #252526))',
+                color: 'var(--file-viewer-button-color, var(--vscode-foreground, #cccccc))',
+                border: '1px solid var(--file-viewer-toolbar-border, var(--vscode-panel-border, #3c3c3c))',
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+                // Retarget docx-react tokens so overflowed controls inherit chrome colors.
+                ['--doc-surface' as string]:
+                  'var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, #252526))',
+                ['--doc-bg-hover' as string]:
+                  'var(--file-viewer-button-hover-bg, rgba(128, 128, 128, 0.22))',
+                ['--doc-bg-input' as string]:
+                  'var(--file-viewer-input-bg, var(--file-viewer-toolbar-bg, #252526))',
+                ['--doc-text' as string]:
+                  'var(--file-viewer-button-color, var(--vscode-foreground, #cccccc))',
+                ['--doc-text-muted' as string]:
+                  'color-mix(in srgb, var(--file-viewer-button-color, #ccc) 72%, transparent)',
+                ['--doc-border' as string]:
+                  'var(--file-viewer-toolbar-border, var(--vscode-panel-border, #3c3c3c))',
+              }}
               role="menu"
+              onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => event.stopPropagation()}
             >
               {overflowIds.map((id) => (
@@ -1085,7 +1125,6 @@ export function Toolbar(explicitProps: ToolbarProps) {
           )}
         </div>
       )}
-      </div>
     </div>
   );
 }

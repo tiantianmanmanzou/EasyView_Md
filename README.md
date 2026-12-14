@@ -1,4 +1,4 @@
-# EasyView_Md — Visual Markdown Editor for VS Code and Desktop
+# EasyView_Md — Cross-Platform Visual Document Workspace & Markdown Editor
 
 <p align="center">
   <a href="https://easyview.wonderxy.art"><img src="./resources/brand/logo.png" alt="EasyView_Md" width="96"></a>
@@ -21,7 +21,143 @@ https://github.com/user-attachments/assets/4b9e8d70-ff5c-41b4-ad85-2509f1e0be82
 
 [English](./README.md) | [简体中文](./README.zh-CN.md)
 
-# Sample
+**EasyView_Md** is a **cross-platform visual document workspace and Markdown editor** available as both a standalone **Electron Desktop App (macOS & Windows)** and a **VS Code / Cursor Extension**. Both products share one visual editor core, Markdown serializer, multi-format preview/editing pipeline, AI Agent runtime, and export engine.
+
+---
+
+## Core Capabilities
+
+### 1. WYSIWYG Markdown Editing & Dual-Mode Sync
+
+- **Visual + Source Dual Mode**: Rich Notion/Typora-style WYSIWYG editing paired with a built-in CodeMirror 6 raw Markdown source mode (`Ctrl+/` or `Option+Q`) with full canonical synchronization.
+- **Fluid Block Authoring**: Type `/` on an empty line to insert **30+ block types**; includes selection floating toolbar, drag-handle reordering, keyboard block movement (`Ctrl+Alt+↑/↓`), regex-capable Find & Replace, and full Undo/Redo.
+- **Rich Markdown & Technical Writing Elements**:
+  - **Inline Formatting**: Bold, italic, underline, strikethrough, inline code, highlight (`==text==`), links, inline diffs (`{+ added +}` / `{- removed -}`), HTML inline tags (`<kbd>`, `<sub>`, `<sup>`, `<ruby>`, etc.), and smart typography (`->`, `--`, `...`).
+  - **Structure & Headings**: Collapsible H1–H6 headings with fold-all toggle, anchor links, and level badges; bullet, ordered, checkbox task, and description lists (`Tab` / `Shift+Tab` indenting); blockquotes, `<details>` toggles, horizontal rules, YAML frontmatter table view, footnotes, `[[_TOC_]]`, and `:emoji:` shortcodes.
+  - **5 Callout Types**: Note, Tip, Important, Caution, and Warning.
+  - **70+ Language Code Blocks**: Refractor syntax highlighting, auto-detection & language selector, line numbers (auto-hidden for `Plain text`), and one-click copy.
+  - **Visual Tables**: Add/delete/move rows and columns, merge/split cells, header toggles, column alignment, column sorting, cell word-wrap toggle, keyword badges (`TRUE`, `FALSE`, `NULL`, `N/A`, `Yes`, `No`), and direct export to **CSV** or **XLSX**.
+  - **Math & Diagrams**: Live KaTeX/LaTeX inline (`$E = mc^2$`) and block math; **Mermaid** diagrams (theme-aware & exported); **Graphviz DOT**, **D2**, and **BPMN** diagram rendering; embedded **Draw.io** editing.
+  - **Asset-Friendly Image Workflow**: Drag & drop, paste, or pick PNG/JPEG/GIF/SVG/WebP/BMP/ICO images; pasting Base64 Markdown/HTML images in the native editor automatically saves assets into `.<document>.assets` with relative links; rich-copy preserves formatted HTML and image data; includes width/height toolbar controls.
+- **Authoring Assistants**:
+  - **Live Outline Sidebar**: Auto-generated heading tree with click-to-jump and a fixed status row (`Chars`, source `Ln`, `Sel`) plus outline path copying.
+  - **Floating Sticky Note**: Pop-up scratchpad editor for quick notes alongside the active document.
+  - **External & AI Change Awareness**: Detects external edits to the active document with gutter bars, scroll-overview markers, animated change highlights, and jump-to-change summary toasts.
+
+### 2. Multi-Format File Preview & Native Editing (16 File Routes)
+
+Beyond Markdown, EasyView_Md acts as a unified document workbench for opening, inspecting, and editing office documents, designs, source code, archives, and media:
+
+| Category | Supported Formats | Capabilities |
+| --- | --- | --- |
+| **Word Documents** | `.docx`, `.dotx` (**editable**)<br>`.doc`, `.docm`, `.dotm` (read-only) | Paged WYSIWYG editing, heading & inferred outline sidebar, comments & highlight visibility, two-page view, print, and DOCX export |
+| **Spreadsheets** | `.xlsx`, `.xlsm` (**editable**)<br>`.xlsb`, `.xls`, `.ods`, `.csv`, `.tsv` (read-only) | Multi-sheet tabs, formula & style preservation, in-sheet find, filtering, text wrap, and live selection stats (count, sum, average, etc.) |
+| **Presentations** | `.pptx`, `.pptm`, `.potx`, `.potm`, `.ppsx`, `.ppsm`, `.ppt` | Slide thumbnail sidebar navigation and zoom; legacy binary `.ppt` rendered via built-in WASM viewer |
+| **PDF & eBooks** | `.pdf`, `.epub` | Outline & page navigation, two-page reading mode, and zoom controls |
+| **Images & Vector** | `.png`, `.jpg`, `.jpeg`, `.webp` (**editable**)<br>`.gif`, `.bmp`, `.ico`, `.icns`, `.tif`, `.tiff`, `.heic`, `.heif`, `.svg` | In-place rotate and crop saved back to PNG/JPG/WebP; isolated decoding for HEIC/HEIF |
+| **Design & Mindmaps** | `.drawio`, `.dio`, `.xmind`, `.psd` | Direct preview for diagrams, XMind mindmaps, and Photoshop files |
+| **Code & Config** | 70+ code/config extensions (`.ts`, `.js`, `.py`, `.go`, `.rs`, `.java`, `.sql`, `.json`, `.yaml`, `.toml`, `.vue`, `.svelte`, etc.) + `Dockerfile`, `Makefile`, etc. | CodeMirror syntax-highlighted preview and editable text write-back |
+| **Web & Dev Tools** | `.html`/`.htm`, `.http`/`.rest`, `.class`, `.ttf`/`.otf`/`.woff`/`.woff2` | HTML preview/source tabs; `.http`/`.rest` request runner; Java `.class` decompilation (Fernflower); font specimen preview |
+| **Archives** | `.zip`, `.tar.gz`, `.tgz`, `.tar`, `.gz`, `.7z`, `.rar`, `.jar`, `.war`, `.ear`, `.vsix`, `.apk`, `.cbz`, `.cbr` | Tree browsing, single-entry inspection, and one-click extraction to a sibling folder |
+| **Video & Audio** | `.mp4`, `.m4v`, `.mp3`, `.m4a`, `.wav`, `.ogg`, `.oga`, `.flac` | Byte-range streamed video playback; audio playback with live frequency spectrum |
+
+### 3. Built-In AI Chat & Agent Workflow
+
+- **Chat & Agent Dual Mode**:
+  - **Chat Mode**: Q&A over documents, images, and workspace context without modifying files.
+  - **Agent Mode**: Equipped with workspace file tools and direct editing support for active **Markdown** files as well as **Office documents (`.docx` / `.xlsx` / `.pptx`)**.
+- **Safe Office Edit Review**:
+  - Proposed changes to Excel cells, Word paragraphs/comments, or PowerPoint slides are presented as structured **Diff Review Cards** before touching disk. Word proposals support per-item accept/exclude, automatic pre-write backups, and one-click undo.
+- **Skills & MCP Ecosystem**:
+  - Invoke `/` Skills discovered from `.easyview/skills`, `.cursor/skills`, `.claude/skills`, `.agents/skills`, `.codex/skills` (workspace and home directories).
+  - Connect `@` MCP servers configured in `.easyview/mcp.json`, `~/.cursor/mcp.json`, or `~/.claude.json`.
+  - Attach up to 4 images, up to 4 workspace files, and optional Brave Web Search (`web_search` tool).
+- **Multi-Session & Model Controls**: OpenAI-compatible Base URL and multi-model list (with DeepSeek defaults), collapsible reasoning trace, streaming output, conversation search, and pinned chats.
+
+### 4. Standalone Desktop Workbench (Electron App)
+
+Runs independently of VS Code on **macOS** and **Windows**:
+
+- **Welcome Screen & Session Resume**: Quick actions for folders, files, and new windows; recent folder grid with stale-entry cleanup; and one-key session resume (`Esc`) restoring the last workspace, open tabs, and tear-off windows.
+- **4-Way Tab Splits & Multi-Window**: Drag tabs to split panes up/down/left/right or tear out auxiliary windows.
+- **Dockable Workbench Panels**: Drag **IndexArea (Folder Tree)**, **AI Chat**, **Version Guard**, and **Outline** panels between left and right window docks or swap positions; includes customizable toolbar shortcuts and a Command Palette.
+- **IndexArea Explorer**: Tree and icon-grid views, instant file search (`⌘F`), folder focus mode, new file creation (Markdown / Word / Excel / Plain Text), folder size/count indicators, and rich custom folder icon themes.
+- **Version Guard (Git Management)**: Automatic multi-repo discovery with Focus-one repository mode; branch/tag switching & creation; commit history graph & stats; working/staged diffs (including structured spreadsheet cell diffs); Stage, Commit, Amend, Undo Commit, Stash, Fetch, Pull, Push, and GitHub repository visibility badges.
+- **Timeline & Local History**: Aggregates **Local**, **VS Code**, **Cursor**, and **Git** history sources with background-worker diffing, outline sync, "Changed rows only" spreadsheet diffs, and one-click version restore.
+- **Built-In Desktop Browser**: Multi-tab isolated Chromium view with omnibox autocomplete, find-in-page, Chrome/Edge bookmark import & bookmarks bar, local unpacked Chromium extension loading, independent page zoom, and download management.
+- **Embedded Terminal & Auto-Update**: Integrated native terminal modal plus in-app update checking, SHA-256 verification, and restart-to-install updates.
+
+### 5. Export, Conversion & Appearance Customization
+
+- **Document Conversion & Export**:
+  - **Markdown Export**: Standalone **HTML** (Light/Dark), **PDF** (Light/Dark with bundled CJK/symbol fonts, Mermaid/math rendering, auto-landscape wide tables, and page numbers), **DOCX**, and table export to **CSV / XLSX**.
+  - **Word / PDF to Markdown**: Convert `.docx`, `.doc`, or `.pdf` files into editable Markdown with images extracted into `.<document>.assets` (transparent PNGs flattened to white; image-only PDFs converted to page image references). Requires Pandoc for `.docx`, LibreOffice (`soffice`) for `.doc`, and Poppler (`pdftotext`, `pdfimages`, `pdftoppm`) for `.pdf`.
+- **Appearance & Reading Controls**:
+  - **3 Theme Modes**: Light, Gray, and Dark (`Option+R`) with continuous 0%–100% background depth adjustment.
+  - **6 Accent Themes**: Default, Blue, Orange Red, Green, Purple, and Cherry Red.
+  - **5 Document Fonts**: Sarasa Mono SC (default), SF Mono, Menlo, PingFang SC, and System Sans Serif.
+  - **Layout & Locale**: Full-width toggle (`Option+A`), 50%–200% zoom, Chinese/English UI switching, and per-file HTML comment overrides (`<!-- fullWidth: true tocVisible: true tableWrap: false -->`).
+
+---
+
+## Desktop App vs. VS Code Extension
+
+| Capability | Electron Desktop App (`apps/desktop`) | VS Code / Cursor Extension (`apps/vscode-extension`) |
+| --- | --- | --- |
+| Runtime | Standalone macOS / Windows app | Inside VS Code / Cursor |
+| Visual + Source Markdown Editor | ✅ | ✅ (plus native editor decorations) |
+| 16-Route Preview & Office/Image Editing | ✅ | ✅ (`easyviewMd.filePreview` custom editor) |
+| AI Chat / Agent / Skills / MCP | ✅ (dockable panel) | ✅ (integrated panel) |
+| Version Guard & Timeline History | ✅ (dedicated panels) | ✅ (Version Guard view + host Git) |
+| IndexArea Explorer & Custom Icons | ✅ | ✅ (Explorer / IndexArea view) |
+| 4-Way Tab Splits & Session Resume | ✅ | Uses host editor tabs |
+| Built-In Web Browser (Extensions & Bookmarks) | ✅ | — |
+| Export & Word/PDF to Markdown | ✅ | ✅ |
+
+---
+
+## Monorepo Architecture
+
+```text
+apps/vscode-extension   VS Code/Cursor extension product and VSIX manifest
+apps/desktop            Electron desktop product for macOS and Windows
+packages/editor-core    Browser-only editor, extensions, controllers and UI
+packages/markdown-core  Platform-neutral Markdown parsing, models and transforms
+packages/contracts      Cross-platform messages, capabilities and result contracts
+packages/node-runtime   Node runtime for Git, terminal, export, conversion, AI and files
+packages/editor-sync    Platform-neutral canonical Markdown synchronization
+packages/preview-ui     Shared multi-format file previewers, editors and document toolbars
+packages/ooxml-*        OOXML (.docx / .xlsx / .pptx) reading and write-back libraries
+packages/docx-*         Paged visual Word editor engine and React integration
+tests/fixtures          Shared test documents and samples (unit tests sit next to code; e2e in apps/*/e2e)
+samples                 Realistic sample documents (Chinese + English) used by tests and demos
+resources               Shared brand, demo, font and runtime-style sources
+tooling                 Architecture, maintenance, brand, release and manual harnesses
+```
+
+The repository root is orchestration-only. Product manifests, versions, build outputs and packaging rules live in their own `apps/*` workspace. The extension and desktop app must reuse the packages above instead of copying editor or host logic.
+
+### Build & Verification Commands
+
+```bash
+npm install
+npm run build                 # Build VS Code extension
+npm run build:desktop         # Build Electron desktop app
+npm run start:desktop         # Launch local Electron desktop app
+npm run install:desktop       # Package and install to /Applications/EasyView_Md.app (macOS)
+npm run package:vscode        # Package VSIX under apps/vscode-extension
+npm run package:desktop       # Package Electron application bundle
+npm run make:desktop          # Build platform ZIP installer
+npm run make:desktop:mac      # Build macOS ZIP and DMG
+npm run verify:quick          # Typecheck, lint, architecture boundaries, i18n, and unit tests
+npm run verify:vscode         # Extension host E2E and VSIX verification
+npm run verify:desktop        # Desktop typecheck, unit tests, and build verification
+npm run test:e2e:desktop      # Desktop Playwright E2E suite
+```
+
+---
+
+## Demos
 
 ### Demo Part 1
 
@@ -35,392 +171,54 @@ https://github.com/user-attachments/assets/4b9e8d70-ff5c-41b4-ad85-2509f1e0be82
 
 ![](https://raw.githubusercontent.com/tiantianmanmanzou/EasyView_Md/main/resources/demo/demo_part3.gif)
 
-EasyView_Md is a visual Markdown editor available as a VS Code/Cursor extension and an Electron desktop application. Both products share one editor core, Markdown serializer, table implementation, and export pipeline.
-
-## Monorepo Architecture
-
-```text
-apps/vscode-extension   VS Code/Cursor extension product and VSIX manifest
-apps/desktop            Electron desktop product for macOS and Windows
-packages/editor-core    Browser-only editor, extensions, controllers and UI
-packages/markdown-core  Platform-neutral Markdown parsing, models and transforms
-packages/contracts      Cross-platform messages, capabilities and result contracts
-packages/node-runtime   Node runtime for Git, terminal, export, conversion and files
-packages/editor-sync    Platform-neutral canonical Markdown synchronization
-packages/preview-ui     Shared file previewers and document toolbars
-tests/fixtures          Shared test documents and samples (unit tests sit next to code; e2e in apps/*/e2e)
-samples                 Realistic sample documents (Chinese + English) used by tests and demos
-resources               Shared brand, demo, font and runtime-style sources
-tooling                  Architecture, maintenance, brand, release and manual harnesses
-```
-
-The repository root is orchestration-only. Product manifests, versions, build outputs and packaging rules live in their own `apps/*` workspace. The extension and desktop app must reuse the packages above instead of copying editor or host logic.
-
-```bash
-npm run build                 # VS Code extension
-npm run build:desktop         # Electron desktop app
-npm run package:vscode        # VSIX under apps/vscode-extension
-npm run package:desktop       # Electron application bundle
-npm run verify:quick          # types, boundaries, build and unit tests
-npm run verify:vscode         # extension host and VSIX verification
-npm run verify:desktop        # desktop checks
-```
-
-## Desktop Application
-
-The desktop application runs independently of VS Code on macOS and Windows. It supports Markdown editing, built-in source mode, file open/save/rename, local image assets, HTML/PDF/DOCX/XLSX export, Git file operations, and an embedded terminal.
-
-```bash
-npm install
-npm run start:desktop
-npm run test:e2e:desktop
-npm run package:desktop
-```
-
-Build platform installers with:
-
-```bash
-npm run make:desktop        # macOS ZIP or Windows ZIP (Windows installer: npm run make:nsis --workspace @easyview/desktop)
-npm run make:desktop:mac    # macOS ZIP and DMG
-```
-
-Desktop source and platform-specific instructions are in `apps/desktop`. Current local desktop builds are development artifacts and are not code-signed or notarized.
-
-## What's New in 2.0.3
-
-- **PDF to Markdown conversion** — right-click a `.pdf` file and select `Convert to Markdown with EasyView_Md`. The extension creates an editable `.md` file beside the PDF, extracts images into a matching `.<document>.assets` folder, and falls back to page images when the PDF has no extractable text.
-- **Word to Markdown conversion** — right-click a `.docx` or `.doc` file and select `Convert to Markdown with EasyView_Md`. The converted Markdown is created beside the source file, with extracted images stored in a matching `.<document>.assets` folder.
-- **Reliable document images** — Word and PDF image assets are written as relative references where possible, and transparent PNGs are flattened onto a white background for consistent rendering.
-- **More reliable visual tables** — nested tables, cell editing, table scrolling, column resizing, and Markdown/HTML table serialization have been strengthened for complex documents.
-- **Improved native-editor workflow** — Markdown stays compatible with the native VS Code editor, including outline navigation and a one-click return from visual editing to source editing.
-- **Portable image paste** — when Markdown or HTML containing Base64 images is pasted into the native VS Code editor, images are written to the current document's `.<document>.assets` folder and replaced with relative image references.
-- **Rich copy with images** — copying a selection containing images keeps formatted HTML and embeds image data, so pasting into other rich-text editors retains the selected text and images.
-- **Improved DOCX and PDF export** — DOCX export keeps H1-H4 headings black and bold without adding blank body paragraphs; PDF export includes bundled Chinese and symbol fonts for more reliable CJK, emoji, diagram, and special-character output.
-- **Update notification** — after a new EasyView_Md version is installed and activated, VS Code shows a native update message with a link to the release notes. First installation only records the version and does not interrupt the user.
-
-## Editor
-
-- **Native editor compatibility** — keep Markdown files on the VS Code text editor path when visual editing is not needed
-- **Native markdown decorations** — lightweight inline styling directly in the VS Code editor
-- **WYSIWYG editing** — visual editing with full Markdown serialization
-- **Source mode** — switch to raw Markdown editing with CodeMirror 6 (`Ctrl+/` or `Option+Q`)
-- **Auto-save** — seamless integration with VS Code document lifecycle
-- **Dark / Light theme** — auto-detects VS Code theme and adapts
-- **Zoom** — adjustable from 50% to 200%
-- **Full width mode** — expand editor to use the entire panel width
-- **History panel** — open editing history from the top toolbar
-- **One-click stage** — stage current markdown file from the top toolbar (`Option+S`)
-- **Accent text themes** — choose text accent color (`default`, `blue`, `orange red`, `green`, `purple`, `cherry red`)
-- **Slash menu** (`/`) — quick-insert 30+ block types by typing `/` in an empty line
-- **Floating toolbar** — context-aware formatting toolbar on text selection
-- **Drag & drop blocks** — reorder any block by dragging the grip handle
-- **Find & Replace** (`Ctrl+F`) — with match case, whole word, and regex support
-- **Block movement** — move blocks up/down with `Ctrl+Alt+↑/↓`
-- **Undo / Redo** — full history support
-- **Placeholder hints** — helpful text in empty blocks
-
----
-
-## Top Toolbar
-
-### Left Side
-
-- **TOC toggle** — show/hide table of contents (`Option+W`)
-- **Collapse all headings** — collapse/expand all heading sections
-- **Full width toggle** — switch full-width layout (`Option+A`)
-- **Table word wrap toggle** — enable/disable wrapping inside table cells (`Option+D`)
-- **Zoom controls** — 50% to 200%, click percentage label to reset to 100%, supports `Ctrl/Cmd + Mouse Wheel`
-
-### Right Side
-
-- **Scroll to top** — jump to top of current editor (`Option+↑`)
-- **Scroll to bottom** — jump to bottom of current editor (`Option+↓`)
-- **Stage current file** — stage current markdown file (`Option+S`)
-- **History panel** — toggle history panel from toolbar button
-- **Native source mode** — open raw Markdown in the VS Code editor (`Ctrl+/` or `Option+Q`)
-- **Export menu** — `Export HTML (Light)`, `Export HTML (Dark)`, `Export PDF (Light)`, `Export PDF (Dark)`
-- **Theme mode toggle** — switch light/dark mode (`Option+R`)
-- **Accent theme selector** — `Default text`, `Blue`, `Orange red`, `Green`, `Purple`, `Cherry red`
-
----
-
-## Markdown Elements
-
-### Text Formatting
-
-| Format        | Syntax                                                     | Shortcut     |
-| ------------- | ---------------------------------------------------------- | ------------ |
-| **Bold**      | `**text**`                                                 | `Ctrl+B`     |
-| *Italic*      | `*text*`                                                   | `Ctrl+I`     |
-| Underline     | `<u>text</u>`                                              | `Ctrl+U`     |
-| ~~Strikethrough~~ | `~~text~~`                                                 | `Ctrl+D`     |
-| `Inline code` | \`\` `code`                                                | `Ctrl+E`     |
-| Highlight     | `==text==`                                                 | `Ctrl+Shift+H` |
-| [Link](https://github.com/inlinemd/inlinemd/blob/HEAD/url) | `[text](https://github.com/inlinemd/inlinemd/blob/HEAD/url)` | `Ctrl+K`     |
-
-### Headings
-
-Six heading levels (`# H1` through `###### H6`) with:
-
-- Collapsible sections — click the arrow to collapse/expand
-- Collapse all — toggle from the file header bar
-- Anchor links — copy heading link for navigation
-- Drag handle level badge — heading rows show `H1`/`H2`/`H3`... beside the drag grip
-- Shortcuts: `Ctrl+Shift+1` through `Ctrl+Shift+4`
-
-### Lists
-
-- **Bullet list** (`Ctrl+Shift+8`)
-- **Ordered list** (`Ctrl+Shift+9`)
-- **Checkbox / task list** (`Ctrl+Shift+7`) — with checked, unchecked, and inapplicable states
-- **Description list** — key-value definitions (GitLab syntax)
-- Tab / Shift+Tab to indent / dedent
-
-### Blockquotes
-
-Nested blockquotes with styled left border. Toggle with `Ctrl+Shift+B`.
-
-### Callout / Notice Blocks
-
-Five callout types with colored left border and icon:
-
-- **Note** (blue) — `Ctrl+Shift+N`
-- **Tip** (green)
-- **Important** (purple)
-- **Caution** (yellow)
-- **Warning** (red)
-
-### Code Blocks
-
-- **70+ languages** with syntax highlighting (Refractor)
-- **Language dropdown** — select or auto-detect language from content
-- **Line numbers** (auto hidden for `Plain text` code blocks)
-- **Copy button** — one-click copy code to clipboard
-- Dark / light theme aware
-
-### Tables
-
-- Insert via slash menu or toolbar
-- **Add / delete rows and columns**
-- **Merge and split cells**
-- **Toggle header row**
-- **Column alignment** (left, center, right)
-- **Sort by column** (ascending / descending)
-- **Row & column selection** with grip handles
-- **Move rows and columns** via grip toolbar
-- **Table word wrap** toggle
-- **Keyword badges** — highlights `TRUE`, `FALSE`, `NULL`, `N/A`, `Yes`, `No`, etc. with colored pills
-- **Export table to CSV** — with smart delimiter detection (comma or semicolon based on locale)
-
-### Math (KaTeX / LaTeX)
-
-- **Inline math**: `$E = mc^2$`
-- **Block math**: `$$...$$`
-- Live rendering with KaTeX
-
-### Mermaid Diagrams
-
-Render Mermaid diagrams directly in the editor:
-
-- Flowcharts, sequence diagrams, Gantt charts, and more
-- Dark / light theme support
-- Rendered in exports (HTML and PDF)
-
-### Images
-
-- **Drag & drop** from file system
-- **Paste** from clipboard
-- **Portable image references** — Base64 images pasted as Markdown or HTML in the native editor are saved to the document's `.<document>.assets` directory automatically
-- **Rich copy** — copy selected formatted content and images to paste into other rich-text editors
-- **Image toolbar** — width/height controls
-- **Insert via slash menu** — by URL or file picker
-- Formats: PNG, JPEG, GIF, SVG, WebP, BMP, ICO
-
-### Word to Markdown
-
-Convert Word files directly from VS Code Explorer:
-
-1. Right-click a `.docx` or `.doc` file.
-2. Select **Convert to Markdown with EasyView_Md**.
-3. EasyView_Md writes a Markdown file beside the source document and puts extracted images in `.<document>.assets`.
-4. Select **Open Markdown** in the completion notification to open the converted file in EasyView_Md.
-
-The conversion keeps document headings, tables, image alt text and dimensions. PNG images with transparency are converted to an opaque white background. `.docx` conversion requires [Pandoc](https://pandoc.org/); legacy `.doc` conversion additionally requires LibreOffice (`soffice`).
-
-### PDF to Markdown
-
-Convert PDF files directly from VS Code Explorer:
-
-1. Right-click a `.pdf` file.
-2. Select **Convert to Markdown with EasyView_Md**.
-3. EasyView_Md writes an editable `.md` file beside the PDF and puts extracted images in `.<document>.assets`.
-4. If the PDF has no extractable text, EasyView_Md creates page-image references instead.
-
-PDF conversion requires the Poppler command-line utilities: `pdftotext`, `pdfimages`, and `pdftoppm`.
-
-### Other Block Types
-
-- **Horizontal rule** — divider line
-- **Collapsible sections** — `<details>` / `<summary>` blocks
-- **Frontmatter** — YAML metadata block at document start, displayed as a styled table
-- **Footnotes** — `[^label]` references with definitions
-- **HTML blocks** — raw HTML editing
-- **HTML comments** — hidden comments with compact icon
-- **Draw.io diagrams** — embedded diagram editing
-- **Table of Contents** — `[[_TOC_]]` block with auto-generated heading list
-- **Emoji** — `:shortcode:` with visual rendering
-
-### Inline Elements
-
-- **Footnote references** — `[^1]`
-- **Hard breaks** — `Shift+Enter`
-- **Inline diff** — `{+ added +}` / `{- removed -}` (GitLab syntax)
-- **HTML inline tags** — `<kbd>`, `<sub>`, `<sup>`, `<abbr>`, `<var>`, `<samp>`, `<small>`, `<ruby>`
-
-### Smart Typography
-
-- `->` → arrow
-- `--` → en-dash
-- `...` → ellipsis
-
----
-
-## Table of Contents Sidebar
-
-- Auto-generated from document headings
-- Live updates as you type
-- Click to navigate to any section
-- Fixed status row — shows `Chars`, `Ln` (source markdown line), and `Sel` (selected characters)
-- Improved `Ln` mapping for complex blocks (including tables and special markdown structures)
-- Toggle with `Ctrl+Shift+T` or the header button
-
----
-
-## Export
-
-### HTML
-
-- Standalone HTML file with embedded CSS
-- Light and Dark themes
-- All content rendered: code highlighting, Mermaid diagrams, math, footnotes, images, frontmatter
-- Images exported alongside HTML in a folder when needed
-
-### PDF
-
-- Direct PDF generation via pdfmake
-- Light and Dark themes
-- Syntax-highlighted code blocks
-- Rendered Mermaid diagrams and math equations
-- Embedded images
-- Auto landscape pages for wide tables
-- Footnotes, frontmatter, keyword badges — all preserved
-- Page numbers in footer
-- Bundled Chinese and symbol fonts for reliable CJK, emoji, and special-character output
-
-### DOCX
-
-- Export Markdown to DOCX from the export menu
-- H1-H4 headings are exported as black bold headings
-- Consecutive body text lines remain line breaks instead of becoming empty-looking paragraphs
-- Markdown image size attributes such as `{width=357}` are honored without being exported as visible text
-
-### CSV
-
-- Export any table to CSV from the table grip toolbar
-- Smart delimiter: auto-detects comma or semicolon based on system locale
-- Configurable via `easyviewMd.csvDelimiter` setting
-- UTF-8 BOM for proper encoding in Excel
-
----
-
-## AI Integration
-
-- **Change detection** — highlights blocks modified by external tools (e.g. AI assistants)
-- **Shimmer animation** on actively changing blocks
-- **Gradient gutter** — visual indicator for modified/added lines
-- **Summary toast** with jump-to-changes
-
 ---
 
 ## VS Code Integration
 
-- **Default open behavior** — Markdown files stay in the native VS Code text editor
-- **Optional custom editor** — the legacy custom editor can still be opened manually when needed
+- Markdown files can stay on the native VS Code text editor path by default and open visually on demand via **Open with EasyView_Md**.
+- Supported Markdown extensions: `.md`, `.markdown`, `.mdx`, `.mdc`.
 
 ### Commands
 
-| Command                | Description                                              |
-| ---------------------- | -------------------------------------------------------- |
-| `Open with EasyView_Md` | Open current markdown file in the optional custom editor |
-| `Convert to Markdown with EasyView_Md` | Convert a `.docx` or `.doc` file from Explorer into Markdown |
-| `Convert to Markdown with EasyView_Md` | Convert a `.pdf` file from Explorer into Markdown |
-| `Export to HTML (Light)` | Export as HTML with light theme                          |
-| `Export to HTML (Dark)` | Export as HTML with dark theme                           |
-| `Export to PDF (Light)` | Export as PDF with light theme                           |
-| `Export to PDF (Dark)` | Export as PDF with dark theme                            |
-
-### Supported File Types
-
-- `.md`
-- `.markdown`
-- `.mdx`
+| Command | Description |
+| --- | --- |
+| `Open with EasyView_Md` | Open the current Markdown file in the visual editor |
+| `Convert to Markdown with EasyView_Md` | Convert a `.docx`, `.doc`, or `.pdf` file from Explorer into Markdown |
+| `Export to HTML (Light)` / `(Dark)` | Export as standalone Light / Dark HTML |
+| `Export to PDF (Light)` / `(Dark)` | Export as Light / Dark PDF |
 
 ### Settings
 
-| Setting                                    | Description                                                                     | Default |
-| ------------------------------------------ | ------------------------------------------------------------------------------- | ------- |
-| `easyviewMd.csvDelimiter`                    | CSV delimiter: `,`, `;`, or `auto`                                              | `auto`  |
-| `easyviewMd.nativeDecorations.enabled`       | Enable lightweight inline markdown decorations in the native VS Code editor     | `true`  |
+| Setting | Description | Default |
+| --- | --- | --- |
+| `easyviewMd.csvDelimiter` | CSV delimiter: `,`, `;`, or `auto` | `auto` |
+| `easyviewMd.nativeDecorations.enabled` | Enable lightweight inline markdown decorations in the native VS Code editor | `true` |
 | `easyviewMd.nativeDecorations.mermaid.enabled` | Enable safe lightweight Mermaid flowchart previews in the native VS Code editor | `false` |
-| `easyviewMd.nativeDecorations.tables.enabled` | Enable conservative Markdown table styling in the native VS Code editor         | `true`  |
-| `easyviewMd.nativeEditor.forceMonospaceFont` | Keep CJK-aware language defaults while preserving explicit user/workspace font settings | `true`  |
-
-### Per-File Settings
-
-Add an HTML comment at the top of your markdown file:
-
-```markdown
-<!-- fullWidth: true tocVisible: true tableWrap: false -->
-```
-
-- `fullWidth` — expand editor to full width
-- `tocVisible` — show table of contents sidebar
-- `tableWrap` — enable table word wrap
+| `easyviewMd.nativeDecorations.tables.enabled` | Enable conservative Markdown table styling in the native VS Code editor | `true` |
+| `easyviewMd.nativeEditor.forceMonospaceFont` | Keep CJK-aware language defaults while preserving explicit user/workspace font settings | `true` |
 
 ---
 
 ## Keyboard Shortcuts
 
-| Action                 | Shortcut                    |
-| ---------------------- | --------------------------- |
-| Bold                   | `Ctrl+B`                    |
-| Italic                 | `Ctrl+I`                    |
-| Underline              | `Ctrl+U`                    |
-| Strikethrough          | `Ctrl+D`                    |
-| Inline Code            | `Ctrl+E`                    |
-| Highlight              | `Ctrl+Shift+H`              |
-| Link                   | `Ctrl+K`                    |
-| Heading 1–4            | `Ctrl+Shift+1` – `Ctrl+Shift+4` |
-| Paragraph              | `Ctrl+Shift+0`              |
-| Checkbox List          | `Ctrl+Shift+7`              |
-| Bullet List            | `Ctrl+Shift+8`              |
-| Ordered List           | `Ctrl+Shift+9`              |
-| Blockquote             | `Ctrl+Shift+B`              |
-| Note Callout           | `Ctrl+Shift+N`              |
-| Find & Replace         | `Ctrl+F`                    |
-| Source Mode            | `Ctrl+/` or `Option+Q`      |
-| Table of Contents      | `Ctrl+Shift+T` or `Option+W` |
-| Full Width Toggle      | `Option+A`                  |
-| Table Word Wrap Toggle | `Option+D`                  |
-| Theme Mode Toggle      | `Option+R`                  |
-| Stage Current File     | `Option+S`                  |
-| Scroll to Top          | `Option+↑`                  |
-| Scroll to Bottom       | `Option+↓`                  |
-| Move Block Up          | `Ctrl+Alt+↑`                |
-| Move Block Down        | `Ctrl+Alt+↓`                |
-| Hard Break             | `Shift+Enter`               |
-| Slash Menu             | `/`                         |
-| Save                   | `Ctrl+S`                    |
+| Action | Shortcut |
+| --- | --- |
+| Bold / Italic / Underline | `Ctrl+B` / `Ctrl+I` / `Ctrl+U` |
+| Strikethrough / Inline Code / Highlight | `Ctrl+D` / `Ctrl+E` / `Ctrl+Shift+H` |
+| Link | `Ctrl+K` |
+| Heading 1–4 | `Ctrl+Shift+1` – `Ctrl+Shift+4` |
+| Find & Replace | `Ctrl+F` |
+| Source Mode | `Ctrl+/` or `Option+Q` |
+| Table of Contents | `Ctrl+Shift+T` or `Option+W` |
+| Full Width Toggle | `Option+A` |
+| Table Word Wrap Toggle | `Option+D` |
+| Theme Mode Toggle | `Option+R` |
+| Stage Current File | `Option+S` |
+| Scroll to Top / Bottom | `Option+↑` / `Option+↓` |
+| Move Block Up / Down | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` |
+| Hard Break | `Shift+Enter` |
+| Slash Menu | `/` |
+| Save | `Ctrl+S` |
 
 ---
 
@@ -430,10 +228,6 @@ EasyView_Md is maintained as a secondary-development continuation based on **Mar
 
 Thanks to the original author for the foundational editor architecture and implementation.
 
----
-
 ## License
 
-This project is licensed under the MIT License.
-
-See [LICENSE.txt](./LICENSE.txt) for the full license text.
+This project is licensed under the MIT License. See [LICENSE.txt](./LICENSE.txt) for the full license text.

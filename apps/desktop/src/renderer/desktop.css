@@ -174,58 +174,89 @@ body.desktop-editor-only #desktop-ai-chat-host {
   display: none !important;
 }
 
-#desktop-welcome { --welcome-accent: var(--mdpre-accent, var(--vscode-focusBorder)); min-width: 0; min-height: 0; flex: 1; display: flex; justify-content: center; overflow: auto; padding: 8vh 32px 48px; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); }
-.desktop-welcome-inner { width: min(560px, 100%); display: flex; flex-direction: column; }
-.desktop-welcome-brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 28px; }
-.desktop-welcome-logo { width: 40px; height: 40px; color: var(--welcome-accent); }
-.desktop-welcome-logo svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
-.desktop-welcome-title { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: .02em; }
-.desktop-welcome-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 28px; }
-.desktop-welcome-action { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-height: 88px; padding: 14px; border: 1px solid var(--vscode-panel-border); border-radius: 10px; background: var(--vscode-editorWidget-background); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
-.desktop-welcome-action:hover, .desktop-welcome-action:focus-visible { border-color: var(--welcome-accent); background: var(--vscode-list-hoverBackground); outline: none; }
-.desktop-welcome-action-icon { width: 20px; height: 20px; color: var(--welcome-accent); }
+#desktop-welcome { --welcome-accent: var(--mdpre-accent, var(--vscode-focusBorder)); min-width: 0; min-height: 0; flex: 1; display: flex; justify-content: center; overflow: auto; padding: 6vh 36px 40px; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); }
+.desktop-welcome-inner { width: min(720px, 100%); display: flex; flex-direction: column; }
+.desktop-welcome-brand { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; }
+.desktop-welcome-logo { width: 48px; height: 48px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; color: var(--welcome-accent); background: color-mix(in srgb, var(--welcome-accent) 14%, var(--vscode-editorWidget-background)); border: 1px solid color-mix(in srgb, var(--welcome-accent) 28%, var(--vscode-panel-border)); }
+.desktop-welcome-logo svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.desktop-welcome-title { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
+.desktop-welcome-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
+.desktop-welcome-action { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 13px; border: 1px solid var(--vscode-panel-border); border-radius: 8px; background: var(--vscode-editorWidget-background); color: inherit; font: inherit; cursor: pointer; transition: border-color .14s, background .14s; }
+.desktop-welcome-action:hover, .desktop-welcome-action:focus-visible { border-color: color-mix(in srgb, var(--welcome-accent) 55%, var(--vscode-panel-border)); background: var(--vscode-list-hoverBackground); outline: none; }
+.desktop-welcome-action-icon { width: 15px; height: 15px; opacity: .72; display: inline-flex; transition: opacity .14s, color .14s; }
+.desktop-welcome-action:hover .desktop-welcome-action-icon,
+.desktop-welcome-action:focus-visible .desktop-welcome-action-icon { opacity: 1; color: var(--welcome-accent); }
 .desktop-welcome-action-icon svg,
-.desktop-welcome-resume-icon svg,
-.desktop-welcome-resume-chevron svg,
+.desktop-welcome-resume-detail-icon svg,
+.desktop-welcome-resume-thumb-badge svg,
+.desktop-welcome-resume-arrow svg,
 .desktop-welcome-recent-icon svg,
+.desktop-welcome-stale-clear-icon svg,
 .desktop-welcome-recent-remove svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.desktop-welcome-action-label { font-size: 13px; font-weight: 600; }
-.desktop-welcome-action-hint { font-size: 11px; opacity: .55; }
-.desktop-welcome-resume { display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; margin-bottom: 12px; padding: 16px 16px 16px 14px; border: 1px solid color-mix(in srgb, var(--welcome-accent) 42%, var(--vscode-panel-border)); border-radius: 12px; background: linear-gradient(90deg, color-mix(in srgb, var(--welcome-accent) 16%, var(--vscode-editorWidget-background)), color-mix(in srgb, var(--welcome-accent) 6%, var(--vscode-editorWidget-background))); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
-.desktop-welcome-resume:hover, .desktop-welcome-resume:focus-visible { border-color: var(--welcome-accent); background: linear-gradient(90deg, color-mix(in srgb, var(--welcome-accent) 20%, var(--vscode-editorWidget-background)), color-mix(in srgb, var(--welcome-accent) 8%, var(--vscode-editorWidget-background))); outline: none; }
-.desktop-welcome-resume-icon { flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--welcome-accent); background: color-mix(in srgb, var(--welcome-accent) 14%, transparent); }
-.desktop-welcome-resume-icon svg { width: 20px; height: 20px; }
-.desktop-welcome-resume-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
-.desktop-welcome-resume-detail { overflow: hidden; font-size: 12px; opacity: .65; white-space: nowrap; text-overflow: ellipsis; }
-.desktop-welcome-resume-trail { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; }
-.desktop-welcome-resume .desktop-welcome-action-hint { padding: 1px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; }
-.desktop-welcome-resume-chevron { width: 14px; height: 14px; opacity: .55; }
-.desktop-welcome-recent-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; font-size: 13px; }
-.desktop-welcome-recent-title { font-weight: 600; opacity: .9; }
-.desktop-welcome-link { padding: 0; border: 0; background: none; color: var(--welcome-accent); font: inherit; cursor: pointer; }
-.desktop-welcome-link:hover { text-decoration: underline; }
+.desktop-welcome-action-label { font-size: 13px; font-weight: 500; }
+.desktop-welcome-action-hint { font-family: inherit; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 4px; background: color-mix(in srgb, var(--vscode-editor-foreground) 7%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-editor-foreground) 10%, transparent); opacity: .72; }
+.desktop-welcome-resume-section { margin-bottom: 26px; }
+.desktop-welcome-section-label { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12.5px; font-weight: 500; opacity: .82; }
+.desktop-welcome-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--welcome-accent); box-shadow: 0 0 6px color-mix(in srgb, var(--welcome-accent) 60%, transparent); }
+.desktop-welcome-resume { position: relative; overflow: hidden; display: flex; align-items: center; gap: 16px; width: 100%; box-sizing: border-box; padding: 15px 18px 15px 20px; border: 1px solid color-mix(in srgb, var(--welcome-accent) 26%, var(--vscode-panel-border)); border-radius: 12px; background: linear-gradient(90deg, color-mix(in srgb, var(--welcome-accent) 7%, var(--vscode-editorWidget-background)), var(--vscode-editorWidget-background) 42%); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .14s, background .14s; }
+.desktop-welcome-resume::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--welcome-accent); }
+.desktop-welcome-resume:hover, .desktop-welcome-resume:focus-visible { border-color: color-mix(in srgb, var(--welcome-accent) 65%, var(--vscode-panel-border)); background: linear-gradient(90deg, color-mix(in srgb, var(--welcome-accent) 12%, var(--vscode-editorWidget-background)), var(--vscode-list-hoverBackground) 48%); outline: none; }
+.desktop-welcome-resume-thumb { position: relative; flex: 0 0 auto; width: 82px; height: 54px; padding: 8px 9px; box-sizing: border-box; border-radius: 7px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-editor-background); overflow: hidden; }
+.desktop-welcome-resume-thumb-lines { display: flex; flex-direction: column; gap: 5px; }
+.desktop-welcome-resume-thumb-lines span { display: block; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--vscode-editor-foreground) 16%, transparent); width: 88%; }
+.desktop-welcome-resume-thumb-lines span.is-heading { width: 56%; height: 4px; background: color-mix(in srgb, var(--vscode-editor-foreground) 34%, transparent); margin-bottom: 2px; }
+.desktop-welcome-resume-thumb-lines span.is-short { width: 44%; }
+.desktop-welcome-resume-thumb-lines span.is-med { width: 68%; }
+.desktop-welcome-resume-thumb-badge { position: absolute; right: 5px; bottom: 5px; width: 18px; height: 18px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; padding: 3px; box-sizing: border-box; background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-panel-border); color: var(--vscode-editor-foreground); opacity: .78; }
+.desktop-welcome-resume-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.desktop-welcome-resume-title { font-size: 14px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.desktop-welcome-resume-detail { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; opacity: .65; }
+.desktop-welcome-sr-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.desktop-welcome-resume-detail-icon { width: 13px; height: 13px; flex-shrink: 0; display: inline-flex; }
+.desktop-welcome-resume-detail-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.desktop-welcome-resume-cta { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--welcome-accent) 42%, var(--vscode-panel-border)); background: color-mix(in srgb, var(--welcome-accent) 12%, transparent); color: var(--welcome-accent); font-size: 12.5px; font-weight: 500; transition: background .14s, border-color .14s; }
+.desktop-welcome-resume:hover .desktop-welcome-resume-cta,
+.desktop-welcome-resume:focus-visible .desktop-welcome-resume-cta { background: color-mix(in srgb, var(--welcome-accent) 20%, transparent); border-color: var(--welcome-accent); }
+.desktop-welcome-resume-key { font-family: inherit; font-size: 11px; opacity: .85; }
+.desktop-welcome-resume-arrow { width: 13px; height: 13px; display: inline-flex; }
+.desktop-welcome-recent-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; font-size: 12.5px; }
+.desktop-welcome-recent-title { font-weight: 500; opacity: .82; }
+.desktop-welcome-link { padding: 0; border: 0; background: none; color: var(--vscode-editor-foreground); opacity: .6; font: inherit; font-size: 12px; cursor: pointer; transition: opacity .12s, color .12s; }
+.desktop-welcome-link:hover { opacity: 1; color: var(--welcome-accent); }
 .desktop-welcome-empty { margin: 4px 0; font-size: 12px; opacity: .5; }
-.desktop-welcome-recent-panel { border: 1px solid var(--vscode-panel-border); border-radius: 12px; background: var(--vscode-editorWidget-background); overflow: hidden; }
-.desktop-welcome-recent-list { margin: 0; padding: 6px; list-style: none; }
-.desktop-welcome-recent-stale-label { margin: 0; padding: 10px 14px 4px; border-top: 1px solid var(--vscode-panel-border); font-size: 11px; opacity: .5; }
-.desktop-welcome-recent-item { position: relative; display: flex; align-items: center; border-radius: 8px; }
-.desktop-welcome-recent-item:hover { background: var(--vscode-list-hoverBackground); }
-.desktop-welcome-recent-open { min-width: 0; flex: 1; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.desktop-welcome-recent-list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.desktop-welcome-recent-item { position: relative; display: flex; align-items: center; border: 1px solid var(--vscode-panel-border); border-radius: 10px; background: var(--vscode-editorWidget-background); transition: border-color .14s, background .14s; }
+.desktop-welcome-recent-item:hover { border-color: color-mix(in srgb, var(--welcome-accent) 45%, var(--vscode-panel-border)); background: var(--vscode-list-hoverBackground); }
+.desktop-welcome-recent-item.is-current { border-color: color-mix(in srgb, var(--welcome-accent) 50%, var(--vscode-panel-border)); }
+.desktop-welcome-recent-open { min-width: 0; flex: 1; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .desktop-welcome-recent-open:focus-visible { outline: 1px solid var(--welcome-accent); }
 .desktop-welcome-recent-open:disabled { cursor: default; }
-.desktop-welcome-recent-icon { flex: 0 0 auto; width: 16px; height: 16px; color: var(--welcome-accent); opacity: .9; }
-.desktop-welcome-recent-name { min-width: 0; max-width: 55%; flex: 0 1 auto; display: flex; align-items: center; gap: 6px; color: var(--welcome-accent); white-space: nowrap; }
+.desktop-welcome-recent-icon { flex: 0 0 auto; width: 18px; height: 18px; color: var(--vscode-editor-foreground); opacity: .55; transition: color .14s, opacity .14s; }
+.desktop-welcome-recent-item:hover .desktop-welcome-recent-icon,
+.desktop-welcome-recent-item.is-current .desktop-welcome-recent-icon { color: var(--welcome-accent); opacity: 1; }
+.desktop-welcome-recent-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.desktop-welcome-recent-name { min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--vscode-editor-foreground); white-space: nowrap; }
 .desktop-welcome-recent-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.desktop-welcome-recent-path { min-width: 0; flex: 1 1 0; overflow: hidden; font-size: 12px; opacity: .55; text-align: right; white-space: nowrap; text-overflow: ellipsis; }
+.desktop-welcome-recent-path { min-width: 0; overflow: hidden; font-size: 11.5px; opacity: .5; white-space: nowrap; text-overflow: ellipsis; }
 .desktop-welcome-recent-item.is-missing .desktop-welcome-recent-icon { color: var(--vscode-editor-foreground); opacity: .35; }
 .desktop-welcome-recent-item.is-missing .desktop-welcome-recent-label { color: var(--vscode-editor-foreground); opacity: .5; text-decoration: line-through; }
-.desktop-welcome-badge { flex-shrink: 0; padding: 0 6px; border: 1px solid var(--vscode-panel-border); border-radius: 8px; color: var(--vscode-editor-foreground); font-size: 10px; line-height: 16px; opacity: .8; }
+.desktop-welcome-badge { flex-shrink: 0; padding: 0 6px; border: 1px solid var(--vscode-panel-border); border-radius: 8px; color: var(--vscode-editor-foreground); font-size: 10px; font-weight: 500; line-height: 16px; opacity: .8; }
 .desktop-welcome-badge.is-warning { border-color: #d97706; color: #d97706; text-decoration: none; }
 .desktop-welcome-recent-remove { flex-shrink: 0; width: 22px; height: 22px; margin-right: 8px; padding: 4px; border: 0; border-radius: 4px; background: none; color: inherit; opacity: 0; cursor: pointer; }
 .desktop-welcome-recent-item:hover .desktop-welcome-recent-remove,
 .desktop-welcome-recent-item.is-missing .desktop-welcome-recent-remove,
 .desktop-welcome-recent-remove:focus-visible { opacity: .55; }
 .desktop-welcome-recent-remove:hover { opacity: 1 !important; background: var(--vscode-toolbar-hoverBackground); }
+.desktop-welcome-stale { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--vscode-panel-border); }
+.desktop-welcome-stale-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 12px; }
+.desktop-welcome-stale-label { opacity: .5; }
+.desktop-welcome-stale-clear { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 12px; opacity: .55; cursor: pointer; transition: opacity .12s, background .12s; }
+.desktop-welcome-stale-clear:hover { opacity: 1; background: var(--vscode-list-hoverBackground); }
+.desktop-welcome-stale-clear-icon { width: 13px; height: 13px; display: inline-flex; }
+.desktop-welcome-recent-list.is-stale { display: flex; flex-wrap: wrap; gap: 8px; }
+.desktop-welcome-recent-list.is-stale .desktop-welcome-recent-item { border-radius: 8px; }
+.desktop-welcome-recent-list.is-stale .desktop-welcome-recent-open { padding: 6px 10px; gap: 8px; }
+.desktop-welcome-recent-list.is-stale .desktop-welcome-recent-name { font-size: 12px; font-weight: 500; }
 #desktop-welcome[data-mode='empty'] { align-items: center; padding: 32px; }
 .desktop-welcome-hint { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: -6vh; text-align: center; user-select: none; }
 .desktop-welcome-hint-logo { width: 96px; height: 96px; color: var(--vscode-editor-foreground); opacity: .12; }
@@ -235,7 +266,7 @@ body.desktop-editor-only #desktop-ai-chat-host {
 .desktop-welcome-hint-shortcuts dt { text-align: right; }
 .desktop-welcome-hint-shortcuts dd { margin: 0; text-align: left; font-variant-numeric: tabular-nums; }
 .desktop-welcome-hint .desktop-welcome-link { margin-top: 6px; font-size: 12px; opacity: .85; }
-@media (max-width: 720px) { .desktop-welcome-actions { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .desktop-welcome-recent-list { grid-template-columns: 1fr; } }
 #desktop-main-row, .desktop-group-content { min-width: 0; min-height: 0; flex: 1; display: flex; overflow: hidden; }
 #desktop-active-content, .desktop-active-content { min-width: 0; min-height: 0; flex: 1; display: flex; overflow: hidden; }
 .desktop-editor-group { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; }

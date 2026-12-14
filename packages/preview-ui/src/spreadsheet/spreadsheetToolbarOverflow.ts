@@ -95,10 +95,36 @@ export function attachSpreadsheetToolbarRtlOverflow(
   let menuOpen = false;
   let disposed = false;
 
+  const positionMoreMenu = (): void => {
+    const rect = moreBtn.getBoundingClientRect();
+    moreMenu.style.position = 'fixed';
+    moreMenu.style.top = `${Math.round(rect.bottom + 4)}px`;
+    moreMenu.style.right = 'auto';
+    moreMenu.style.marginTop = '0';
+    moreMenu.style.zIndex = '10000';
+    // Right-align to the ··· button after the menu has a measurable width.
+    const menuWidth = moreMenu.getBoundingClientRect().width || 180;
+    const left = Math.max(8, Math.round(rect.right - menuWidth));
+    moreMenu.style.left = `${left}px`;
+  };
+
   const setMenuOpen = (open: boolean): void => {
     menuOpen = open;
     moreMenu.hidden = !open;
     moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      // First paint may be width 0; remeasure on next frame for right-align.
+      positionMoreMenu();
+      const win = toolbar.ownerDocument.defaultView;
+      win?.requestAnimationFrame(positionMoreMenu);
+    } else {
+      moreMenu.style.removeProperty('position');
+      moreMenu.style.removeProperty('top');
+      moreMenu.style.removeProperty('left');
+      moreMenu.style.removeProperty('right');
+      moreMenu.style.removeProperty('margin-top');
+      moreMenu.style.removeProperty('z-index');
+    }
   };
 
   const onMoreClick = (event: MouseEvent): void => {
@@ -113,6 +139,13 @@ export function attachSpreadsheetToolbarRtlOverflow(
   };
   const doc = toolbar.ownerDocument;
   doc.addEventListener('click', onDocClick);
+
+  const onWinScrollOrResize = (): void => {
+    if (menuOpen) setMenuOpen(false);
+  };
+  const winForMenu = toolbar.ownerDocument.defaultView;
+  winForMenu?.addEventListener('scroll', onWinScrollOrResize, true);
+  winForMenu?.addEventListener('resize', onWinScrollOrResize);
 
   const fit = (): void => {
     if (disposed || !toolbar.isConnected) return;
@@ -207,6 +240,8 @@ export function attachSpreadsheetToolbarRtlOverflow(
     disposed = true;
     moreBtn.removeEventListener('click', onMoreClick);
     doc.removeEventListener('click', onDocClick);
+    winForMenu?.removeEventListener('scroll', onWinScrollOrResize, true);
+    winForMenu?.removeEventListener('resize', onWinScrollOrResize);
     win?.removeEventListener('resize', scheduleFit);
     observer?.disconnect();
     toolbar.getBoundingClientRect = nativeRect;

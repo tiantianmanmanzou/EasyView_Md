@@ -22,6 +22,8 @@ export const tUpdate = defineMessages({
     'download.failed': '更新下载失败',
     'download.cancel': '取消',
     'download.close': '关闭',
+    'progress.manualDownload': '也可从官网直接下载安装包：',
+    'progress.manualDownloadLink': '打开下载页',
   },
   en: {
     'storeManaged': 'Updates for this version are managed by the app store.',
@@ -44,5 +46,7 @@ export const tUpdate = defineMessages({
     'download.failed': 'Update download failed',
     'download.cancel': 'Cancel',
     'download.close': 'Close',
+    'progress.manualDownload': 'Or download the installer from the website:',
+    'progress.manualDownloadLink': 'Open download page',
   },
 });

@@ -333,9 +333,8 @@ async function downloadUpdate(release: ReleaseInfo, asset: ReleaseAsset): Promis
         message: tUpdate('download.failed'),
         detail: String(error instanceof Error ? error.message : error),
       });
-      const action = await waitForUpdateDialogAction();
+      await waitForUpdateDialogAction();
       closeUpdateProgressDialog();
-      if (action === 'website') void shell.openExternal(WEBSITE_URL);
     }
   } finally {
     clearTimeout(stallTimer);

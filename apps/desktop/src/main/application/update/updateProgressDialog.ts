@@ -1,6 +1,7 @@
-import { BrowserWindow, ipcMain, nativeTheme } from 'electron';
+import { BrowserWindow, ipcMain, nativeTheme, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import { log } from '../help/appLogger';
+import { MIRROR_DOWNLOADS_URL } from './updateCore';
 import { tUpdate } from './updateService.i18n';
 import { resolveUpdateDialogPreload } from './updateProgressDialogPaths';
 
@@ -76,6 +77,15 @@ function dialogHtml(): string {
     100% { transform: translateX(320%); }
   }
   #percent { margin-top: 8px; font-size: 12px; color: var(--muted); text-align: right; min-height: 1.2em; }
+  #manual {
+    margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--track);
+    font-size: 12px; color: var(--muted); line-height: 1.5;
+  }
+  #manual a {
+    color: var(--fill); text-decoration: none; cursor: pointer; word-break: break-all;
+  }
+  #manual a:hover { text-decoration: underline; }
+  #manual .url { display: block; margin-top: 4px; opacity: 0.9; user-select: text; }
   #actions { margin-top: auto; display: flex; justify-content: flex-end; gap: 8px; padding-top: 14px; }
   button { min-width: 72px; padding: 5px 12px; font: inherit; border-radius: 6px; border: 1px solid var(--btn-border);
     background: var(--btn-bg); color: var(--fg); cursor: pointer; }
@@ -95,6 +105,11 @@ function dialogHtml(): string {
     </div>
     <div id="percent"></div>
   </div>
+  <div id="manual" class="hidden">
+    <span id="manualHint"></span>
+    <a id="manualLink" href="#"></a>
+    <span id="manualUrl" class="url"></span>
+  </div>
   <div id="actions"></div>
   <p id="bootError" class="hidden"></p>
   <script>
@@ -106,6 +121,10 @@ function dialogHtml(): string {
     const track = document.getElementById('track');
     const fill = document.getElementById('fill');
     const percent = document.getElementById('percent');
+    const manual = document.getElementById('manual');
+    const manualHint = document.getElementById('manualHint');
+    const manualLink = document.getElementById('manualLink');
+    const manualUrl = document.getElementById('manualUrl');
     const actions = document.getElementById('actions');
     const bootError = document.getElementById('bootError');
     if (!api) {
@@ -119,6 +138,11 @@ function dialogHtml(): string {
       el.addEventListener('click', () => api.action(action));
       return el;
     }
+    function openDownloads(event) {
+      if (event) event.preventDefault();
+      if (api) api.action('website');
+    }
+    manualLink.addEventListener('click', openDownloads);
     function render(state) {
       if (!state) return;
       title.textContent = state.title || '';
@@ -140,6 +164,16 @@ function dialogHtml(): string {
           track.setAttribute('aria-valuenow', String(value));
           percent.textContent = value + '%';
         }
+      }
+      const downloadsUrl = state.downloadsUrl || '';
+      if (downloadsUrl) {
+        manual.classList.remove('hidden');
+        manualHint.textContent = (state.manualDownloadHint || '') + ' ';
+        manualLink.textContent = state.manualDownloadLink || downloadsUrl;
+        manualLink.href = downloadsUrl;
+        manualUrl.textContent = downloadsUrl;
+      } else {
+        manual.classList.add('hidden');
       }
       actions.replaceChildren();
       if (state.phase === 'downloading' || state.phase === 'preparing') {
@@ -165,6 +199,9 @@ function ensureIpc(): void {
   if (ipcBound) return;
   ipcBound = true;
   ipcMain.on('easyview-update-dialog-action', (_event, action: UpdateDialogAction) => {
+    if (action === 'website') {
+      void shell.openExternal(MIRROR_DOWNLOADS_URL);
+    }
     if (action === 'cancel') onCancel?.();
     onAction?.(action);
   });
@@ -181,6 +218,9 @@ function labelsFor(state: UpdateDialogState): Record<string, string> {
     actionLabel: state.readyAction === 'install' ? tUpdate('ready.install') : tUpdate('ready.restart'),
     closeLabel: tUpdate('download.close'),
     websiteLabel: tUpdate('prompt.website'),
+    manualDownloadHint: tUpdate('progress.manualDownload'),
+    manualDownloadLink: tUpdate('progress.manualDownloadLink'),
+    downloadsUrl: MIRROR_DOWNLOADS_URL,
   };
 }
 
@@ -205,8 +245,8 @@ export async function openUpdateProgressDialog(parent?: BrowserWindow): Promise<
   }
   const dark = nativeTheme.shouldUseDarkColors;
   window = new BrowserWindow({
-    width: 420,
-    height: 220,
+    width: 440,
+    height: 280,
     resizable: false,
     minimizable: false,
     maximizable: false,

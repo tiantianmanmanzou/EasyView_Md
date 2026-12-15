@@ -75,6 +75,37 @@ test('excalidraw polish: no host strip, centered rail, flush footer', async () =
 
     mkdirSync(path.dirname(AFTER_SHOT), { recursive: true });
     await root.screenshot({ path: AFTER_SHOT });
+
+    // Collapse must hide the rail and show only the edge expand tab (not both).
+    await root.locator('.left-toolbar-toggle--collapse').click();
+    await expect(root.locator('.left-toolbar-edge-expand')).toBeVisible();
+    const collapsed = await root.evaluate((el) => {
+      const container = el.querySelector('.App-toolbar-container') as HTMLElement | null;
+      const edge = el.querySelector('.left-toolbar-edge-expand') as HTMLElement | null;
+      const wrap = el.getBoundingClientRect();
+      const cs = container ? getComputedStyle(container) : null;
+      const edgeRect = edge?.getBoundingClientRect();
+      return {
+        hasCollapsedClass: el.querySelector('.excalidraw-wrapper')?.classList.contains('left-toolbar-collapsed') ?? false,
+        display: cs?.display ?? null,
+        visibility: cs?.visibility ?? null,
+        edgeVisible: !!edge && getComputedStyle(edge).display !== 'none',
+        edgeLeft: edgeRect?.left ?? -1,
+        wrapLeft: wrap.left,
+        toolbarVisibleWidth: container?.getBoundingClientRect().width ?? 0,
+      };
+    });
+    console.log(JSON.stringify(collapsed, null, 2));
+    expect(collapsed.hasCollapsedClass).toBe(true);
+    expect(collapsed.display).toBe('none');
+    expect(collapsed.edgeVisible).toBe(true);
+    expect(collapsed.toolbarVisibleWidth).toBe(0);
+    expect(Math.abs(collapsed.edgeLeft - collapsed.wrapLeft)).toBeLessThan(4);
+
+    await root.locator('.left-toolbar-edge-expand').click();
+    await expect(root.locator('.App-toolbar')).toBeVisible();
+    await expect(root.locator('.left-toolbar-edge-expand')).toHaveCount(0);
+    await expect(root.locator('.left-toolbar-toggle--collapse')).toBeVisible();
   } finally {
     await ws.dispose();
   }

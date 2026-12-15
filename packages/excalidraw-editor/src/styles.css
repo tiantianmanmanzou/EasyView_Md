@@ -1198,13 +1198,24 @@
   z-index: 60 !important;
 }
 
-.excalidraw-wrapper.layout-custom--desktop-rail.left-toolbar-collapsed
-  .App-toolbar-container {
+/* Must beat the Stack display:block rules above (5 classes) or the rail
+ * stays visible while the edge-expand tab also shows — the hide bug. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail.left-toolbar-collapsed
+  .App-toolbar-container,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail.left-toolbar-collapsed
+  .App-toolbar-container.Stack,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail.left-toolbar-collapsed
+  .App-toolbar-container.Stack_horizontal,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail.left-toolbar-collapsed
+  .App-toolbar-container.Stack_vertical {
   display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 .left-toolbar-edge-expand {
-  position: absolute;
+  /* Pane-local fixed (wrapper transform) — same as GenAI edge tab. */
+  position: fixed;
   left: 0;
   top: 50%;
   z-index: 40;

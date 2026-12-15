@@ -1825,6 +1825,7 @@ export class WorkspaceExplorerView {
       case 'word': return tExplorer('create.type.word');
       case 'excel': return tExplorer('create.type.excel');
       case 'text': return tExplorer('create.type.text');
+      case 'excalidraw': return tExplorer('create.type.excalidraw');
     }
   }
 

@@ -1,0 +1,21 @@
+@easyview/excalidraw-core
+========================
+Based on Excalidraw (https://github.com/excalidraw/excalidraw) v0.18.1,
+licensed under the MIT License. See LICENSE for the full text.
+
+Bundled Fonts
+=============
+This package embeds the following typefaces under the SIL Open Font License 1.1:
+
+  Excalifont      — Copyright © 2023 Excalidraw contributors
+  Virgil          — Copyright © 2020 Excalidraw contributors
+  Cascadia Code   — Copyright © 2019 Microsoft Corporation
+  Comic Shanns    — Copyright © 2018 Shannon Miwa
+  Liberation Mono — Copyright © 2012 Red Hat, Inc.
+  Lilita One      — Copyright © 2011 Juan Montoreano
+  Nunito          — Copyright © 2016 Vernon Adams
+  Xiaolai         — Copyright © 2021-present Liang "BrainSeal" (小赖) et al.
+  Assistant       — Copyright © 2021 Google LLC
+
+SIL Open Font License 1.1 is reproduced in full at:
+  https://scripts.sil.org/OFL

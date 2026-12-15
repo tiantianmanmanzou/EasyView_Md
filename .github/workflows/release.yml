@@ -314,9 +314,9 @@ jobs:
           set -euo pipefail
           # Fetch before editing so unrelated website changes are preserved.
           git pull --ff-only origin main
-          node scripts/easyview-release.mjs update-site sites/easyview/index.html "$RELEASE_VERSION" --extension-version "$EXTENSION_VERSION" --published-at "$RELEASE_PUBLISHED_AT"
+          node scripts/easyview-release.mjs update-site sites/easyview/release.json "$RELEASE_VERSION" --extension-version "$EXTENSION_VERSION" --published-at "$RELEASE_PUBLISHED_AT"
           git diff --check
-          git add sites/easyview/index.html
+          git add sites/easyview/release.json
           if git diff --cached --quiet; then
             echo 'Website already has this desktop version; no commit needed.'
           else

@@ -2,7 +2,7 @@
  * Creatable workspace file types for New File menus (desktop + extension).
  * Seeds for OOXML extensions live in node-runtime `initialContentsForNewFile`.
  */
-export type WorkspaceCreatableFileTypeId = 'markdown' | 'word' | 'excel' | 'text';
+export type WorkspaceCreatableFileTypeId = 'markdown' | 'word' | 'excel' | 'text' | 'excalidraw';
 
 export interface WorkspaceCreatableFileType {
   readonly id: WorkspaceCreatableFileTypeId;
@@ -15,6 +15,7 @@ export const WORKSPACE_CREATABLE_FILE_TYPES: readonly WorkspaceCreatableFileType
   { id: 'word', extension: '.docx' },
   { id: 'excel', extension: '.xlsx' },
   { id: 'text', extension: '.txt' },
+  { id: 'excalidraw', extension: '.excalidraw' },
 ] as const;
 
 /** Pick an unused `stem` / `stem 2` / … + extension under a parent (case-insensitive). */

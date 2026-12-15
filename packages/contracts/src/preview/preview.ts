@@ -19,7 +19,8 @@ export type PreviewRoute =
   | 'http'
   | 'java-class'
   | 'video'
-  | 'audio';
+  | 'audio'
+  | 'excalidraw';
 
 /** Top chrome family for preview UI: BasicChrome vs DocumentChrome. */
 export type PreviewChrome = 'basic' | 'document';
@@ -28,7 +29,7 @@ export type PreviewChrome = 'basic' | 'document';
  * Routes the host may accept for `writeBytes`. Suffix-level writability is
  * finer-grained via `writableSuffixes` / `isPreviewWritableFile`.
  */
-export const WRITABLE_PREVIEW_ROUTES = ['text', 'word', 'spreadsheet', 'image'] as const;
+export const WRITABLE_PREVIEW_ROUTES = ['text', 'word', 'spreadsheet', 'image', 'excalidraw'] as const;
 export type WritablePreviewRoute = (typeof WRITABLE_PREVIEW_ROUTES)[number];
 
 export interface PreviewRouteDefinition {
@@ -107,6 +108,16 @@ export const PREVIEW_ROUTES: readonly PreviewRouteDefinition[] = [
   { route: 'audio', chrome: 'basic', suffixes: ['.wav'], maxSourceBytes: AUDIO_MAX_BYTES, mimeType: 'audio/wav' },
   { route: 'audio', chrome: 'basic', suffixes: ['.ogg', '.oga'], maxSourceBytes: AUDIO_MAX_BYTES, mimeType: 'audio/ogg' },
   { route: 'audio', chrome: 'basic', suffixes: ['.flac'], maxSourceBytes: AUDIO_MAX_BYTES, mimeType: 'audio/flac' },
+  {
+    route: 'excalidraw',
+    chrome: 'document',
+    // Composite suffixes (.excalidraw.svg, .excalidraw.png, .excalidraw.json) must appear before
+    // their plain counterparts in ROUTES_BY_LONGEST_SUFFIX (sort by length descending).
+    suffixes: ['.excalidraw.svg', '.excalidraw.png', '.excalidraw.json', '.excalidraw'],
+    writableSuffixes: ['.excalidraw.svg', '.excalidraw.png', '.excalidraw.json', '.excalidraw'],
+    maxSourceBytes: 128 * MEBIBYTE,
+    mimeType: 'application/octet-stream',
+  },
 ] as const;
 
 const ROUTES_BY_LONGEST_SUFFIX = [...PREVIEW_ROUTES]

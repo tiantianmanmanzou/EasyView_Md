@@ -225,6 +225,14 @@ describe('LocalWorkspaceGateway and WorkspaceFileOperationService', () => {
     expect(Buffer.isBuffer(seeded)).toBe(true);
     expect((seeded as Buffer).byteLength).toBeGreaterThan(0);
     expect(await initialContentsForNewFile('notes.txt')).toBe('');
+
+    const excalidrawSeed = await initialContentsForNewFile('board.excalidraw');
+    expect(typeof excalidrawSeed).toBe('string');
+    const scene = JSON.parse(excalidrawSeed as string);
+    expect(scene.type).toBe('excalidraw');
+    expect(scene.version).toBe(2);
+    expect(Array.isArray(scene.elements)).toBe(true);
+    expect(scene.files).toEqual({});
   });
 
   it('rejects invalid names, traversal, overwrite, and non-recursive non-empty directory deletion', async () => {

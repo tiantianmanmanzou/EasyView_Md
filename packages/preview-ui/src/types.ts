@@ -64,6 +64,8 @@ export interface PreviewAssetConfig {
   heicHostUrl?: string;
   /** Product + per-file preview theme storage. Defaults to localStorage adapter. */
   themeStorage?: import('./theme').PreviewThemeStorage;
+  /** Base URL for Excalidraw canvas font assets (trailing slash). Required for excalidraw route. */
+  excalidrawAssetBaseUrl?: string;
 }
 
 export type PreviewViewerRenderer = (

@@ -84,6 +84,7 @@ const EXTRA_EXTENSIONS: Record<string, IconDetails> = {
   '.mdx': ['markdown', 'blue'],
   '.mdc': ['markdown', 'blue'],
   '.m4v': ['video', 'pink'],
+  '.excalidraw': ['excalidraw', 'purple'],
 };
 
 /** Office-style back sheet: four horizontal bands, lightest on top. */
@@ -175,6 +176,8 @@ const FULL_COLOR_ICONS: Record<string, string> = /* @__PURE__ */ (() => ({
 
 /** Single-colour Seti-style glyphs for formats missing from the upstream Seti icon font. */
 const CUSTOM_ICONS: Record<string, string> = {
+  excalidraw:
+    '<svg viewBox="0 0 32 32"><path d="M6 8c0-1.1.9-2 2-2h16c1.1 0 2 .9 2 2v16c0 1.1-.9 2-2 2H8c-1.1 0-2-.9-2-2V8zm11.5 2.5c-.8-.8-2-.8-2.8 0l-6 6c-.8.8-.8 2 0 2.8l1.4 1.4c.8.8 2 .8 2.8 0l6-6c.8-.8.8-2 0-2.8l-1.4-1.4zm3 7c-.6 0-1 .4-1 1s.4 1 1 1 1-.4 1-1-.4-1-1-1z"/></svg>',
   drawio:
     '<svg viewBox="0 0 32 32"><path d="M7.2 5.5h8.4c1 0 1.8.8 1.8 1.8v5.2c0 1-.8 1.8-1.8 1.8H7.2c-1 0-1.8-.8-1.8-1.8V7.3c0-1 .8-1.8 1.8-1.8zm9.2 9.8 5.4 3.2c.9.5.9 1.8 0 2.3l-5.4 3.2c-.9.5-2-.1-2-1.2v-6.3c0-1.1 1.1-1.7 2-1.2zM6.8 20.2h8c.9 0 1.6.7 1.6 1.6v4.1c0 .9-.7 1.6-1.6 1.6h-8c-.9 0-1.6-.7-1.6-1.6v-4.1c0-.9.7-1.6 1.6-1.6z"/></svg>',
 };
@@ -253,6 +256,8 @@ function setiFileIcon(fileName: string): WorkspaceTreeIconDescriptor {
 
 function codiconForSeti(iconName: string): string {
   switch (iconName) {
+    case 'excalidraw':
+      return 'edit';
     case 'markdown':
       return 'markdown';
     case 'json':

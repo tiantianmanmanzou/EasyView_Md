@@ -8,6 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { cssInjectPlugin } from '../../packages/preview-ui/esbuild-css-inject.mjs';
 import { spreadsheetLifecyclePlugin } from '../../packages/preview-ui/esbuild-spreadsheet.mjs';
 import { copyDocxLicenses } from '../../tooling/build/copy-docx-licenses.mjs';
+import {
+  copyExcalidrawFonts,
+  copyExcalidrawLicenses,
+  excalidrawAliasPlugin,
+  excalidrawFontUrlPlugin,
+  excalidrawImportMetaDefines,
+} from '../../tooling/build/excalidraw-esbuild.mjs';
 
 const execFileAsync = promisify(execFile);
 const appDir = path.dirname(fileURLToPath(import.meta.url));
@@ -23,6 +30,22 @@ await mkdir(distDir, { recursive: true });
 await mkdir(previewDir, { recursive: true });
 await mkdir(metafileDir, { recursive: true });
 await copyDocxLicenses(workspaceDir, distDir);
+await copyExcalidrawLicenses(workspaceDir, distDir);
+
+const browserExcalidrawPlugins = [
+  cssInjectPlugin(),
+  excalidrawAliasPlugin(workspaceDir),
+  excalidrawFontUrlPlugin(workspaceDir),
+];
+const browserFontLoaders = {
+  '.svg': 'dataurl',
+  '.png': 'dataurl',
+  '.woff': 'dataurl',
+  '.woff2': 'dataurl',
+  '.ttf': 'dataurl',
+  '.eot': 'dataurl',
+};
+const browserDefines = excalidrawImportMetaDefines(production);
 
 async function buildBundle(name, options) {
   const result = await esbuild.build({ ...options, metafile: production });
@@ -76,15 +99,9 @@ await Promise.all([
     format: 'esm',
     splitting: true,
     target: ['chrome114'],
-    plugins: [spreadsheetLifecyclePlugin(), cssInjectPlugin()],
-    loader: {
-      '.svg': 'dataurl',
-      '.png': 'dataurl',
-      '.woff': 'dataurl',
-      '.woff2': 'dataurl',
-      '.ttf': 'dataurl',
-      '.eot': 'dataurl',
-    },
+    define: browserDefines,
+    plugins: [spreadsheetLifecyclePlugin(), ...browserExcalidrawPlugins],
+    loader: browserFontLoaders,
   }),
   buildBundle('workspace-webview', {
     ...common,
@@ -97,15 +114,9 @@ await Promise.all([
     platform: 'browser',
     format: 'esm',
     target: ['chrome114'],
-    plugins: [cssInjectPlugin()],
-    loader: {
-      '.svg': 'dataurl',
-      '.png': 'dataurl',
-      '.woff': 'dataurl',
-      '.woff2': 'dataurl',
-      '.ttf': 'dataurl',
-      '.eot': 'dataurl',
-    },
+    define: browserDefines,
+    plugins: browserExcalidrawPlugins,
+    loader: browserFontLoaders,
   }),
   buildBundle('spreadsheet-worker', {
     ...common, entryPoints: [path.join(workspaceDir, 'packages/preview-ui/src/workers/spreadsheet-worker.ts')],
@@ -187,6 +198,8 @@ await execFileAsync(process.execPath, [
   path.join(previewDir, 'vendor/file-viewer'),
   '--renderers', 'pdf,office-word-openxml,office-presentation-binary,office-presentation,spreadsheet-openxml,archive',
 ]);
+
+await copyExcalidrawFonts(workspaceDir, path.join(previewDir, 'vendor/excalidraw'));
 
 // Legacy PPT assets are already published under vendor/file-viewer/vendor/ppt by copy-assets.
 

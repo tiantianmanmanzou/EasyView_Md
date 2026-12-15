@@ -26,8 +26,12 @@ import { decideExternalPreviewReload } from './externalPreviewReload';
 
 const TEXT_READ_LIMIT = 4 * 1024 * 1024;
 const VIEW_TYPE = 'easyviewMd.filePreview';
-/** Routes whose parse cost justifies keeping the webview alive while its tab is hidden; others are released. */
-const KEEP_ALIVE_ROUTES: ReadonlySet<string> = new Set(['word', 'spreadsheet', 'powerpoint']);
+/**
+ * Routes whose parse cost (or unsaved-state risk) justifies keeping the webview alive while its tab
+ * is hidden; others are released to free memory. Excalidraw must be kept alive to preserve the undo
+ * stack and any unsaved canvas state across tab switches.
+ */
+const KEEP_ALIVE_ROUTES: ReadonlySet<string> = new Set(['word', 'spreadsheet', 'powerpoint', 'excalidraw']);
 const EXTERNAL_CHANGE_DEBOUNCE_MS = 150;
 const RELEASED_HTML = '<!DOCTYPE html><html><body></body></html>';
 
@@ -235,6 +239,9 @@ export class FilePreviewProvider implements vscode.CustomEditorProvider<FilePrev
       docWorkerUrl: webviewPanel.webview.asWebviewUri(
         vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'preview', 'workers', 'doc-worker.js'),
       ).toString(),
+      excalidrawAssetBaseUrl: webviewPanel.webview.asWebviewUri(
+        vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'preview', 'vendor', 'excalidraw'),
+      ).toString().replace(/\/?$/, '/'),
     };
 
     let released = false;

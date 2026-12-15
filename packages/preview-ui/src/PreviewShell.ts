@@ -143,6 +143,9 @@ function loadViewer(
     case 'audio':
       return import('./viewers/AudioViewer').then(({ AudioViewer }) => (descriptor) =>
         React.createElement(AudioViewer, { descriptor }));
+    case 'excalidraw':
+      return import('./viewers/ExcalidrawViewer').then(({ ExcalidrawViewer }) => (descriptor, host) =>
+        React.createElement(ExcalidrawViewer, { descriptor, host }));
     default:
       return Promise.reject(new Error(tPreview('shell.noViewer')));
   }

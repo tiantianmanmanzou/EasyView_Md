@@ -5,6 +5,22 @@ import { buildEmptyXlsxBytes } from '@easyview/ooxml-xlsx';
 /** Extensions that must be created as valid OOXML packages (empty bytes fail JSZip/parse). */
 const DOCX_SEED_EXTENSIONS = new Set(['.docx', '.dotx']);
 const XLSX_SEED_EXTENSIONS = new Set(['.xlsx']);
+const EXCALIDRAW_SEED_EXTENSIONS = new Set(['.excalidraw']);
+
+/** Minimal valid Excalidraw scene JSON for a new file. */
+const EXCALIDRAW_EMPTY_SCENE = JSON.stringify({
+  type: 'excalidraw',
+  version: 2,
+  source: 'https://excalidraw.com',
+  elements: [],
+  appState: {
+    gridSize: 20,
+    gridStep: 5,
+    gridModeEnabled: false,
+    viewBackgroundColor: '#ffffff',
+  },
+  files: {},
+}, null, 2) + '\n';
 
 let cachedDocxSeed: Promise<Buffer> | undefined;
 let cachedXlsxSeed: Promise<Buffer> | undefined;
@@ -31,6 +47,9 @@ export async function initialContentsForNewFile(fileName: string): Promise<Buffe
   }
   if (XLSX_SEED_EXTENSIONS.has(ext)) {
     return (cachedXlsxSeed ??= buildEmptyXlsxSeed());
+  }
+  if (EXCALIDRAW_SEED_EXTENSIONS.has(ext)) {
+    return EXCALIDRAW_EMPTY_SCENE;
   }
   return '';
 }

@@ -90,8 +90,26 @@ describe('preview routes', () => {
     expect(resolvePreviewRoute('legacy.ppt')).toMatchObject({ route: 'powerpoint', chrome: 'document' });
   });
 
+  it('routes all four Excalidraw suffixes to the excalidraw route', () => {
+    expect(resolvePreviewRoute('diagram.excalidraw')?.route).toBe('excalidraw');
+    expect(resolvePreviewRoute('diagram.excalidraw.json')?.route).toBe('excalidraw');
+    expect(resolvePreviewRoute('diagram.excalidraw.svg')?.route).toBe('excalidraw');
+    expect(resolvePreviewRoute('diagram.excalidraw.png')?.route).toBe('excalidraw');
+    // Composite suffix must win over the plain .png / .svg / .json routes
+    expect(resolvePreviewRoute('diagram.excalidraw.png')?.route).not.toBe('image');
+    expect(resolvePreviewRoute('diagram.excalidraw.svg')?.route).not.toBe('svg');
+    expect(resolvePreviewRoute('diagram.excalidraw.json')?.route).not.toBe('text');
+    // Should be writable
+    expect(isPreviewWritableFile('diagram.excalidraw')).toBe(true);
+    expect(isPreviewWritableFile('diagram.excalidraw.json')).toBe(true);
+    expect(isPreviewWritableFile('diagram.excalidraw.svg')).toBe(true);
+    expect(isPreviewWritableFile('diagram.excalidraw.png')).toBe(true);
+    // Chrome family
+    expect(resolvePreviewChrome('diagram.excalidraw')).toBe('document');
+  });
+
   it('exposes writable suffix info for the writeBytes route set', () => {
-    expect([...WRITABLE_PREVIEW_ROUTES]).toEqual(['text', 'word', 'spreadsheet', 'image']);
+    expect([...WRITABLE_PREVIEW_ROUTES]).toEqual(['text', 'word', 'spreadsheet', 'image', 'excalidraw']);
     expect(isPreviewWritableFile('app.py')).toBe(true);
     expect(isPreviewWritableFile('Dockerfile')).toBe(true);
     expect(isPreviewWritableFile('letter.docx')).toBe(true);

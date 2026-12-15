@@ -1,0 +1,5 @@
+@easyview/excalidraw-editor
+===========================
+Product editor layer for EasyView_Md, built on @easyview/excalidraw-core
+(Excalidraw v0.18.1 Fork, MIT). See packages/excalidraw-core/LICENSE and NOTICE
+for Excalidraw and bundled font licenses (including SIL OFL 1.1).

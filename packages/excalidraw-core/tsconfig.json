@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@excalidraw/excalidraw": ["./src/excalidraw/index.tsx"],
+      "@excalidraw/excalidraw/*": ["./src/excalidraw/*"],
+      "@excalidraw/math": ["./src/math/index.ts"],
+      "@excalidraw/math/*": ["./src/math/*"],
+      "@excalidraw/utils": ["./src/utils/index.ts"],
+      "@excalidraw/utils/*": ["./src/utils/*"],
+      "browser-fs-access": ["../../node_modules/browser-fs-access/index.d.ts"]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "src/**/*.d.ts"
+  ],
+  "exclude": [
+    "src/stub.d.ts",
+    "src/utils/test-utils.ts"
+  ]
+}

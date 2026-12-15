@@ -10,10 +10,20 @@
     "types": [
       "node",
       "vscode"
-    ]
+    ],
+    "paths": {
+      "@easyview/excalidraw-editor": ["../../packages/preview-ui/src/excalidraw-editor.d.ts"],
+      "@excalidraw/excalidraw": ["../../packages/excalidraw-core/src/stub.d.ts"],
+      "@excalidraw/excalidraw/*": ["../../packages/excalidraw-core/src/stub.d.ts"],
+      "@excalidraw/math": ["../../packages/excalidraw-core/src/stub.d.ts"],
+      "@excalidraw/math/*": ["../../packages/excalidraw-core/src/stub.d.ts"],
+      "@excalidraw/utils": ["../../packages/excalidraw-core/src/stub.d.ts"],
+      "@excalidraw/utils/*": ["../../packages/excalidraw-core/src/stub.d.ts"]
+    }
   },
   "include": [
     "src/**/*.ts",
-    "../../packages/editor-core/src/types/**/*.d.ts"
+    "../../packages/editor-core/src/types/**/*.d.ts",
+    "../../packages/excalidraw-core/src/stub.d.ts"
   ]
 }

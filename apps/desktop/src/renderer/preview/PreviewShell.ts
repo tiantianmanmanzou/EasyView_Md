@@ -21,6 +21,7 @@ function getDesktopAssets(): PreviewAssetConfig {
     docWorkerUrl: localizedAssetUrl('./workers/doc-worker.js'),
     spreadsheetWorkerUrl: localizedAssetUrl('./workers/spreadsheet-worker.js'),
     heicHostUrl: localizedAssetUrl('./heic-host.html'),
+    excalidrawAssetBaseUrl: new URL('./vendor/excalidraw/', window.location.href).toString(),
     themeStorage: createLocalPreviewThemeStorage(window.localStorage),
   };
   return desktopAssets;

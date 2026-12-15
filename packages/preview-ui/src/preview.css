@@ -202,7 +202,8 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] .preview-root {
 /* Office + universal viewers own the viewport — no host scrollbar gutter on either edge. */
 .preview-content:has(> .preview-word-editor),
 .preview-content:has(> .preview-spreadsheet-editor),
-.preview-content:has(> .preview-universal-viewer) {
+.preview-content:has(> .preview-universal-viewer),
+.preview-content:has(> .preview-excalidraw-editor) {
   overflow: hidden;
   scrollbar-gutter: auto !important;
 }
@@ -231,7 +232,7 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] .preview-root {
 .preview-viewer-unsupported { max-width: 36rem; margin-inline: auto; opacity: 1; line-height: 1.5; }
 .preview-viewer-error { color: var(--vscode-errorForeground, #f48771); }
 .preview-notice { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--vscode-panel-border); color: var(--vscode-editorWarning-foreground, inherit); background: var(--vscode-editorWarning-background, transparent); font-size: 12px; }
-.preview-url-viewer, .preview-universal-viewer, .preview-ppt-viewer {
+.preview-url-viewer, .preview-universal-viewer, .preview-ppt-viewer, .preview-excalidraw-editor {
   position: relative;
   width: 100%;
   max-width: 100%;
@@ -249,6 +250,17 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] .preview-root {
   padding: 0;
   /* Alias so children can beat library `--file-viewer-bg: transparent`. */
   --easyview-surface-bg: var(--file-viewer-bg, #ffffff);
+}
+
+/* Excalidraw owns its chrome; fill the pane and avoid host button bleed. */
+.preview-excalidraw-editor .excalidraw-wrapper {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+}
+.preview-excalidraw-editor .excalidraw button {
+  font: inherit;
 }
 
 /*
@@ -1304,10 +1316,11 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   pointer-events: none;
 }
 
-/* Shared non-md toolbar strip + control chrome (Office / PDF / image / Excel / Word). */
+/* Shared non-md toolbar strip + control chrome (Office / PDF / image / Excel / Word / Excalidraw). */
 .preview-universal-viewer,
 .preview-spreadsheet-editor,
-.preview-word-editor {
+.preview-word-editor,
+.preview-excalidraw-editor {
   --preview-toolbar-strip-height: 30px;
   --preview-toolbar-control-height: 22px;
   --file-viewer-toolbar-min-height: var(--preview-toolbar-strip-height);

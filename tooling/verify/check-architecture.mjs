@@ -100,6 +100,36 @@ for (const directory of ['apps/desktop/src', 'apps/vscode-extension/src', 'packa
   'product code must use the public Word adapter or agent entry points');
 }
 
+// ── Excalidraw engine boundary ────────────────────────────────────────────────────────────────
+// excalidraw-core and excalidraw-editor must not depend on host-specific modules.
+// excalidraw-core must not depend on excalidraw-editor (no reverse dependency).
+const excalidrawPackages = ['excalidraw-core', 'excalidraw-editor'];
+for (const name of excalidrawPackages) {
+  await forbidImports(`packages/${name}/src`, (specifier) =>
+    specifier === 'vscode' || specifier === 'electron' || specifier.startsWith('apps/')
+    || (specifier.startsWith('@easyview/')
+        && !excalidrawPackages.some((pkg) => specifier === `@easyview/${pkg}` || specifier.startsWith(`@easyview/${pkg}/`))),
+  'the Excalidraw engine must not depend on product or host modules');
+}
+// excalidraw-core must not depend on excalidraw-editor
+await forbidImports('packages/excalidraw-core/src', (specifier) =>
+  specifier === '@easyview/excalidraw-editor' || specifier.startsWith('@easyview/excalidraw-editor/'),
+'excalidraw-core must not reverse-depend on excalidraw-editor');
+// Product code must not import Excalidraw internals directly;
+// only preview-ui may import the public @easyview/excalidraw-editor entry.
+for (const directory of ['apps/desktop/src', 'apps/vscode-extension/src', 'packages/editor-core/src', 'packages/node-runtime/src', 'packages/contracts/src', 'packages/markdown-core/src', 'packages/editor-sync/src']) {
+  await forbidImports(directory, (specifier) =>
+    specifier === '@easyview/excalidraw-core' || specifier.startsWith('@easyview/excalidraw-core/')
+    || specifier === '@easyview/excalidraw-editor' || specifier.startsWith('@easyview/excalidraw-editor/')
+    || /^@excalidraw\//.test(specifier),
+  'product code must not import Excalidraw internals directly; route through preview-ui');
+}
+// preview-ui may import excalidraw-editor but must not import excalidraw-core or @excalidraw/* directly
+await forbidImports('packages/preview-ui/src', (specifier) =>
+  specifier === '@easyview/excalidraw-core' || specifier.startsWith('@easyview/excalidraw-core/')
+  || /^@excalidraw\//.test(specifier),
+'preview-ui must import Excalidraw through the public @easyview/excalidraw-editor entry only');
+
 const rootPackage = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 for (const key of ['main', 'publisher', 'engines', 'activationEvents', 'contributes', 'dependencies']) {
   if (key in rootPackage) violations.push(`root package.json must not contain product field: ${key}`);

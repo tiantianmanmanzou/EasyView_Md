@@ -98,6 +98,7 @@ export function registerWorkspaceExplorer(context: vscode.ExtensionContext): vsc
               word: tWorkspace('create.type.word'),
               excel: tWorkspace('create.type.excel'),
               text: tWorkspace('create.type.text'),
+              excalidraw: tWorkspace('create.type.excalidraw'),
             } as const)[type.id],
             extension: type.extension,
           })),

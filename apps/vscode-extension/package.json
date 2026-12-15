@@ -2,7 +2,7 @@
   "name": "easyview-md",
   "displayName": "EasyView_Md",
   "description": "%extension.description%",
-  "version": "2.2.246",
+  "version": "2.2.249",
   "publisher": "zhangxy",
   "license": "MIT",
   "private": true,
@@ -568,6 +568,18 @@
           },
           {
             "filenamePattern": "*.flac"
+          },
+          {
+            "filenamePattern": "*.excalidraw"
+          },
+          {
+            "filenamePattern": "*.excalidraw.json"
+          },
+          {
+            "filenamePattern": "*.excalidraw.svg"
+          },
+          {
+            "filenamePattern": "*.excalidraw.png"
           }
         ],
         "priority": "option"

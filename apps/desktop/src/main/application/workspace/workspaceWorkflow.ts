@@ -817,6 +817,7 @@ function createTypeLabel(id: WorkspaceCreatableFileTypeId): string {
     case 'word': return tWorkspace('create.type.word');
     case 'excel': return tWorkspace('create.type.excel');
     case 'text': return tWorkspace('create.type.text');
+    case 'excalidraw': return tWorkspace('create.type.excalidraw');
   }
 }
 

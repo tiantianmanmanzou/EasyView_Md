@@ -1,0 +1,1680 @@
+.excalidraw-wrapper {
+  /* Positioning context for absolute chrome (toolbar rail / footers / props).
+   * Do NOT use position:fixed for those — in EasyView the editor sits beside a
+   * sidebar, so fixed anchors to the window and overlaps the explorer. */
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.excalidraw-wrapper .excalidraw {
+  width: 100%;
+  height: 100%;
+}
+
+.excalidraw-wrapper kbd {
+  color: var(--text-primary-color);
+}
+
+.excalidraw-wrapper .excalidraw .App-menu_top .Stack_vertical .Island {
+  min-width: 204px;
+}
+
+.excalidraw-wrapper #excalidraw-table-tool,
+.excalidraw-wrapper #excalidraw-data-table-tool {
+  cursor: pointer;
+}
+
+.excalidraw-wrapper #excalidraw-table-tool .ToolIcon__icon svg,
+.excalidraw-wrapper #excalidraw-data-table-tool .ToolIcon__icon svg,
+.excalidraw-wrapper #excalidraw-form-tool .ToolIcon__icon svg,
+.excalidraw-wrapper #excalidraw-textbox-tool .ToolIcon__icon svg,
+.excalidraw-wrapper #excalidraw-container-tool .ToolIcon__icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none !important;
+}
+
+.excalidraw-wrapper #excalidraw-table-tool .ToolIcon_type_radio:checked + .ToolIcon__icon svg,
+.excalidraw-wrapper #excalidraw-data-table-tool .ToolIcon_type_radio:checked + .ToolIcon__icon svg,
+.excalidraw-wrapper #excalidraw-form-tool .ToolIcon_type_radio:checked + .ToolIcon__icon svg,
+.excalidraw-wrapper #excalidraw-textbox-tool .ToolIcon_type_radio:checked + .ToolIcon__icon svg,
+.excalidraw-wrapper #excalidraw-container-tool .ToolIcon_type_radio:checked + .ToolIcon__icon svg {
+  fill: none !important;
+  stroke: currentColor;
+}
+
+/* Keep toolbar shape icons as outlines when selected (no solid fill). */
+.excalidraw-wrapper.layout-custom
+  .App-toolbar
+  .Shape.fillable
+  .ToolIcon_type_radio:checked
+  + .ToolIcon__icon
+  svg {
+  fill: none !important;
+}
+
+.table-actions-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  /* Keep all canvas-related overlays below Excalidraw's native Layer UI
+   * (left tool rail and right properties panel use z-index 4). */
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--island-bg-color, #ffffff);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  border: 1px solid var(--default-border-color, #e0e0e0);
+  color: var(--text-primary-color, #1b1b1f);
+  pointer-events: auto;
+}
+
+.table-actions-bar__label {
+  font-size: 12px;
+  opacity: 0.7;
+  padding: 0 4px;
+}
+
+.table-actions-bar__button {
+  appearance: none;
+  border: 1px solid var(--default-border-color, #d6d6d6);
+  background: transparent;
+  color: inherit;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.table-actions-bar__button:hover {
+  background: var(--button-hover-bg, rgba(0, 0, 0, 0.06));
+}
+
+.table-side-panels {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+  pointer-events: none;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.16);
+}
+
+.table-header-panel {
+  position: relative;
+  z-index: 1;
+  width: 120px;
+  height: 100%;
+  display: grid;
+  grid-template-rows: 18px minmax(0, 1fr);
+  gap: 4px;
+  padding: 8px;
+  box-sizing: border-box;
+  border-radius: 0;
+  background: var(--island-bg-color, #ffffff);
+  box-shadow: none;
+  border: 1px solid var(--default-border-color, #e0e0e0);
+  border-left-width: 0;
+  color: var(--text-primary-color, #1b1b1f);
+  pointer-events: auto;
+}
+
+.table-header-panel:first-child {
+  border-left-width: 1px;
+}
+
+.table-header-panel--with-search {
+  width: 156px;
+}
+
+.table-header-panel--with-field-type {
+  width: 208px;
+}
+
+.table-header-panel__title {
+  height: 18px;
+  line-height: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.table-header-panel__title--with-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px 24px;
+  gap: 4px;
+}
+
+.table-header-panel__title--field-type {
+  grid-template-columns: minmax(0, 1fr) 76px;
+}
+
+.table-header-panel__type-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.table-header-panel__title--with-options > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table-header-panel__body {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px 24px;
+  gap: 4px;
+}
+
+.table-header-panel__body--field-type {
+  grid-template-columns: minmax(0, 1fr) 76px;
+}
+
+.table-header-panel__option-column {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  scrollbar-width: none;
+}
+
+.table-header-panel__option-column--field-type {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  box-sizing: border-box;
+}
+
+.table-header-panel__option-column::-webkit-scrollbar,
+.table-header-panel--with-search .table-header-panel__textarea::-webkit-scrollbar {
+  display: none;
+}
+
+.table-header-panel--with-search .table-header-panel__textarea {
+  width: 100%;
+  scrollbar-width: none;
+}
+
+.table-header-panel__option-icon {
+  width: 100%;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--icon-fill-color, #5c5c66);
+}
+
+.table-header-panel__option-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.table-header-panel__option-row {
+  height: 17.4px;
+  flex: 0 0 17.4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.table-header-panel__option-row--field-type {
+  padding: 0 1px;
+  box-sizing: border-box;
+}
+
+.table-header-panel__option-row input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.table-header-panel__type-select {
+  width: 100%;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid var(--default-border-color, #d6d6d6);
+  border-radius: 3px;
+  padding: 0 2px;
+  background: var(--island-bg-color, #ffffff);
+  color: inherit;
+  font: inherit;
+  font-size: 10px;
+  line-height: 14px;
+  outline: none;
+  cursor: pointer;
+}
+
+.table-header-panel__type-select:focus {
+  border-color: #1971c2;
+}
+
+.table-header-panel__textarea {
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  box-sizing: border-box;
+  border: 1px solid var(--default-border-color, #d6d6d6);
+  border-radius: 4px;
+  padding: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  font-family: inherit;
+  color: inherit;
+  background: transparent;
+  outline: none;
+  /* One logical line per row: no soft wrap; overflow scrolls horizontally. */
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  overflow-x: auto;
+  overflow-y: auto;
+}
+
+.table-header-panel__textarea:focus {
+  border-color: #1971c2;
+}
+
+.component-info-panel {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  grid-template-rows: 36px minmax(0, 1fr);
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--default-border-color, #e0e0e0);
+  border-radius: 0 8px 8px 0;
+  background: var(--island-bg-color, #ffffff);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.16);
+  color: var(--text-primary-color, #1b1b1f);
+  pointer-events: auto;
+}
+
+.component-group-name-panel {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--default-border-color, #e0e0e0);
+  border-radius: 8px 8px 0 0;
+  background: var(--island-bg-color, #ffffff);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.16);
+  color: var(--text-primary-color, #1b1b1f);
+  pointer-events: auto;
+}
+
+.group-name-overlay {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  color: var(--text-primary-color, #1b1b1f);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.component-info-panel__group-name {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  padding: 6px;
+  border: 1px solid var(--default-border-color, #d6d6d6);
+  border-radius: 4px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+}
+
+.component-info-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--default-border-color, #e0e0e0);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.component-panel-toggle {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  border-radius: 6px;
+  background: #ffffff;
+  color: #495057;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+
+.component-panel-toggle:hover {
+  background: #f1f3f5;
+  color: #1c7ed6;
+}
+
+.component-panel-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+.component-info-panel__collapse {
+  flex: 0 0 auto;
+  padding: 0 !important;
+  border-radius: 6px !important;
+}
+
+.component-panel-expand {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-100%, -50%);
+}
+
+.component-info-panel__header > span {
+  flex: 0 0 auto;
+}
+
+.component-info-panel__header button {
+  flex: 0 0 auto;
+  border: 1px solid var(--default-border-color, #d6d6d6);
+  border-radius: 4px;
+  padding: 3px 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.component-info-panel__actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.component-info-panel__header button:hover {
+  background: var(--button-hover-bg, rgba(0, 0, 0, 0.06));
+}
+
+.component-info-panel__content {
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.component-info-panel__node + .component-info-panel__node {
+  margin-top: 8px;
+}
+
+.component-info-panel__component-type {
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+.component-info-panel__field {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.component-info-panel__field span:first-child {
+  flex: 0 0 auto;
+}
+
+.component-info-panel__field span:last-child {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.component-info-import-backdrop {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.24);
+  pointer-events: auto;
+}
+
+.component-info-import-dialog {
+  width: min(480px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--default-border-color, #d6d6d6);
+  border-radius: 8px;
+  background: var(--island-bg-color, #ffffff);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+  color: var(--text-primary-color, #1b1b1f);
+}
+
+.component-info-import-dialog__title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.component-info-import-dialog p {
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.component-info-import-dialog textarea {
+  display: block;
+  width: 100%;
+  min-height: 220px;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid var(--default-border-color, #d6d6d6);
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.component-info-import-dialog__error {
+  margin-top: 6px;
+  color: #c92a2a;
+  font-size: 12px;
+}
+
+.component-info-import-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.component-info-import-dialog__footer button {
+  border: 1px solid var(--default-border-color, #d6d6d6);
+  border-radius: 4px;
+  padding: 5px 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.component-info-import-dialog__footer .component-info-import-dialog__submit {
+  border-color: #1971c2;
+  background: #1971c2;
+  color: #ffffff;
+}
+
+.excalidraw-wrapper #excalidraw-form-tool {
+  cursor: pointer;
+}
+
+.excalidraw-wrapper #excalidraw-textbox-tool {
+  cursor: pointer;
+}
+
+.excalidraw-wrapper #excalidraw-container-tool {
+  cursor: pointer;
+}
+
+.textbox-scroll-views {
+  position: absolute;
+  inset: 0;
+  /* Above canvas (z-index 1) but below native wysiwyg (3) and Layer UI (4). */
+  z-index: 2;
+  pointer-events: none;
+}
+
+.textbox-scroll-view-shell {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  transform-origin: center center;
+}
+
+.textbox-scroll-view {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  padding-right: 12px;
+  scrollbar-width: none;
+}
+
+.textbox-scroll-view::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.excalidraw-wysiwyg[data-textbox-scroll="true"]::-webkit-scrollbar {
+  width: 8px;
+}
+
+.excalidraw-wysiwyg[data-textbox-scroll="true"]::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: rgba(134, 142, 150, 0.65);
+}
+
+.excalidraw-wysiwyg[data-textbox-scroll="true"]::-webkit-scrollbar-track {
+  background: rgba(134, 142, 150, 0.12);
+}
+
+.textbox-scrollbar {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  bottom: 2px;
+  width: 8px;
+  z-index: 2;
+  border-radius: 8px;
+  background: rgba(134, 142, 150, 0.2);
+  /* The overlay shell above this may have `pointer-events: none` while the
+     text box isn't selected, but the scrollbar itself should always stay
+     draggable when it's rendered (i.e. whenever the content overflows). */
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.textbox-scrollbar__thumb {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  min-height: 24px;
+  border-radius: 8px;
+  background: rgba(73, 80, 87, 0.72);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.textbox-scrollbar__thumb:hover,
+.textbox-scrollbar__thumb:active {
+  background: rgba(52, 58, 64, 0.85);
+}
+
+.excalidraw-wysiwyg[data-textbox-scroll="true"] {
+  box-sizing: border-box !important;
+  resize: none !important;
+  scrollbar-gutter: stable;
+}
+
+/* —— Text box rich text (Markdown WYSIWYG) —— */
+.textbox-rich-view {
+  box-sizing: border-box;
+  min-height: 100%;
+  width: 100%;
+  white-space: normal;
+  padding: 1px 2px 1px 1px;
+  display: flex;
+  flex-direction: column;
+  /* Flex items don't collapse margins — keep block spacing tiny. */
+  gap: 0;
+}
+
+.textbox-rich-view > :first-child {
+  margin-top: 0;
+}
+
+.textbox-rich-view > :last-child {
+  margin-bottom: 0;
+}
+
+.textbox-rich-view--halign-center,
+.textbox-rich-editor--halign-center,
+.textbox-rich-editor--halign-center .ProseMirror {
+  text-align: center;
+}
+
+.textbox-rich-view--halign-right,
+.textbox-rich-editor--halign-right,
+.textbox-rich-editor--halign-right .ProseMirror {
+  text-align: right;
+}
+
+.textbox-rich-view--halign-left,
+.textbox-rich-editor--halign-left,
+.textbox-rich-editor--halign-left .ProseMirror {
+  text-align: left;
+}
+
+.textbox-rich-view h1,
+.textbox-rich-view h2,
+.textbox-rich-view h3,
+.textbox-rich-view h4,
+.textbox-rich-view h5,
+.textbox-rich-view h6,
+.textbox-rich-editor__content h1,
+.textbox-rich-editor__content h2,
+.textbox-rich-editor__content h3,
+.textbox-rich-editor__content h4,
+.textbox-rich-editor__content h5,
+.textbox-rich-editor__content h6 {
+  margin: 0.15em 0 0.05em;
+  line-height: 1.2;
+  font-weight: 700;
+}
+
+.textbox-rich-view h1,
+.textbox-rich-editor__content h1 {
+  font-size: 1.6em;
+}
+.textbox-rich-view h2,
+.textbox-rich-editor__content h2 {
+  font-size: 1.4em;
+}
+.textbox-rich-view h3,
+.textbox-rich-editor__content h3 {
+  font-size: 1.25em;
+}
+.textbox-rich-view h4,
+.textbox-rich-editor__content h4 {
+  font-size: 1.1em;
+}
+.textbox-rich-view h5,
+.textbox-rich-editor__content h5 {
+  font-size: 1em;
+}
+.textbox-rich-view h6,
+.textbox-rich-editor__content h6 {
+  font-size: 0.95em;
+}
+
+/* Enter creates <p> blocks; keep them as tight as soft line breaks. */
+.textbox-rich-view p,
+.textbox-rich-editor__content p {
+  margin: 0;
+  line-height: inherit;
+}
+
+.textbox-rich-view ul,
+.textbox-rich-view ol,
+.textbox-rich-editor__content ul,
+.textbox-rich-editor__content ol {
+  margin: 0.1em 0;
+  padding-left: 1.4em;
+}
+
+.textbox-rich-view li,
+.textbox-rich-editor__content li {
+  margin: 0;
+  line-height: inherit;
+}
+
+.textbox-rich-view li + li,
+.textbox-rich-editor__content li + li {
+  margin-top: 0;
+}
+
+.textbox-rich-view blockquote,
+.textbox-rich-editor__content blockquote {
+  margin: 0.2em 0;
+  padding: 0.1em 0.55em;
+  border-left: 3px solid rgba(0, 0, 0, 0.25);
+  color: inherit;
+  opacity: 0.9;
+}
+
+.textbox-rich-view code,
+.textbox-rich-editor__content code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.05em 0.25em;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.textbox-rich-view pre,
+.textbox-rich-editor__content pre,
+.textbox-code-block {
+  margin: 0.15em 0;
+  padding: 0.35em 0.5em;
+  border-radius: 4px;
+  overflow-x: auto;
+  background: rgba(0, 0, 0, 0.06);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+}
+
+.textbox-rich-view pre code,
+.textbox-rich-editor__content pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.textbox-rich-view a,
+.textbox-rich-editor__content a,
+.textbox-link {
+  color: #1971c2;
+  text-decoration: underline;
+}
+
+.textbox-rich-view img,
+.textbox-rich-editor__content img,
+.textbox-image {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0.35em 0;
+}
+
+.textbox-rich-view table,
+.textbox-rich-editor__content table,
+.textbox-table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.35em 0;
+  font-size: 0.92em;
+  overflow-x: auto;
+  display: block;
+}
+
+.textbox-rich-view th,
+.textbox-rich-view td,
+.textbox-rich-editor__content th,
+.textbox-rich-editor__content td {
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  padding: 0.2em 0.4em;
+  text-align: left;
+}
+
+.textbox-rich-view th,
+.textbox-rich-editor__content th {
+  background: rgba(0, 0, 0, 0.04);
+  font-weight: 600;
+}
+
+.textbox-rich-editor-layer {
+  position: absolute;
+  inset: 0;
+  /* Above preview layer (2) and native wysiwyg (3), below Layer UI (4). */
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Fullscreen transparent overlay that sits below the editor shell.
+   Any pointer-down outside the shell hits this and triggers close. */
+.textbox-rich-editor-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  z-index: 0;
+  cursor: default;
+  background: transparent;
+}
+
+/* Native Excalidraw textarea is transparent; if it stays mounted while TipTap
+   is open it composites the same glyphs a second time. Hide it completely so
+   it cannot steal focus or paint. */
+.excalidraw-wrapper:has(.textbox-rich-editor-shell) textarea.excalidraw-wysiwyg {
+  display: none !important;
+}
+
+.textbox-rich-editor-shell {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  /* The toolbar is a floating sibling of the editor viewport. Keeping the
+     shell visible lets it sit above short labels instead of covering them. */
+  overflow: visible;
+  /* Must be above the backdrop (z-index 0) so clicks on the editor don't
+     fall through to the backdrop and close the editor. */
+  z-index: 1;
+}
+
+.textbox-rich-editor {
+  position: relative;
+  box-sizing: border-box;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  /* Scroll on this shell — TipTap's EditorContent wrapper has no fixed height,
+     so putting overflow on .ProseMirror alone never creates a viewport. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1px 2px 1px 1px;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(73, 80, 87, 0.72) rgba(134, 142, 150, 0.2);
+}
+
+.textbox-rich-editor::-webkit-scrollbar {
+  width: 8px;
+}
+
+.textbox-rich-editor::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: rgba(134, 142, 150, 0.65);
+}
+
+.textbox-rich-editor::-webkit-scrollbar-track {
+  background: rgba(134, 142, 150, 0.12);
+}
+
+/* EditorContent wrapper fills the viewport so short content can be
+   vertically centered / bottom-aligned without breaking overflow scroll. */
+.textbox-rich-editor > div {
+  box-sizing: border-box;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.textbox-rich-editor--valign-middle > div {
+  justify-content: center;
+}
+
+.textbox-rich-editor--valign-bottom > div {
+  justify-content: flex-end;
+}
+
+.textbox-rich-editor .ProseMirror,
+.textbox-rich-editor__content {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  padding: 0 2px 0 0;
+  outline: none;
+  border: none;
+  box-shadow: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.textbox-rich-editor .ProseMirror:focus,
+.textbox-rich-editor__content:focus {
+  outline: none;
+  border: none;
+  box-shadow: none;
+}
+
+.textbox-rich-editor .ProseMirror p.is-editor-empty:first-child::before {
+  color: rgba(0, 0, 0, 0.35);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* Visible Markdown heading markers while editing (not shown in preview). */
+.textbox-heading-marker {
+  color: rgba(0, 0, 0, 0.4);
+  font-weight: 500;
+  font-size: 0.85em;
+  letter-spacing: 0.02em;
+  user-select: none;
+  pointer-events: none;
+}
+
+.connection-ports {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.connection-ports__dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #6965db;
+  background: #ffffff;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: crosshair;
+  box-shadow: 0 0 0 1px rgba(105, 101, 219, 0.2);
+}
+
+.connection-ports__dot:hover {
+  background: #6965db;
+  transform: translate(-50%, -50%) scale(1.15);
+}
+
+.connection-ports__quick {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #4c6ef5;
+  color: #ffffff;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 4px rgba(76, 110, 245, 0.45);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.connection-ports__quick:hover {
+  transform: translate(-50%, -50%) scale(1.12);
+  box-shadow: 0 2px 8px rgba(76, 110, 245, 0.55);
+}
+
+.connection-ports__quick-icon {
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 700;
+  transform: translateY(-0.5px);
+}
+
+.connection-ports__preview {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.connection-ports__preview-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.connection-ports__preview-shape {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #adb5bd;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.connection-ports__preview-shape--rect {
+  border-radius: 8px;
+}
+
+.connection-ports__preview-shape--ellipse {
+  border-radius: 50%;
+}
+
+.connection-ports__preview-shape--diamond {
+  border-radius: 4px;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+}
+
+/* ========== Layout: vertical left toolbar + right props panel ========== */
+
+/*
+ * Desktop-only rail layout. When Excalidraw switches to `.excalidraw--mobile`
+ * (narrow editor), App.tsx drops `layout-custom--desktop-rail` so MobileMenu's
+ * top shapes bar + bottom undo/redo bar keep their native horizontal layout.
+ */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail .App-menu_top {
+  grid-template-columns: auto auto 1fr !important;
+  grid-gap: 0.5rem !important;
+}
+
+/*
+ * Critical: the shared rule `.App-menu_top .Stack_vertical .Island { min-width: 204px }`
+ * also matches the toolbar Island (it lives under a Stack_vertical). That made the
+ * island 204px wide while the fixed rail clipped to ~56px, centering icons outside
+ * the visible strip so the left toolbar looked empty.
+ */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu_top
+  .App-toolbar.Island,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail .App-toolbar.Island,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail .App-toolbar {
+  min-width: 0 !important;
+  width: max-content !important;
+  max-width: none !important;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar-container {
+  position: absolute !important;
+  left: 10px !important;
+  top: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: translateY(-50%) !important;
+  z-index: 30 !important;
+  width: max-content !important;
+  max-width: none !important;
+  height: auto !important;
+  max-height: calc(100% - 112px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: grid !important;
+  grid-auto-flow: row !important;
+  grid-template-columns: max-content !important;
+  align-content: start !important;
+  justify-items: start !important;
+}
+
+.left-toolbar-toggle-host {
+  position: absolute;
+  z-index: 100;
+  display: flex;
+  pointer-events: auto;
+}
+
+.left-toolbar-toggle {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: var(--border-radius-lg, 8px);
+  background: transparent;
+  color: var(--text-primary-color, #1b1b1f);
+  box-shadow: none;
+  cursor: pointer;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.excalidraw .native-toolbar-control {
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: 0 0 2.25rem;
+}
+
+.left-toolbar-toggle__icon {
+  width: 20px;
+  height: 20px;
+}
+
+.left-toolbar-toggle:hover,
+.left-toolbar-toggle:focus-visible {
+  background: var(--button-hover-bg, rgba(0, 0, 0, 0.06));
+}
+
+.left-toolbar-toggle:active {
+  background: var(--button-hover-bg, rgba(0, 0, 0, 0.1));
+}
+
+.left-toolbar-toggle--collapse {
+  color: var(--text-primary-color, #1b1b1f);
+  background: transparent;
+  box-shadow: none;
+}
+
+.left-toolbar-toggle--expand {
+  color: var(--color-primary, #6965db);
+  background: transparent;
+  box-shadow: none;
+}
+
+.excalidraw-wrapper.layout-custom .layer-ui__main-menu {
+  position: relative;
+}
+
+/* Put the canvas menu at the upper-left edge in the desktop rail layout. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .layer-ui__main-menu {
+  position: absolute !important;
+  top: 10px !important;
+  left: 10px !important;
+  right: auto !important;
+  z-index: 60 !important;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .layer-ui__main-menu
+  .main-menu-trigger
+  + .dropdown-menu {
+  left: 0;
+  right: auto;
+  z-index: 60 !important;
+}
+
+/* Keep the menu panel above the top-right button row and expand it leftward. */
+.excalidraw-wrapper.layout-custom
+  .layer-ui__wrapper__top-right
+  .layer-ui__main-menu
+  .main-menu-trigger
+  + .dropdown-menu {
+  right: 0;
+  left: auto;
+  z-index: 60 !important;
+}
+
+.excalidraw-wrapper.layout-custom--desktop-rail.left-toolbar-collapsed
+  .App-toolbar-container {
+  display: none !important;
+}
+
+.left-toolbar-edge-expand {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  z-index: 40;
+  display: inline-flex;
+  width: 14px;
+  height: 52px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-primary, #6965db);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  background: var(--island-bg-color, #ffffff);
+  color: var(--color-primary, #6965db);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.left-toolbar-edge-expand:hover {
+  background: var(--color-primary-light, #e3e2fe);
+}
+
+.left-toolbar-edge-expand svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Tools Stack → Excalidraw's own vertical Stack mechanics (CSS grid row flow). */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  > .Stack_horizontal,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  > .Stack_vertical,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .App-toolbar-content {
+  display: grid !important;
+  grid-template-columns: max-content !important;
+  grid-template-rows: none !important;
+  grid-auto-flow: row !important;
+  grid-auto-rows: min-content !important;
+  grid-auto-columns: unset !important;
+  justify-items: center !important;
+  align-content: start !important;
+  gap: 2px !important;
+  width: max-content !important;
+  max-width: none !important;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .ToolIcon,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .ToolIcon__icon,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .App-toolbar__extra-tools-trigger {
+  flex: 0 0 auto !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar__divider {
+  width: 1.5rem !important;
+  height: 1px !important;
+  margin: 0.3rem 0 !important;
+  align-self: center !important;
+  justify-self: center !important;
+}
+
+/* Anchor the extra-tools menu to its trigger. The desktop rail is a
+   vertical CSS grid, so the original absolute menu was positioned below the
+   full toolbar and could fall outside the viewport. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar__extra-tools-menu {
+  position: relative;
+  display: flex;
+  width: max-content;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar__extra-tools-dropdown {
+  top: 0;
+  right: auto;
+  left: calc(100% + 0.375rem);
+  margin-top: 0;
+  z-index: 100 !important;
+}
+
+/* HintViewer above toolbar can stay hidden to save vertical space. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .HintViewer {
+  display: none !important;
+}
+
+/* Properties / selected-shape actions → right side.
+   Leave bottom clearance so zoom/undo stay in the lower-right corner. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail .App-menu__left {
+  position: absolute !important;
+  left: auto !important;
+  right: 10px !important;
+  top: 72px !important;
+  bottom: auto !important;
+  z-index: 28 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  width: 12.5rem !important;
+  height: calc(100% - 136px) !important;
+  max-height: calc(100% - 136px) !important;
+  box-sizing: border-box;
+  /* Keep horizontal inset so labels/swatches aren't clipped by the Island edge. */
+  padding: 0.75rem 0.75rem 0 !important;
+  overflow: hidden !important;
+  pointer-events: auto !important;
+}
+
+/* Scroll property fields; keep footer collapse pinned to panel bottom. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu__left
+  > .panelColumn {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* Left: room for color-picker outlines. Right: keep content clear of scrollbar. */
+  padding: 2px 10px 0.5rem 2px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-gray-40, #adb5bd) transparent;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu__left
+  > .panelColumn::-webkit-scrollbar {
+  width: 6px;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu__left
+  > .panelColumn::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu__left
+  > .panelColumn::-webkit-scrollbar-thumb {
+  background: var(--color-gray-40, #adb5bd);
+  border-radius: 999px;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu__left
+  > .props-panel-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  margin-top: auto;
+  /* Bleed to Island bottom/side edges so collapse sits on the border. */
+  margin-right: -0.75rem;
+  margin-left: -0.75rem;
+  margin-bottom: 0;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu__left
+  > .props-panel-footer
+  > .container-membership-info {
+  flex: 0 0 auto;
+  margin-left: 0.75rem;
+  margin-right: 0.75rem;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail.props-panel-collapsed
+  .App-menu__left {
+  display: none !important;
+  visibility: hidden !important;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail.props-panel-expanded
+  .App-menu__left {
+  display: flex !important;
+  visibility: visible !important;
+}
+
+/* Mobile breakpoint: keep bottom action bar horizontal (undo/redo in one row). */
+.excalidraw-wrapper.layout-custom:not(.layout-custom--desktop-rail)
+  .App-bottom-bar
+  .App-toolbar-content {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  gap: 4px !important;
+}
+
+.excalidraw-wrapper.layout-custom:not(.layout-custom--desktop-rail)
+  .App-bottom-bar
+  .App-toolbar-content
+  > div {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  flex: 0 0 auto !important;
+}
+
+.excalidraw-wrapper.layout-custom:not(.layout-custom--desktop-rail)
+  .mobile-misc-tools-container {
+  position: absolute !important;
+  top: calc(5rem - var(--editor-container-padding, 1rem)) !important;
+  right: calc(var(--editor-container-padding, 1rem) * -1) !important;
+  left: auto !important;
+  transform: none !important;
+}
+
+.props-panel-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 100%;
+  height: 1.75rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  border: 1px solid var(--default-border-color, rgba(0, 0, 0, 0.12));
+  border-bottom: none;
+  border-radius: 0 0 var(--border-radius-lg, 0.5rem) var(--border-radius-lg, 0.5rem);
+  background: var(--color-surface-low, var(--island-bg-color, #ffffff));
+  color: var(--text-primary-color, #1b1b1f);
+  box-shadow: none;
+  cursor: pointer;
+  line-height: 1;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.props-panel-collapse:hover {
+  background: var(--button-hover-bg, rgba(0, 0, 0, 0.06));
+}
+
+.props-panel-expand:hover {
+  background: var(--color-primary-light, #e3e2fe);
+}
+
+.props-panel-collapse svg,
+.props-panel-expand svg {
+  width: 16px;
+  height: 16px;
+}
+
+.props-panel-expand {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  z-index: 40;
+  display: inline-flex;
+  width: 14px;
+  height: 52px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-primary, #6965db);
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+  background: var(--island-bg-color, #ffffff);
+  color: var(--color-primary, #6965db);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.props-panel-expand svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Leave space so right-side table panels don't collide with props panel. */
+.excalidraw-wrapper.props-panel-expanded .table-side-panels {
+  margin-right: calc(12.5rem + 12px);
+}
+
+.container-membership-info {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--default-border-color, #e0e0e0);
+  color: var(--text-primary-color, #1b1b1f);
+}
+
+.container-membership-info__label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.container-membership-info__value {
+  overflow: hidden;
+  color: var(--text-secondary-color, #5f6368);
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* —— Image lightbox (double-click canvas image) —— */
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.72);
+  cursor: zoom-out;
+}
+
+.image-lightbox__stage {
+  position: relative;
+  max-width: min(96vw, 100%);
+  max-height: min(92vh, 100%);
+  overflow: hidden;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.image-lightbox__stage--zoomed {
+  width: min(96vw, 100%);
+  height: min(92vh, 100%);
+  /* Idle while zoomed: zoom-out (缩小镜); drag uses grabbing. */
+  cursor: zoom-out;
+}
+
+.image-lightbox__stage--dragging {
+  cursor: grabbing !important;
+}
+
+.image-lightbox__img {
+  max-width: min(96vw, 100%);
+  max-height: min(92vh, 100%);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  background: #fff;
+  cursor: zoom-in;
+  user-select: none;
+  -webkit-user-drag: none;
+  transform-origin: center center;
+  transition: transform 0.16s ease-out;
+}
+
+.image-lightbox__img--zoomed {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+  transition: none;
+}
+
+.image-lightbox__stage--dragging .image-lightbox__img--zoomed {
+  cursor: grabbing;
+}
+
+.image-lightbox__close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.image-lightbox__close:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.textbox-rich-toolbar {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 2px 4px;
+  overflow-x: auto;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  white-space: nowrap;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 8px);
+}
+.textbox-rich-editor-shell--toolbar-above .textbox-rich-toolbar {
+  top: -34px;
+  left: 0;
+  right: auto;
+}
+.textbox-rich-editor-shell--toolbar-below .textbox-rich-toolbar {
+  top: calc(100% + 4px);
+  left: 0;
+  right: auto;
+}
+.textbox-rich-toolbar__button,
+.textbox-rich-toolbar select {
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 3px;
+  background: #fff;
+  color: #1e1e1e;
+  font-size: 12px;
+  cursor: pointer;
+}
+.textbox-rich-toolbar__button.is-active { background: #e7e5ff; border-color: #6c63ff; }
+.textbox-rich-toolbar__color {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.3);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.textbox-rich-editor-shell > .textbox-rich-editor { padding-top: 1px; }
+
+/* The left-top canvas menu must expand into the canvas, never back toward the
+   host sidebar. This override follows the legacy top-right positioning rule. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .layer-ui__wrapper__top-right
+  .layer-ui__main-menu
+  .main-menu-trigger
+  + .dropdown-menu {
+  left: 0 !important;
+  right: auto !important;
+}
+
+/* Extra-tools content is positioned beside the vertical rail. It must not be
+   clipped by the rail's scroll container when opened. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar-container:has(.App-toolbar__extra-tools-dropdown),
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar-container:has(.App-toolbar__extra-tools-menu) {
+  overflow: visible !important;
+}
+
+/* Zoom stays pinned to the lower-right canvas corner (native island size). */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .layer-ui__wrapper__footer-left {
+  position: absolute !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: auto !important;
+  z-index: 30 !important;
+}
+
+/* Undo/redo stay pinned to the absolute lower-left corner.
+   Never shift them when the left toolbar opens. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .layer-ui__wrapper__footer-undo-redo {
+  position: absolute !important;
+  left: 0 !important;
+  right: auto !important;
+  bottom: 0 !important;
+  z-index: 30 !important;
+  pointer-events: var(--ui-pointerEvents, auto) !important;
+}

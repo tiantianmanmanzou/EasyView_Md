@@ -71,6 +71,12 @@ const requiredAsarFiles = [
   '/dist/licenses/docx-i18n/NOTICE',
   '/dist/licenses/docx-agents/LICENSE',
   '/dist/licenses/docx-agents/NOTICE',
+  '/dist/licenses/excalidraw-core/LICENSE',
+  '/dist/licenses/excalidraw-core/NOTICE',
+  '/dist/licenses/excalidraw-editor/LICENSE',
+  '/dist/licenses/excalidraw-editor/NOTICE',
+  '/dist/renderer/vendor/excalidraw/fonts/fonts.css',
+  '/dist/renderer/vendor/excalidraw/fonts/Assistant/Assistant-Regular.woff2',
 ];
 
 await access(asarPath);

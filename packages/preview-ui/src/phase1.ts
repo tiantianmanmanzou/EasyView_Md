@@ -16,6 +16,7 @@ export const PHASE1_PREVIEW_ROUTES = [
   'font',
   'video',
   'audio',
+  'excalidraw',
 ] as const satisfies readonly PreviewRoute[];
 
 /** Host-specific preview routes: Desktop only (need IPC / native helpers). */
@@ -196,5 +197,9 @@ export const PHASE1_FILENAME_PATTERNS = [
   '*.wav',
   '*.ogg',
   '*.oga',
-  '*.flac'
+  '*.flac',
+  '*.excalidraw',
+  '*.excalidraw.json',
+  '*.excalidraw.svg',
+  '*.excalidraw.png',
 ] as const;

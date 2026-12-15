@@ -8,6 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { cssInjectPlugin } from '../../packages/preview-ui/esbuild-css-inject.mjs';
 import { spreadsheetLifecyclePlugin } from '../../packages/preview-ui/esbuild-spreadsheet.mjs';
 import { copyDocxLicenses } from '../../tooling/build/copy-docx-licenses.mjs';
+import {
+  copyExcalidrawFonts,
+  copyExcalidrawLicenses,
+  excalidrawAliasPlugin,
+  excalidrawFontUrlPlugin,
+  excalidrawImportMetaDefines,
+} from '../../tooling/build/excalidraw-esbuild.mjs';
 
 const execFileAsync = promisify(execFile);
 const appDir = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +27,7 @@ const production = process.argv.includes('--production');
 await rm(distDir, { recursive: true, force: true });
 await mkdir(rendererDir, { recursive: true });
 await copyDocxLicenses(workspaceDir, distDir);
+await copyExcalidrawLicenses(workspaceDir, distDir);
 
 const common = {
   bundle: true,
@@ -51,7 +59,13 @@ const rendererBuildPromise = build({
   sourcemap: !production,
   metafile: production,
   logLevel: 'info',
-  plugins: [spreadsheetLifecyclePlugin(), cssInjectPlugin()],
+  define: excalidrawImportMetaDefines(production),
+  plugins: [
+    spreadsheetLifecyclePlugin(),
+    cssInjectPlugin(),
+    excalidrawAliasPlugin(workspaceDir),
+    excalidrawFontUrlPlugin(workspaceDir),
+  ],
   loader: {
     '.svg': 'dataurl',
     '.png': 'dataurl',
@@ -116,7 +130,7 @@ if (production) {
   }
   // The npm Word editor shipped pre-minified. Minify chunks containing its vendored source.
   for (const [output, metadata] of Object.entries(rendererBuild.metafile.outputs)) {
-    if (!output.endsWith('.js') || !Object.keys(metadata.inputs).some((input) => /packages\/docx-(?:core|react|i18n|agents)\//.test(input))) continue;
+    if (!output.endsWith('.js') || !Object.keys(metadata.inputs).some((input) => /packages\/(?:docx-(?:core|react|i18n|agents)|excalidraw-(?:core|editor))\//.test(input))) continue;
     const file = path.resolve(appDir, output);
     const result = await transform(await readFile(file, 'utf8'), { minify: true, keepNames: true, target: 'chrome128', format: 'esm' });
     await writeFile(file, result.code);
@@ -177,6 +191,8 @@ await mkdir(pptTarget, { recursive: true });
 for (const asset of ['ppt-native.wasm', 'ppt-font-cjk.otf', 'worker.mjs', 'frame-cache.mjs', 'LICENSE', 'NOTICE', 'manifest.json']) {
   await cp(path.join(pptSource, asset), path.join(pptTarget, asset));
 }
+
+await copyExcalidrawFonts(workspaceDir, path.join(rendererDir, 'vendor/excalidraw'));
 
 if (watch) console.log('Desktop build completed. Use the Electron dev runner to reload the application.');
 

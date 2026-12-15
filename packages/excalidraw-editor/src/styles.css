@@ -1069,25 +1069,38 @@
 
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar-container {
+  /* Pin under the top-left hamburger — do NOT center with top:50%/translateY(-50%)
+   * or a tall custom-tool rail scrolls off the top of the EasyView pane. */
   position: absolute !important;
   left: 10px !important;
-  top: 50% !important;
+  top: 52px !important;
   right: auto !important;
   bottom: auto !important;
-  transform: translateY(-50%) !important;
+  transform: none !important;
   z-index: 30 !important;
   width: max-content !important;
   max-width: none !important;
-  height: auto !important;
-  max-height: calc(100% - 112px);
-  overflow-x: hidden;
+  height: max-content !important;
+  max-height: calc(100% - 72px);
+  overflow-x: visible;
   overflow-y: auto;
-  display: grid !important;
-  grid-auto-flow: row !important;
-  grid-template-columns: max-content !important;
-  align-content: start !important;
-  justify-items: start !important;
+  display: block !important;
 }
+
+/* Stack.Row on App-toolbar-container uses display:grid; force content sizing for the rail. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar-container.Stack,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar-container.Stack_horizontal,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar-container.Stack_vertical {
+  display: block !important;
+  grid-template-rows: none !important;
+  grid-auto-rows: unset !important;
+  height: max-content !important;
+  min-height: max-content !important;
+}
+
 
 .left-toolbar-toggle-host {
   position: absolute;

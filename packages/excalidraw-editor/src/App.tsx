@@ -30,12 +30,144 @@ import { ComponentInfoPanel, GroupNameLabels } from "./componentInfo/ComponentIn
 import { ImageLightbox } from "./ImageLightbox.tsx";
 import { remapDuplicatedComponentIds } from "./componentDuplication.ts";
 
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  (/Mac|iPhone|iPad|iPod/.test(navigator.platform) ||
+    navigator.userAgent.includes("Mac"));
+
+/** Left-hand friendly on Mac: Option+1 / Option+2 */
+const LEFT_TOOLBAR_SHORTCUT = IS_MAC ? "⌥1" : "Alt+1";
+const PROPS_PANEL_SHORTCUT = IS_MAC ? "⌥2" : "Alt+2";
+
+function isEditableKeyboardTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  if (target.isContentEditable || target.closest("[contenteditable='true']")) {
+    return true;
+  }
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
 /** Theme is driven exclusively by host props ('light' | 'dark'). No body-class detection. */
 function useTheme(initialThemeConfig: string) {
   const [themeConfig, setThemeConfig] = useState(initialThemeConfig);
   const theme =
     themeConfig === "dark" ? THEME.DARK : THEME.LIGHT;
   return { theme, setThemeConfig };
+}
+
+function LeftToolbarToggle({
+  expanded,
+  onToggle,
+}: {
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const label = expanded
+    ? `收起左侧工具栏 (${LEFT_TOOLBAR_SHORTCUT})`
+    : `展开左侧工具栏 (${LEFT_TOOLBAR_SHORTCUT})`;
+  return (
+    <button
+      type="button"
+      className={[
+        "left-toolbar-toggle",
+        "native-toolbar-control",
+        expanded
+          ? "left-toolbar-toggle--collapse"
+          : "left-toolbar-toggle--expand",
+      ].join(" ")}
+      title={label}
+      aria-label={label}
+      aria-expanded={expanded}
+      onClick={onToggle}
+    >
+      <svg
+        className="left-toolbar-toggle__icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d={expanded ? "M14.5 5.5 8 12l6.5 6.5" : "m9.5 5.5 6.5 6.5-6.5 6.5"}
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
+  );
+}
+
+function LeftToolbarExpandButton({ onExpand }: { onExpand: () => void }) {
+  const label = `向右展开左侧工具栏 (${LEFT_TOOLBAR_SHORTCUT})`;
+  return (
+    <button
+      type="button"
+      className="left-toolbar-edge-expand"
+      title={label}
+      aria-label={label}
+      onClick={onExpand}
+    >
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="m9.5 5.5 6.5 6.5-6.5 6.5"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
+  );
+}
+
+function PropsPanelChevron({ direction }: { direction: "left" | "right" }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={direction === "left" ? "M14.5 5.5 8 12l6.5 6.5" : "m9.5 5.5 6.5 6.5-6.5 6.5"} />
+    </svg>
+  );
+}
+
+function PropsPanelCollapseButton({ onCollapse }: { onCollapse: () => void }) {
+  const label = `向右收起属性面板 (${PROPS_PANEL_SHORTCUT})`;
+  return (
+    <button
+      type="button"
+      className="props-panel-collapse"
+      title={label}
+      aria-label={label}
+      onClick={onCollapse}
+    >
+      <PropsPanelChevron direction="right" />
+    </button>
+  );
+}
+
+function PropsPanelExpandButton({ onExpand }: { onExpand: () => void }) {
+  const label = `向左展开属性面板 (${PROPS_PANEL_SHORTCUT})`;
+  return (
+    <button
+      type="button"
+      className="props-panel-expand"
+      title={label}
+      aria-label={label}
+      onClick={onExpand}
+    >
+      <PropsPanelChevron direction="left" />
+    </button>
+  );
 }
 
 export default function App(props: {
@@ -75,6 +207,29 @@ export default function App(props: {
   useEffect(() => {
     setImageParams(props.imageParams);
   }, [props.imageParams]);
+  const [propsPanelExpanded, setPropsPanelExpanded] = useState(false);
+  const [hasCanvasSelection, setHasCanvasSelection] = useState(false);
+  const propsPanelPrefRef = useRef<boolean | null>(
+    (() => {
+      try {
+        const stored = localStorage.getItem("excalidraw.propsPanelUserPref");
+        if (stored === null) {
+          return null;
+        }
+        return stored !== "0";
+      } catch {
+        return null;
+      }
+    })(),
+  );
+  const hadCanvasSelectionRef = useRef(false);
+  const [leftToolbarExpanded, setLeftToolbarExpanded] = useState(() => {
+    try {
+      return localStorage.getItem("excalidraw.leftToolbarExpanded") !== "0";
+    } catch {
+      return true;
+    }
+  });
   const pendingTextEditRef = useRef<{
     clientX: number;
     clientY: number;
@@ -293,24 +448,247 @@ export default function App(props: {
     });
   }, [excalidrawAPI]);
 
-  // Stock Excalidraw chrome (top horizontal toolbar + native footers). The GenAI
-  // webview's vertical left-rail CSS used position:fixed and broke beside EasyView's
-  // sidebar; keep custom tools/overlays but do not re-layout LayerUI islands.
+  const persistPropsPanelPref = (expanded: boolean) => {
+    propsPanelPrefRef.current = expanded;
+    try {
+      localStorage.setItem(
+        "excalidraw.propsPanelUserPref",
+        expanded ? "1" : "0",
+      );
+    } catch {
+      // ignore storage failures in restricted webviews
+    }
+  };
+
+  const collapsePropsPanel = () => {
+    setPropsPanelExpanded(false);
+    persistPropsPanelPref(false);
+  };
+
+  const expandPropsPanel = () => {
+    setPropsPanelExpanded(true);
+    persistPropsPanelPref(true);
+  };
+
+  const toggleLeftToolbar = () => {
+    setLeftToolbarExpanded((expanded) => !expanded);
+  };
+
+  const togglePropsPanel = () => {
+    if (hasCanvasSelection) {
+      if (propsPanelExpanded) {
+        collapsePropsPanel();
+      } else {
+        expandPropsPanel();
+      }
+      return;
+    }
+    // No selection: only remember preference for the next selection.
+    persistPropsPanelPref(!(propsPanelPrefRef.current ?? true));
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat) {
+        return;
+      }
+      // Only fire when the event target or focus is inside our wrapper.
+      const wrapper = wrapperRef.current;
+      const active = document.activeElement;
+      if (
+        wrapper &&
+        !(
+          (event.target instanceof Node && wrapper.contains(event.target)) ||
+          (active instanceof Node && wrapper.contains(active))
+        )
+      ) {
+        return;
+      }
+      // Option/Alt + 1/2 — left-hand friendly on Mac; ignore other modifiers.
+      if (
+        !event.altKey ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        isEditableKeyboardTarget(event.target)
+      ) {
+        return;
+      }
+
+      if (excalidrawAPI?.getAppState().editingTextElement) {
+        return;
+      }
+
+      if (event.code === "Digit1") {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleLeftToolbar();
+        return;
+      }
+
+      if (event.code === "Digit2") {
+        event.preventDefault();
+        event.stopPropagation();
+        togglePropsPanel();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [excalidrawAPI, hasCanvasSelection, propsPanelExpanded]);
+
+  useEffect(() => {
+    if (!excalidrawAPI) {
+      setHasCanvasSelection(false);
+      return;
+    }
+
+    const syncSelection = (
+      _elements: readonly unknown[],
+      appState: { selectedElementIds: Record<string, boolean> },
+    ) => {
+      const selected = Object.values(appState.selectedElementIds).some(Boolean);
+      setHasCanvasSelection(selected);
+
+      if (!selected) {
+        // Hide while empty, but keep the last expand/collapse preference.
+        setPropsPanelExpanded(false);
+        hadCanvasSelectionRef.current = false;
+        return;
+      }
+
+      // Transition into a selection: apply first-time default or remembered pref.
+      if (!hadCanvasSelectionRef.current) {
+        const pref = propsPanelPrefRef.current;
+        // No user preference yet → expand by default; otherwise restore last toggle.
+        setPropsPanelExpanded(pref === null ? true : pref);
+      }
+      hadCanvasSelectionRef.current = true;
+    };
+
+    syncSelection(
+      excalidrawAPI.getSceneElements(),
+      excalidrawAPI.getAppState(),
+    );
+    return excalidrawAPI.onChange(syncSelection);
+  }, [excalidrawAPI]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        "excalidraw.leftToolbarExpanded",
+        leftToolbarExpanded ? "1" : "0"
+      );
+    } catch {
+      // ignore storage failures in restricted webviews
+    }
+  }, [leftToolbarExpanded]);
+
+  // Prefer Excalidraw's Stack_vertical class over fighting horizontal grid with flex.
+  // Only apply the custom left rail while Excalidraw is in desktop UI; on the mobile
+  // breakpoint MobileMenu owns the toolbar/footer and our rail CSS would break it.
+  useEffect(() => {
+    let scheduled = false;
+
+    const applyVerticalToolbar = () => {
+      const root = wrapperRef.current;
+      if (!root) return;
+
+      const isMobileEditor = !!root.querySelector(".excalidraw--mobile");
+      root.classList.toggle("layout-custom--desktop-rail", !isMobileEditor);
+
+      // Do not tag .App-toolbar-container itself with Stack_* — that collapses its
+      // grid height to 0 while the Island still paints. Only flip inner stacks.
+      const stacks = root.querySelectorAll<HTMLElement>(
+        ".App-toolbar > .Stack_horizontal, .App-toolbar > .Stack_vertical"
+      );
+
+      if (isMobileEditor) {
+        // Restore native horizontal stacks for MobileMenu top/bottom bars.
+        stacks.forEach((el) => {
+          if (el.closest(".dropdown-menu")) return;
+          el.classList.remove("Stack_vertical");
+          el.classList.add("Stack_horizontal");
+          el.style.removeProperty("flex-direction");
+          el.style.removeProperty("align-items");
+          el.style.removeProperty("width");
+        });
+        return;
+      }
+
+      stacks.forEach((el) => {
+        if (el.closest(".dropdown-menu")) return;
+        el.classList.add("Stack_vertical");
+        el.classList.remove("Stack_horizontal");
+        el.style.removeProperty("flex-direction");
+        el.style.removeProperty("align-items");
+        el.style.removeProperty("width");
+      });
+
+    };
+
+    const scheduleApply = () => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        applyVerticalToolbar();
+      });
+    };
+
+    applyVerticalToolbar();
+    const wrapper = wrapperRef.current;
+    if (!wrapper) return;
+    const observer = new MutationObserver(scheduleApply);
+    observer.observe(wrapper, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    return () => observer.disconnect();
+  }, [excalidrawAPI]);
+
   return (
-    <div ref={wrapperRef} className="excalidraw-wrapper">
+    <div
+      ref={wrapperRef}
+      className={[
+        "excalidraw-wrapper",
+        "layout-custom",
+        // Default on: host forces desktop UI so the left rail stays valid at all widths.
+        "layout-custom--desktop-rail",
+        propsPanelExpanded ? "props-panel-expanded" : "props-panel-collapsed",
+        leftToolbarExpanded
+          ? "left-toolbar-expanded"
+          : "left-toolbar-collapsed",
+      ].join(" ")}
+    >
       <Excalidraw
         excalidrawAPI={(api) => setExcalidrawAPI(api)}
         customTools={CUSTOM_TOOLS}
-        renderSidePanelFooter={() => (
-          <ContainerMembershipInfo excalidrawAPI={excalidrawAPI} />
-        )}
+        renderToolbarControls={() =>
+          leftToolbarExpanded ? (
+            <LeftToolbarToggle
+              expanded
+              onToggle={() => setLeftToolbarExpanded(false)}
+            />
+          ) : null
+        }
+        renderSidePanelFooter={() =>
+          propsPanelExpanded ? (
+            <div className="props-panel-footer">
+              <ContainerMembershipInfo excalidrawAPI={excalidrawAPI} />
+              <PropsPanelCollapseButton onCollapse={collapsePropsPanel} />
+            </div>
+          ) : null
+        }
         UIOptions={{
           canvasActions: {
             loadScene: false,
             saveToActiveFile: false,
             toggleTheme: false,
           },
-          // Keep desktop LayerUI (top shapes island) even in a narrow preview pane.
+          // Local packages support this; published npm types do not.
           ...({ forceDesktopUI: true } as Record<string, unknown>),
         }}
         langCode={langCode}
@@ -340,6 +718,14 @@ export default function App(props: {
           }
         }}
       />
+      {!leftToolbarExpanded && (
+        <LeftToolbarExpandButton
+          onExpand={() => setLeftToolbarExpanded(true)}
+        />
+      )}
+      {!propsPanelExpanded && hasCanvasSelection && (
+        <PropsPanelExpandButton onExpand={expandPropsPanel} />
+      )}
       <TextBoxRichLayer excalidrawAPI={excalidrawAPI} />
       <ImageLightbox excalidrawAPI={excalidrawAPI} />
       <TableSidePanels excalidrawAPI={excalidrawAPI} />

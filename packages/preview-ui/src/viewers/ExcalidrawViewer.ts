@@ -30,14 +30,6 @@ function formatFromFileName(fileName: string): ExcalidrawPersistFormat {
   return 'json';
 }
 
-function mimeForFormat(format: ExcalidrawPersistFormat): string {
-  switch (format) {
-    case 'svg': return 'image/svg+xml';
-    case 'png': return 'image/png';
-    default: return 'application/json';
-  }
-}
-
 export function ExcalidrawViewer({ descriptor, host }: ExcalidrawViewerProps): React.ReactElement {
   if (!host?.writeBytes) {
     return h('div', { className: 'preview-viewer-message preview-viewer-error' },
@@ -65,7 +57,7 @@ function ExcalidrawEditorViewer({
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null);
   const { themeMode, themeDepth, cycleTheme, setThemeDepth, viewerVars } =
     useDocumentRouteTheme(descriptor.relativePath);
-  const { pinnedOpen, togglePinned } = useToolbarPinned();
+  const { togglePinned } = useToolbarPinned();
   const format = formatFromFileName(descriptor.fileName);
 
   // Load editor + bytes in parallel
@@ -144,56 +136,13 @@ function ExcalidrawEditorViewer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [bytes, host, loading, save]);
 
-  const exportAs = React.useCallback(async (exportFormat: ExcalidrawPersistFormat) => {
-    try {
-      const data = await editorRef.current?.save(exportFormat);
-      if (!data) throw new Error(tPreview('excalidraw.notReadyToSave'));
-      const ext = exportFormat === 'png' ? '.excalidraw.png' : '.excalidraw.svg';
-      const baseName = descriptor.fileName.replace(/\.excalidraw(\.(svg|png|json))?$/i, '');
-      const blob = new Blob([data.buffer as ArrayBuffer], { type: mimeForFormat(exportFormat) });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = baseName + ext;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 0);
-    } catch (reason) {
-      setSaveMessage(reason instanceof Error ? reason.message : tPreview('excalidraw.exportFailed'));
-    }
-  }, [descriptor.fileName]);
-
-  const documentActions = React.useMemo(() => (
-    h(React.Fragment, null,
-      h('button', {
-        type: 'button',
-        className: 'preview-chrome-btn preview-chrome-btn--icon',
-        title: tPreview('excalidraw.exportPng'),
-        'aria-label': tPreview('excalidraw.exportPng'),
-        disabled: !bytes || saving,
-        onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
-          event.stopPropagation();
-          void exportAs('png');
-        },
-      }, '↓PNG'),
-      h('button', {
-        type: 'button',
-        className: 'preview-chrome-btn preview-chrome-btn--icon',
-        title: tPreview('excalidraw.exportSvg'),
-        'aria-label': tPreview('excalidraw.exportSvg'),
-        disabled: !bytes || saving,
-        onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
-          event.stopPropagation();
-          void exportAs('svg');
-        },
-      }, '↓SVG'),
-    )
-  ), [bytes, exportAs, saving]);
-
   const excalidrawTheme: 'light' | 'dark' = themeMode === 'dark' ? 'dark' : 'light';
   const assetBaseUrl = assets.excalidrawAssetBaseUrl ?? '';
 
   if (error) return h(ViewerError, { error });
 
+  // GenAI original chrome: no EasyView top-right PNG/SVG/theme strip — export via
+  // Excalidraw's own menu; save still works via Mod+S / host requestHostSave.
   return h(DocumentRouteShell, {
     className: 'preview-excalidraw-editor',
     themeMode,
@@ -209,10 +158,10 @@ function ExcalidrawEditorViewer({
         setSaveMessage(reason instanceof Error && reason.message ? reason.message : tPreview('common.saveFailed'));
       });
     },
-    documentActions,
     onCycleTheme: cycleTheme,
     onDepthChange: setThemeDepth,
-    pinnedOpen,
+    embedChrome: true,
+    pinnedOpen: true,
     onTogglePinned: togglePinned,
   },
     loading || !EditorComp || !bytes

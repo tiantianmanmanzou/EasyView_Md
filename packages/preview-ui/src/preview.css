@@ -252,15 +252,25 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] .preview-root {
   --easyview-surface-bg: var(--file-viewer-bg, #ffffff);
 }
 
-/* Excalidraw owns its chrome; fill the pane and avoid host button bleed. */
+/* Excalidraw owns its chrome; fill the pane and avoid host button bleed.
+ * transform keeps GenAI fixed rail/footers pane-local (not window-fixed). */
 .preview-excalidraw-editor .excalidraw-wrapper {
   position: absolute;
   inset: 0;
   width: auto;
   height: auto;
+  transform: translateZ(0);
 }
 .preview-excalidraw-editor .excalidraw button {
   font: inherit;
+}
+
+/* Hide any leftover EasyView document chrome / expand dock over the canvas. */
+.preview-excalidraw-editor > .preview-document-route-actions,
+.preview-excalidraw-editor > .preview-shell-toolbar-actions,
+.preview-excalidraw-editor > .preview-toolbar-expand-dock,
+.preview-excalidraw-editor > .preview-toolbar-toggle {
+  display: none !important;
 }
 
 /*

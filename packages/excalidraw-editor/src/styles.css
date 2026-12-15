@@ -1,13 +1,14 @@
 .excalidraw-wrapper {
-  /* Positioning context for absolute chrome (toolbar rail / footers / props).
-   * Do NOT use position:fixed for those — in EasyView the editor sits beside a
-   * sidebar, so fixed anchors to the window and overlaps the explorer. */
+  /* transform makes position:fixed chrome resolve against this pane (not the
+   * window), so the GenAI rail can use the same top:50%/translateY(-50%) math
+   * without overlapping EasyView’s explorer. */
   position: relative;
   width: 100%;
   height: 100%;
   min-height: 0;
   overflow: hidden;
   isolation: isolate;
+  transform: translateZ(0);
 }
 
 .excalidraw-wrapper .excalidraw {
@@ -1069,25 +1070,26 @@
 
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar-container {
-  /* Pin under the top-left hamburger — do NOT center with top:50%/translateY(-50%)
-   * or a tall custom-tool rail scrolls off the top of the EasyView pane. */
-  position: absolute !important;
+  /* Same centering as GenAI/excalidraw; fixed is pane-local via wrapper transform. */
+  position: fixed !important;
   left: 10px !important;
-  top: 52px !important;
+  top: 50% !important;
   right: auto !important;
   bottom: auto !important;
-  transform: none !important;
+  transform: translateY(-50%) !important;
   z-index: 30 !important;
   width: max-content !important;
   max-width: none !important;
-  height: max-content !important;
-  max-height: calc(100% - 72px);
+  height: auto !important;
+  max-height: calc(100% - 24px) !important;
+  min-height: 0 !important;
   overflow-x: visible;
   overflow-y: auto;
   display: block !important;
 }
 
-/* Stack.Row on App-toolbar-container uses display:grid; force content sizing for the rail. */
+/* Stack.Row on App-toolbar-container uses display:grid; force content sizing for the rail.
+ * Do not set min-height:max-content — that defeats max-height and recenters off-screen. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar-container.Stack,
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
@@ -1097,8 +1099,9 @@
   display: block !important;
   grid-template-rows: none !important;
   grid-auto-rows: unset !important;
-  height: max-content !important;
-  min-height: max-content !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: calc(100% - 24px) !important;
 }
 
 
@@ -1168,7 +1171,7 @@
 /* Put the canvas menu at the upper-left edge in the desktop rail layout. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .layer-ui__main-menu {
-  position: absolute !important;
+  position: fixed !important;
   top: 10px !important;
   left: 10px !important;
   right: auto !important;
@@ -1670,24 +1673,39 @@
   overflow: visible !important;
 }
 
+/* Stock Excalidraw uses .App-menu_bottom { bottom: 1rem; padding: 0 1rem }.
+   Pull the whole footer bar flush to the pane edges for GenAI chrome. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .layer-ui__wrapper__footer.App-menu_bottom,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu_bottom {
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
 /* Zoom stays pinned to the lower-right canvas corner (native island size). */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .layer-ui__wrapper__footer-left {
-  position: absolute !important;
+  position: fixed !important;
   right: 0 !important;
   bottom: 0 !important;
   left: auto !important;
   z-index: 30 !important;
+  margin: 0 !important;
 }
 
 /* Undo/redo stay pinned to the absolute lower-left corner.
    Never shift them when the left toolbar opens. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .layer-ui__wrapper__footer-undo-redo {
-  position: absolute !important;
+  position: fixed !important;
   left: 0 !important;
   right: auto !important;
   bottom: 0 !important;
   z-index: 30 !important;
+  margin: 0 !important;
   pointer-events: var(--ui-pointerEvents, auto) !important;
 }

@@ -449,6 +449,38 @@ describe('VersionGuardPanel', () => {
       panel.dispose();
     } finally { vi.useRealTimers(); }
   });
+  it('offers Local Path, Local Path and Branch, and Remote URL on repository title rows', async () => {
+    const guard = client(); const base = guard.request;
+    guard.request = vi.fn(async (request: GuardRequest) => {
+      if (request.method === 'remoteUrl') { guard.calls.push(request); return 'https://github.com/acme/repo.git'; }
+      if (request.method === 'copyText') { guard.calls.push(request); return true; }
+      return base(request);
+    });
+    const panel = new VersionGuardPanel({ client: guard }); document.body.append(panel.element);
+    panel.setVisible(true); for (let i = 0; i < 5; i++) await flush();
+    const title = panel.element.querySelector<HTMLElement>('.guard-repo-title')!;
+    title.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    const menu = () => document.body.querySelector<HTMLElement>('.guard-context-menu');
+    const items = () => [...menu()!.querySelectorAll<HTMLButtonElement>('button')];
+    expect(items().map(button => button.textContent)).toEqual(['复制本地路径', '复制本地路径+分支', '复制仓库地址']);
+    expect(items().every(button => !button.disabled)).toBe(true);
+
+    items().find(button => button.textContent === '复制本地路径')!.click(); for (let i = 0; i < 3; i++) await flush();
+    expect(guard.calls.filter(call => call.method === 'copyText').at(-1)).toMatchObject({ method: 'copyText', text: '/repo' });
+
+    title.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    items().find(button => button.textContent === '复制本地路径+分支')!.click(); for (let i = 0; i < 3; i++) await flush();
+    expect(guard.calls.filter(call => call.method === 'copyText').at(-1)).toMatchObject({ method: 'copyText', text: '/repo (main)' });
+
+    title.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    items().find(button => button.textContent === '复制仓库地址')!.click(); for (let i = 0; i < 3; i++) await flush();
+    expect(guard.calls).toContainEqual({ method: 'remoteUrl', repository: '/repo', branch: 'refs/heads/main' });
+    expect(guard.calls.filter(call => call.method === 'copyText').at(-1)).toMatchObject({
+      method: 'copyText',
+      text: 'https://github.com/acme/repo.git',
+    });
+    panel.dispose();
+  });
   it('offers Copy Name, Local Path, and Remote URL on branch picker rows', async () => {
     const guard = client(); const base = guard.request;
     guard.request = vi.fn(async (request: GuardRequest) => {

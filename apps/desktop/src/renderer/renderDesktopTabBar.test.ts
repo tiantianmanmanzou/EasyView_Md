@@ -123,6 +123,44 @@ it('shows a pin button on pinned tabs that unpins instead of closing', () => {
   expect(handlers.onClose).toHaveBeenCalledWith('b');
 });
 
+it('scrolls the active tab only when it is clipped by the row', () => {
+  const tabs = [
+    { id: 'a', kind: 'preview', relativePath: 'a.md', fileName: 'a.md' },
+    { id: 'b', kind: 'preview', relativePath: 'b.md', fileName: 'b.md' },
+    { id: 'c', kind: 'preview', relativePath: 'c.md', fileName: 'c.md' },
+  ] as unknown as DesktopTab[];
+  const handlers = { onActivate: vi.fn(), onClose: vi.fn(), onContextMenu: vi.fn(), onUnpin: vi.fn() };
+  const container = document.createElement('div');
+  document.body.append(container);
+  const scrollIntoView = vi.fn();
+  const proto = HTMLElement.prototype as HTMLElement & { scrollIntoView: typeof scrollIntoView };
+  const previous = proto.scrollIntoView;
+  proto.scrollIntoView = scrollIntoView;
+  const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains('desktop-tab-row')) {
+      return { width: 300, height: 35, top: 0, left: 0, right: 300, bottom: 35, x: 0, y: 0, toJSON() {} } as DOMRect;
+    }
+    if (this.classList.contains('desktop-tab') && this.dataset.tabId === 'c') {
+      return { width: 120, height: 35, top: 0, left: 280, right: 400, bottom: 35, x: 280, y: 0, toJSON() {} } as DOMRect;
+    }
+    if (this.classList.contains('desktop-tab')) {
+      return { width: 120, height: 35, top: 0, left: 0, right: 120, bottom: 35, x: 0, y: 0, toJSON() {} } as DOMRect;
+    }
+    return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
+  });
+  try {
+    renderDesktopTabBar(container, tabs, 'a', handlers);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    renderDesktopTabBar(container, tabs, 'c', handlers);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  } finally {
+    proto.scrollIntoView = previous;
+    rectSpy.mockRestore();
+    container.remove();
+  }
+});
+
 it('scrolls overflowing tabs sideways with a vertical wheel and binds only once', () => {
   const tabs = [{ id: 'a', kind: 'preview', relativePath: 'a.pdf', fileName: 'a.pdf' }] as unknown as DesktopTab[];
   const handlers = { onActivate: vi.fn(), onClose: vi.fn(), onContextMenu: vi.fn(), onUnpin: vi.fn() };

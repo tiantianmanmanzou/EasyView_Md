@@ -344,6 +344,11 @@ export class VersionGuardPanel {
         this.persist(); this.render(); if (!expanded || this.ui.selected === repo.id) void this.loadStatus(repo.id);
       };
       row.onclick = toggle; row.onkeydown = event => { if (event.target === row && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); toggle(); } };
+      row.addEventListener('contextmenu', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.openRepoMenu(event.clientX, event.clientY, repo);
+      });
       const twisty = document.createElement('span'); twisty.className = 'guard-twisty'; twisty.innerHTML = expanded ? ICONS.chevronDown : ICONS.chevronRight;
       const name = document.createElement('span'); name.className = 'guard-repo-name'; name.textContent = repo.name;
       row.append(twisty, name);
@@ -630,6 +635,17 @@ export class VersionGuardPanel {
       null,
       { label: tGuard('copyPath'), shortcut: mac ? '⌥⌘C' : 'Ctrl+Alt+C', run: () => this.entryRequest('copyPath', entry) },
       { label: tGuard('copyRelativePath'), shortcut: mac ? '⇧⌥⌘C' : 'Ctrl+Shift+Alt+C', run: () => this.entryRequest('copyRelativePath', entry) },
+    ]);
+  }
+  /** Repository title row: local root, local root with current branch, or remote URL. */
+  private openRepoMenu(x: number, y: number, repo: GuardRepository): void {
+    const status = this.statuses.get(repo.id);
+    const branchLabel = status ? (status.branch === '(detached)' ? status.head.slice(0, 7) : status.branch) : '';
+    const ref = !status ? 'HEAD' : status.branch === '(detached)' ? 'HEAD' : `refs/heads/${status.branch}`;
+    this.openMenu(x, y, [
+      { label: tGuard('copyLocalPath'), run: () => this.copyText(repo.rootPath) },
+      { label: tGuard('copyLocalPathWithBranch'), disabled: !status, run: () => this.copyText(`${repo.rootPath} (${branchLabel})`) },
+      { label: tGuard('copyRemoteUrl'), disabled: !status, run: async () => this.copyText(await this.options.client.request({ method: 'remoteUrl', repository: repo.id, branch: ref }) as string) },
     ]);
   }
   /** Branch picker: copy the short name, the repository's local root, or its remote URL. */

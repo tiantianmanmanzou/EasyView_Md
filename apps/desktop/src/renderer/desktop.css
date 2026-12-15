@@ -560,20 +560,45 @@ body.desktop-split-resizing[data-split-resize="vertical"] * { cursor: row-resize
   overflow: hidden;
 }
 .desktop-editor-session[hidden] { display: none !important; }
-#desktop-tab-bar, .desktop-tab-bar { box-sizing: border-box; -webkit-app-region: drag; display: flex; flex-direction: column; min-width: 0; flex: 0 0 auto; overflow: hidden; border-bottom: 1px solid var(--vscode-panel-border); background: var(--vscode-editorWidget-background); }
+#desktop-tab-bar, .desktop-tab-bar {
+  box-sizing: border-box; -webkit-app-region: drag; display: flex; flex-direction: column; min-width: 0; flex: 0 0 auto; overflow: hidden;
+  border-bottom: 1px solid var(--vscode-panel-border); background: var(--vscode-editorWidget-background);
+  /* Same accent stack as outline / welcome / TOC — follows the product theme picker. */
+  --desktop-tab-accent: var(--mdpre-accent, var(--vscode-focusBorder));
+  --desktop-tab-accent-soft: var(--mdpre-accent-soft, color-mix(in srgb, var(--desktop-tab-accent) 14%, transparent));
+}
 #desktop-tab-bar[hidden], .desktop-tab-bar[hidden] { display: none !important; }
 /* Each strip is one chrome-height row; only the top one shares space with the window/panel controls. */
-.desktop-tab-row { box-sizing: border-box; -webkit-app-region: drag; display: flex; min-width: 0; height: var(--desktop-chrome-height); flex: 0 0 var(--desktop-chrome-height); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.desktop-tab-row {
+  box-sizing: border-box; -webkit-app-region: drag; display: flex; min-width: 0;
+  height: var(--desktop-chrome-height); flex: 0 0 var(--desktop-chrome-height);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
 .desktop-tab-row::-webkit-scrollbar { display: none; }
-.desktop-tab-row:first-child { padding-left: var(--chrome-leading-space, 0px); padding-right: var(--chrome-trailing-space, 0px); scroll-padding-inline: var(--chrome-leading-space, 0px) var(--chrome-trailing-space, 0px); }
+.desktop-tab-row:first-child {
+  padding-left: var(--chrome-leading-space, 0px);
+  padding-right: var(--chrome-trailing-space, 0px);
+  scroll-padding-inline: var(--chrome-leading-space, 0px) var(--chrome-trailing-space, 0px);
+}
 /* Sits inside the chrome-height row so it lines up with the shared #desktop-root::after edge. */
 .desktop-tab-row-pinned:not(:last-child) { border-bottom: 1px solid var(--vscode-panel-border); }
 .desktop-tab { -webkit-app-region: no-drag; position: relative; display: flex; min-width: 120px; max-width: 240px; flex: 0 0 auto; border-right: 1px solid var(--vscode-panel-border); color: var(--vscode-editorWidget-foreground); background: var(--vscode-editorWidget-background); cursor: grab; }
+/* Dim idle tabs so the active one reads first; hover restores enough contrast to aim. */
+.desktop-tab:not(.active) { opacity: .48; }
+.desktop-tab:not(.active):hover { opacity: .85; }
 body.tab-split-dragging .desktop-tab { cursor: grabbing; }
 body.tab-tear-off .dock-ghost-tab { outline: 1px solid color-mix(in srgb, var(--ev-accent, #3794ff) 70%, transparent); }
 .desktop-tab.is-dragging-source { opacity: .35; }
 .tab-split-overlay .dock-zone[data-direction] { min-width: 48px; min-height: 48px; }
-.desktop-tab.active { max-width: none; color: var(--vscode-editor-foreground); background: var(--vscode-editor-background); box-shadow: inset 0 2px 0 var(--mdpre-accent, var(--vscode-focusBorder)); }
+.desktop-tab.active {
+  min-width: 168px; max-width: none; font-weight: 500;
+  /* Label/icon stay on the theme foreground; only chrome (bar / border / soft fill) uses accent. */
+  color: var(--vscode-editor-foreground);
+  background: color-mix(in srgb, var(--desktop-tab-accent-soft) 70%, var(--vscode-editor-background));
+  box-shadow:
+    inset 0 2px 0 var(--desktop-tab-accent),
+    inset 0 0 0 1px color-mix(in srgb, var(--desktop-tab-accent) 32%, transparent);
+}
 .desktop-tab.active .desktop-tab-label { flex-shrink: 0; overflow: visible; text-overflow: clip; }
 .desktop-tab-activate { display: flex; min-width: 0; flex: 1; align-items: center; gap: 7px; border: 0; padding: 0 6px 0 10px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .desktop-tab-icon { display: inline-flex; width: 16px; height: 16px; flex: 0 0 16px; align-items: center; justify-content: center; line-height: 0; }

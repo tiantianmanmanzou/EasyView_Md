@@ -81,6 +81,25 @@ function showTabTooltip(button: HTMLElement, name: string, path: string): void {
   tooltip.style.top = `${Math.max(8, Math.min(anchor.bottom + 6, window.innerHeight - bounds.height - 8))}px`;
 }
 
+/** True when the tab's full width is already inside the row's visible scrollport. */
+function isTabFullyVisible(tab: HTMLElement, row: HTMLElement): boolean {
+  const tabRect = tab.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  const style = row.ownerDocument.defaultView?.getComputedStyle(row);
+  const padL = Number.parseFloat(style?.paddingLeft ?? '0') || 0;
+  const padR = Number.parseFloat(style?.paddingRight ?? '0') || 0;
+  const left = rowRect.left + padL;
+  const right = rowRect.right - padR;
+  return tabRect.left >= left - 1 && tabRect.right <= right + 1;
+}
+
+/** Scroll only when the active tab is clipped — nearest keeps the strip from jumping on every switch. */
+function ensureActiveTabVisible(tab: HTMLElement): void {
+  const row = tab.closest<HTMLElement>('.desktop-tab-row');
+  if (!row || isTabFullyVisible(tab, row)) return;
+  tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
 /** The scrollbar is hidden, so a vertical mouse wheel scrolls the tabs sideways. */
 function bindWheelScroll(container: HTMLElement): void {
   if (wheelScrollBound.has(container)) return;
@@ -218,5 +237,5 @@ export function renderDesktopTabBar(
     (tab.pinned ? rows.pinned : rows.regular).appendChild(item);
   }
   const active = container.querySelector<HTMLElement>('.desktop-tab.active');
-  active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  if (active) ensureActiveTabVisible(active);
 }

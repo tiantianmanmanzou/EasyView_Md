@@ -34,12 +34,13 @@ function createView(order: 'slash-first' | 'smart-first'): EditorView {
 }
 
 function pressEnter(view: EditorView): boolean | undefined {
-  return view.someProp('handleKeyDown', (f) => f(view, new KeyboardEvent('keydown', {
+  const handled = view.someProp('handleKeyDown', (f) => f(view, new KeyboardEvent('keydown', {
     key: 'Enter',
     code: 'Enter',
     bubbles: true,
     cancelable: true,
   })));
+  return handled === true ? true : handled === false ? false : undefined;
 }
 
 describe('slash menu Enter vs SmartText splitBlock', () => {

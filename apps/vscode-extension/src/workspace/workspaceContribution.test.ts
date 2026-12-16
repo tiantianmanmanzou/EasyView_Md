@@ -48,6 +48,7 @@ describe('workspace explorer contribution', () => {
       'easyviewMd.workspace.copyRelativePath',
       'easyviewMd.workspace.rename',
       'easyviewMd.workspace.delete',
+      'easyviewMd.workspace.deleteDirect',
       'easyviewMd.workspace.expandAll',
       'easyviewMd.workspace.collapseAll',
     ]) {
@@ -80,12 +81,21 @@ describe('workspace explorer contribution', () => {
     expect(titleMenus.find(({ command }) => command === 'easyviewMd.workspace.collapseAll')?.when)
       .toContain('easyviewMd.workspace.hasExpanded');
 
+    const deleteDirectBindings = manifest.contributes.keybindings?.filter(
+      ({ command }) => command === 'easyviewMd.workspace.deleteDirect',
+    ) ?? [];
+    expect(deleteDirectBindings.map(({ key }) => key).sort()).toEqual(['cmd+backspace', 'delete', 'delete']);
+    expect(deleteDirectBindings.every(({ when }) => when?.includes('focusedView == easyviewMd.workspaceFiles'))).toBe(true);
+    expect(deleteDirectBindings.every(({ when }) => when?.includes('easyviewMd.workspaceFiles.entrySelected'))).toBe(true);
+    expect(deleteDirectBindings.every(({ when }) => when?.includes('!easyviewMd.workspaceFiles.inputFocus'))).toBe(true);
+
     const deleteBindings = manifest.contributes.keybindings?.filter(
       ({ command }) => command === 'easyviewMd.workspace.delete',
     ) ?? [];
-    expect(deleteBindings).toHaveLength(3);
+    expect(deleteBindings.map(({ key }) => key).sort()).toEqual(['shift+cmd+backspace', 'shift+delete', 'shift+delete']);
     expect(deleteBindings.every(({ when }) => when?.includes('focusedView == easyviewMd.workspaceFiles'))).toBe(true);
     expect(deleteBindings.every(({ when }) => when?.includes('easyviewMd.workspaceFiles.entrySelected'))).toBe(true);
+    expect(deleteBindings.every(({ when }) => when?.includes('!easyviewMd.workspaceFiles.inputFocus'))).toBe(true);
 
     const renameBindings = manifest.contributes.keybindings?.filter(
       ({ command }) => command === 'easyviewMd.workspace.rename',
@@ -95,7 +105,6 @@ describe('workspace explorer contribution', () => {
     expect(renameBindings.every(({ when }) => when?.includes('easyviewMd.workspaceFiles.entrySelected'))).toBe(true);
     expect(renameBindings.every(({ when }) => when?.includes('!inputFocus'))).toBe(true);
     expect(renameBindings.every(({ when }) => when?.includes('!easyviewMd.workspaceFiles.inputFocus'))).toBe(true);
-    expect(deleteBindings.every(({ when }) => when?.includes('!easyviewMd.workspaceFiles.inputFocus'))).toBe(true);
   });
 
   it('gives expand, collapse and settings buttons custom icons whose light and dark files exist', () => {

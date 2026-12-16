@@ -193,7 +193,8 @@ function fileTools(rootPath: string, activeDocument?: ActiveAgentDocument): Tool
         baselineId: z.string().min(1).describe(tAi('tools.applyPatch.baselineId')),
         patches: z.array(z.object({
           description: z.string().min(1).describe(tAi('tools.applyPatch.patchDescription')),
-          expectedText: z.string().min(1).describe(tAi('tools.applyPatch.expectedText')),
+          // Empty string is allowed only when the baseline file itself is empty (whole-file write).
+          expectedText: z.string().describe(tAi('tools.applyPatch.expectedText')),
           replacement: z.string().describe(tAi('tools.applyPatch.replacement')),
         })).min(1),
       }),
@@ -221,7 +222,18 @@ function fileTools(rootPath: string, activeDocument?: ActiveAgentDocument): Tool
       execute: async ({ path: relativePath, content }): Promise<{ path: string; bytes: number }> => {
         assertContentSize(content);
         const filePath = await resolveCreationPath(rootPath, relativePath);
-        await fs.writeFile(filePath, content, { encoding: 'utf8', flag: 'wx' });
+        try {
+          // wx: create only when absent. Empty placeholder files are overwritten below.
+          await fs.writeFile(filePath, content, { encoding: 'utf8', flag: 'wx' });
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code !== 'EEXIST') throw error;
+          const stat = await fs.lstat(filePath);
+          if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 0) {
+            throw new Error(tAi('tools.createFile.alreadyExists'));
+          }
+          await writeFileAtomically(filePath, content);
+        }
         return { path: ensureRelativePath(relativePath), bytes: Buffer.byteLength(content, 'utf8') };
       },
     }),

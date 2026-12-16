@@ -111,6 +111,12 @@ export interface EasyViewEditorOptions {
   uiMode?: 'standard' | 'desktop';
   outlinePosition?: 'left' | 'right';
   aiChatContainer?: HTMLElement | null;
+  /**
+   * `host` — the shell owns the AI panel (desktop). This editor only mirrors chrome
+   * state and exposes document accessors; it does not mount its own chat UI.
+   * `editor` — the default: each editor instance mounts and owns its AI panel.
+   */
+  aiChatOwnership?: 'editor' | 'host';
   /** DOM subtree owned by this editor instance. Defaults to the current document. */
   root?: EasyViewEditorRoot;
   /** Product appearance owned by the host; omitted for a standalone webview. */
@@ -146,6 +152,11 @@ export interface EasyViewEditorInstance {
   setOutlineVisible(visible: boolean): void;
   setAiChatVisible(visible: boolean): void;
   addWorkspaceFileRefs(relativePaths: string[]): void;
+  /** Current markdown body for a host-owned AI panel (Agent edits). */
+  getDocumentContent(): string;
+  getDocumentFilePath(): string;
+  getDocumentFileName(): string;
+  applyDocumentEdit(content: string): void | Promise<void>;
   getUiState(): EasyViewEditorUiState;
   subscribeUiState(listener: (state: EasyViewEditorUiState) => void): { unsubscribe(): void };
   setOutlineWidth(width: number): void;
@@ -160,7 +171,7 @@ export interface EasyViewEditorInstance {
 }
 
 /** Creates one editor instance for the current document/page. */
-export function createEasyViewEditor({ host, initialMessage, hostActions = {}, uiMode = 'standard', outlinePosition = 'left', aiChatContainer = null, root = document, appearance }: EasyViewEditorOptions): EasyViewEditorInstance {
+export function createEasyViewEditor({ host, initialMessage, hostActions = {}, uiMode = 'standard', outlinePosition = 'left', aiChatContainer = null, aiChatOwnership = 'editor', root = document, appearance }: EasyViewEditorOptions): EasyViewEditorInstance {
   const dom = createEditorDomContext(root);
 
   if (host.capabilities.sourceMode === 'native' && !hostActions.openSourceDocument) {
@@ -211,6 +222,10 @@ let pendingAiChatVisible = false;
 let isAiChatOpen = (): boolean => pendingAiChatVisible;
 let setAiChatVisibleImpl: (visible: boolean) => void = (visible) => { pendingAiChatVisible = visible; };
 let addWorkspaceFileRefsImpl: (relativePaths: string[]) => void = () => undefined;
+let getDocumentContentImpl: () => string = () => currentContent;
+let getDocumentFilePathImpl: () => string = () => currentFilePath;
+let getDocumentFileNameImpl: () => string = () => currentFilePath.split('/').pop() || '';
+let applyDocumentEditImpl: (content: string) => void | Promise<void> = () => undefined;
   const getUiState = (): EasyViewEditorUiState => ({
   sourceMode: isSourceMode,
   outlineVisible: isTocVisible,
@@ -1573,6 +1588,9 @@ function initEditor() {
     new ListsExtension(),
     // Before SmartText: its Enter must see `---` before the base splitBlock does.
     new HorizontalRuleExtension(),
+    // Before SmartText: Enter must confirm the open slash menu instead of splitBlock
+    // (which left a lone "/" and an empty paragraph with the placeholder).
+    new SlashMenuExtension(),
     new SmartTextExtension(),
     new MarksExtension(),
     new HeadingExtension({
@@ -1602,7 +1620,6 @@ function initEditor() {
     new VideoAudioExtension(),
     new EmojiExtension(),
     new BlockDragExtension(),
-    new SlashMenuExtension(),
     new FindReplaceExtension(),
     new BlockEdgeCursorExtension(),
     new InlineCursorExtension(),
@@ -1950,53 +1967,94 @@ function initEditor() {
     stickyNote = createNoopStickyNote();
   }
 
-  const aiChatPanel = createLazyAiChatPanel({
-    postMessage: (msg) => host.postMessage(msg),
-    container: aiChatContainer,
-    getDocumentContent: () => (isSourceMode && sourceEditor
-        ? stripSettingsComment(sourceEditor.getContent())
-        : currentContent || editor.getMarkdown()),
-    getFilePath: () => currentFilePath,
-    getFileName: () => currentFilePath.split('/').pop() || '',
-    applyDocumentEdit: async (content) => {
-      currentContent = content;
-      if (isSourceMode && sourceEditor) {
-        sourceEditor.setContent(content, { addToHistory: true });
-        updateTocStatusBar();
-      } else {
-        // externalChange meta lights up AiChangesExtension highlights;
-        // addToHistory makes the whole AI edit a single undo step.
-        editor.setContent(content, false, { externalChange: true, addToHistory: true, scrollIntoView: false });
-        updateTocStatusBar();
-      }
-      postEdit(content);
-      await editorSync?.whenSynced();
-    },
-    copyText: (text, successMessage) => {
-      void copyTextToClipboard(text, successMessage ?? tEditorCore('copied'));
-    },
-    onVisibilityChange: (visible) => {
-      fileHeader.syncAiChatState(visible);
-      dom.eventTarget.dispatchEvent(new CustomEvent('easyview-ai-chat-visibility-change', { detail: visible }));
-      notifyUiState();
-    },
-  });
-  aiChatPanel.setSuspended(!documentActive);
-  if (pendingAiChatVisible && host.capabilities.aiChat) aiChatPanel.open();
-  isAiChatOpen = () => aiChatPanel.isOpen();
+  const readDocumentContent = (): string => (isSourceMode && sourceEditor
+    ? stripSettingsComment(sourceEditor.getContent())
+    : currentContent || editor.getMarkdown());
+  const readDocumentFilePath = (): string => currentFilePath;
+  const readDocumentFileName = (): string => currentFilePath.split('/').pop() || '';
+  const writeDocumentContent = async (content: string): Promise<void> => {
+    currentContent = content;
+    if (isSourceMode && sourceEditor) {
+      sourceEditor.setContent(content, { addToHistory: true });
+      updateTocStatusBar();
+    } else {
+      // externalChange meta lights up AiChangesExtension highlights;
+      // addToHistory makes the whole AI edit a single undo step.
+      editor.setContent(content, false, { externalChange: true, addToHistory: true, scrollIntoView: false });
+      updateTocStatusBar();
+    }
+    postEdit(content);
+    await editorSync?.whenSynced();
+  };
+  getDocumentContentImpl = readDocumentContent;
+  getDocumentFilePathImpl = readDocumentFilePath;
+  getDocumentFileNameImpl = readDocumentFileName;
+  applyDocumentEditImpl = writeDocumentContent;
+
+  let hostAiChatOpen = pendingAiChatVisible;
+  const aiChatPanel = aiChatOwnership === 'host'
+    ? {
+      toggle: () => { hostActions.toggleAiChat?.(); },
+      open: () => { hostActions.setAiChatVisible?.(true); },
+      close: () => { hostActions.setAiChatVisible?.(false); },
+      isOpen: () => hostAiChatOpen,
+      setFilePath: () => undefined,
+      setDocumentContextAvailable: () => undefined,
+      setSuspended: () => undefined,
+      addWorkspaceFileRefs: (relativePaths: string[]) => {
+        hostActions.addWorkspaceFileRefs?.(relativePaths);
+      },
+      handleMessage: () => false,
+      destroy: () => undefined,
+    }
+    : createLazyAiChatPanel({
+      postMessage: (msg) => host.postMessage(msg),
+      container: aiChatContainer,
+      getDocumentContent: readDocumentContent,
+      getFilePath: readDocumentFilePath,
+      getFileName: readDocumentFileName,
+      applyDocumentEdit: writeDocumentContent,
+      copyText: (text, successMessage) => {
+        void copyTextToClipboard(text, successMessage ?? tEditorCore('copied'));
+      },
+      onVisibilityChange: (visible) => {
+        fileHeader.syncAiChatState(visible);
+        dom.eventTarget.dispatchEvent(new CustomEvent('easyview-ai-chat-visibility-change', { detail: visible }));
+        notifyUiState();
+      },
+    });
+  if (aiChatOwnership !== 'host') {
+    aiChatPanel.setSuspended(!documentActive);
+    if (pendingAiChatVisible && host.capabilities.aiChat) aiChatPanel.open();
+  } else if (pendingAiChatVisible) {
+    fileHeader.syncAiChatState(true);
+  }
+  isAiChatOpen = () => (aiChatOwnership === 'host' ? hostAiChatOpen : aiChatPanel.isOpen());
   setAiChatVisibleImpl = (visible) => {
-    if (!host.capabilities.aiChat || aiChatPanel.isOpen() === visible) return;
+    if (!host.capabilities.aiChat) return;
+    if (aiChatOwnership === 'host') {
+      if (hostAiChatOpen === visible) return;
+      hostAiChatOpen = visible;
+      fileHeader.syncAiChatState(visible);
+      notifyUiState();
+      return;
+    }
+    if (aiChatPanel.isOpen() === visible) return;
     if (visible) aiChatPanel.open(); else aiChatPanel.close();
     notifyUiState();
   };
   addWorkspaceFileRefsImpl = (relativePaths) => {
     if (!host.capabilities.aiChat) return;
+    if (aiChatOwnership === 'host') {
+      hostActions.addWorkspaceFileRefs?.(relativePaths);
+      return;
+    }
     setAiChatVisibleImpl(true);
     aiChatPanel.addWorkspaceFileRefs(relativePaths);
   };
   setDocumentActiveImpl = (active) => {
     documentActive = active;
-    aiChatPanel.setSuspended(!active);
+    if (aiChatOwnership !== 'host') aiChatPanel.setSuspended(!active);
   };
 
   let previousTocClickHandler: typeof toc.sourceClickHandler = null;
@@ -3036,6 +3094,10 @@ function initEditor() {
     setOutlineVisible: (visible: boolean) => setOutlineVisibleImpl(visible),
     setAiChatVisible: (visible: boolean) => setAiChatVisibleImpl(visible),
     addWorkspaceFileRefs: (relativePaths: string[]) => addWorkspaceFileRefsImpl(relativePaths),
+    getDocumentContent: () => getDocumentContentImpl(),
+    getDocumentFilePath: () => getDocumentFilePathImpl(),
+    getDocumentFileName: () => getDocumentFileNameImpl(),
+    applyDocumentEdit: (content: string) => applyDocumentEditImpl(content),
     getUiState,
     subscribeUiState: (listener: (state: EasyViewEditorUiState) => void) => {
       uiStateListeners.add(listener);
@@ -3132,6 +3194,10 @@ function initEditor() {
     setOutlineVisible: (visible: boolean) => setOutlineVisibleImpl(visible),
     setAiChatVisible: (visible: boolean) => setAiChatVisibleImpl(visible),
     addWorkspaceFileRefs: (relativePaths: string[]) => addWorkspaceFileRefsImpl(relativePaths),
+    getDocumentContent: () => getDocumentContentImpl(),
+    getDocumentFilePath: () => getDocumentFilePathImpl(),
+    getDocumentFileName: () => getDocumentFileNameImpl(),
+    applyDocumentEdit: (content: string) => applyDocumentEditImpl(content),
     getUiState,
     subscribeUiState: (listener: (state: EasyViewEditorUiState) => void) => {
       uiStateListeners.add(listener);

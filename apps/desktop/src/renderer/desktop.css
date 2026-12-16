@@ -896,7 +896,7 @@ body.tab-tear-off .dock-ghost-tab { outline: 1px solid color-mix(in srgb, var(--
   transform: scale(1.08);
 }
 .workspace-create-row { height: calc(26px + var(--workspace-font-offset, 0px) * 1.25); display: flex; align-items: center; gap: 4px; }
-.workspace-create-row input { flex: 1; min-width: 0; width: auto; box-sizing: border-box; padding: 1px 3px; color: var(--easyview-preview-text-color); background: var(--vscode-input-background); border: 1px solid var(--vscode-focusBorder); border-radius: 3px; font: inherit; }
+.workspace-create-row input { flex: 1; min-width: 0; width: auto; box-sizing: border-box; padding: 1px 3px; color: var(--easyview-preview-text-color); background: var(--vscode-input-background); border: none; border-radius: 2px; outline: none; font: inherit; }
 .workspace-empty { margin: 16px; padding: 8px 10px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; color: inherit; background: transparent; cursor: pointer; }
 .workspace-resizer { position: absolute; z-index: 8; top: 0; right: -3px; width: 6px; height: 100%; cursor: col-resize; }
 .toc-sidebar-right { border-right: 0 !important; border-left: 1px solid var(--vscode-panel-border); }
@@ -916,6 +916,7 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] #file-preview-root { 
   background: var(--easyview-list-selection-background);
 }
 .workspace-entry:focus-within { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.workspace-entry:focus-within:has(.workspace-rename-input) { outline: none; }
 .workspace-tree.workspace-icon-view { padding: 0; }
 .workspace-icon-content { min-height: 100%; }
 .workspace-icon-navigation {
@@ -1018,7 +1019,11 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] #file-preview-root { 
 }
 .workspace-icon-grid .workspace-create-row input { width: 100%; flex: none; font-size: calc(11px + var(--workspace-font-offset, 0px)); text-align: center; }
 .workspace-icon-empty { grid-column: 1 / -1; margin: 12px 4px; color: var(--vscode-descriptionForeground, #999); font-size: 12px; }
-.workspace-rename-input { min-width: 0; width: 100%; box-sizing: border-box; border: 1px solid var(--vscode-focusBorder); padding: 1px 3px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); font: inherit; }.workspace-entry-name > .workspace-rename-input { flex: 1; }
+.workspace-rename-input { min-width: 0; width: 100%; box-sizing: border-box; border: none; border-radius: 2px; outline: none; padding: 1px 3px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); font: inherit; }
+/* Rename: grow past max-content so the field fills the row instead of hugging the text. */
+.workspace-entry-name:has(.workspace-rename-input) { flex: 1; min-width: 0; width: auto; }
+.workspace-entry:has(.workspace-rename-input) .workspace-entry-timestamps { display: none; }
+.workspace-entry-name > .workspace-rename-input { flex: 1; min-width: 0; }
 
 .desktop-history-only .ai-changes-toast { display: none !important; }
 

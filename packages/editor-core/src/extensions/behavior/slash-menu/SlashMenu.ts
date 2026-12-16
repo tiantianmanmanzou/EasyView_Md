@@ -25,6 +25,8 @@ class SlashMenuView {
   private _parentStart = -1;
   private _parentEnd = -1;
   private view: EditorView;
+  /** True while a capture-phase document keydown listener is attached. */
+  private listeningKeys = false;
 
   constructor(view: EditorView, items: SlashMenuItem[]) {
     this.view = view;
@@ -49,12 +51,36 @@ class SlashMenuView {
     this.render();
     this.position();
     this.el.style.display = '';
+    this.attachKeyListener();
   }
 
   close() {
     this._isOpen = false;
     this.el.style.display = 'none';
     this._triggerPos = -1;
+    this.detachKeyListener();
+  }
+
+  /**
+   * Capture-phase document listener so ↑/↓/Enter work in VS Code webviews and
+   * win over earlier ProseMirror plugins (KeyboardOverrides ArrowUp, SmartText Enter).
+   * Same pattern as SlashMenuHeadingPicker.
+   */
+  private readonly onDocumentKeyDown = (event: KeyboardEvent): void => {
+    if (!this.handleKeyDown(event)) return;
+    event.stopImmediatePropagation();
+  };
+
+  private attachKeyListener(): void {
+    if (this.listeningKeys) return;
+    document.addEventListener('keydown', this.onDocumentKeyDown, true);
+    this.listeningKeys = true;
+  }
+
+  private detachKeyListener(): void {
+    if (!this.listeningKeys) return;
+    document.removeEventListener('keydown', this.onDocumentKeyDown, true);
+    this.listeningKeys = false;
   }
 
   handleKeyDown(event: KeyboardEvent): boolean {
@@ -71,8 +97,10 @@ class SlashMenuView {
         this.render();
         return true;
       case 'Enter':
+        // Claim Enter fully: Chromium/Electron may still emit beforeinput insertParagraph
+        // after keydown preventDefault, which would split the paragraph and leave "/".
         event.preventDefault();
-        this.execute();
+        this.execute({ suppressParagraphInput: true });
         return true;
       case 'Escape':
         event.preventDefault();
@@ -92,11 +120,14 @@ class SlashMenuView {
     this.position();
   }
 
-  private execute() {
+  private execute(options: { suppressParagraphInput?: boolean } = {}) {
     const item = this.filteredItems[this.selectedIndex];
     if (!item) return;
     const parentStart = this._parentStart;
     const parentEnd = this._parentEnd;
+    if (options.suppressParagraphInput) {
+      armSlashMenuParagraphInputSuppress();
+    }
     this.close();
     this.view.focus();
     // Replace the ENTIRE paragraph (including the / text) with the target block
@@ -159,12 +190,26 @@ class SlashMenuView {
     } catch { /* position failed */ }
   }
 
-  destroy() { this.el.remove(); }
+  destroy() {
+    this.detachKeyListener();
+    this.el.remove();
+  }
 }
 
 // ─── Plugin ─────────────────────────────────────────────────────────────────
 
 export const slashMenuKey = new PluginKey('slashMenu');
+
+/** Suppress the trailing insertParagraph/beforeinput that some Chromium builds emit after Enter. */
+let suppressParagraphInputUntil = 0;
+
+function armSlashMenuParagraphInputSuppress(ms = 100): void {
+  suppressParagraphInputUntil = Date.now() + ms;
+}
+
+function shouldSuppressParagraphInput(): boolean {
+  return Date.now() < suppressParagraphInputUntil;
+}
 
 export function slashMenuPlugin(items: SlashMenuItem[] = defaultSlashItems()): Plugin {
   let menuView: SlashMenuView | null = null;
@@ -232,8 +277,17 @@ export function slashMenuPlugin(items: SlashMenuItem[] = defaultSlashItems()): P
       };
     },
     props: {
-      handleKeyDown(view, event) {
+      handleKeyDown(_view, event) {
         return menuView?.handleKeyDown(event) ?? false;
+      },
+      handleDOMEvents: {
+        beforeinput(_view, event) {
+          if (!shouldSuppressParagraphInput()) return false;
+          if (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak') return false;
+          event.preventDefault();
+          suppressParagraphInputUntil = 0;
+          return true;
+        },
       },
     },
   });

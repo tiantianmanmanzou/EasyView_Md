@@ -1,4 +1,4 @@
-import { copyFilesToSystemClipboard, extractArchive, migrateRenamedHistory } from '@easyview/node-runtime';
+import { copyFilesToSystemClipboard, createFolderZip, extractArchive, migrateRenamedHistory } from '@easyview/node-runtime';
 import { DESKTOP_TAB_CLOSE_SHORTCUT } from '../../../contracts';
 import { captureDesktopHistoryPath, desktopHistory } from '../document/desktopHistory';
 import { extractableArchiveSuffix, isMarkdownFilePath, WORKSPACE_CREATABLE_FILE_TYPES, type WorkspaceCreatableFileTypeId } from '@easyview/contracts';
@@ -457,12 +457,23 @@ export function workspaceEntryAbsolutePath(relativePath: string): string {
 /** Extracts into a sibling folder and refreshes the explorer when it lands in the workspace; resolves to that folder's path. */
 export async function extractArchiveFile(archivePath: string): Promise<string> {
   const target = await extractArchive(archivePath);
+  notifyWorkspacePathChanged(target);
+  return target;
+}
+
+/** Zips a folder into a sibling archive and refreshes the explorer; resolves to that zip's path. */
+export async function createFolderZipArchive(folderPath: string): Promise<string> {
+  const target = await createFolderZip(folderPath);
+  notifyWorkspacePathChanged(target);
+  return target;
+}
+
+function notifyWorkspacePathChanged(absolutePath: string): void {
   const rootPath = workspaceRoot();
-  const relative = rootPath ? path.relative(rootPath, target) : '';
+  const relative = rootPath ? path.relative(rootPath, absolutePath) : '';
   if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) {
     sendToWindow('workspace.changed', workspaceCore.invalidateFromWatcher([relative.split(path.sep).join('/')]));
   }
-  return target;
 }
 
 export async function openWorkspacePreview(relativePath: string): Promise<OperationResult<DesktopTabSnapshot>> {
@@ -592,34 +603,38 @@ export async function renameWorkspaceEntry(request: WorkspaceRenameRequest): Pro
 }
 
 export async function deleteWorkspaceEntry(request: WorkspaceDeleteRequest, owner = getMainWindow() ?? null): Promise<OperationResult<boolean>> {
-  return deleteWorkspaceEntries(resolveWorkspaceDeleteRelativePaths(request), owner);
+  return deleteWorkspaceEntries(resolveWorkspaceDeleteRelativePaths(request), owner, { confirm: request.confirm !== false });
 }
 
 export async function deleteWorkspaceEntries(
   relativePaths: readonly string[],
   owner = getMainWindow() ?? null,
+  options: { confirm?: boolean } = {},
 ): Promise<OperationResult<boolean>> {
   const rootPath = workspaceRoot();
   if (!rootPath) return failure('INVALID_ARGUMENT', tWorkspace('notOpen'));
   const targets = pruneNestedWorkspaceRelativePaths(relativePaths);
   if (targets.length === 0) return failure('INVALID_ARGUMENT', tWorkspace('notOpen'));
+  const confirm = options.confirm !== false;
   try {
     const resolved = await Promise.all(targets.map(async (relativePath) => {
       const paths = workspaceCore.resourcePaths(relativePath);
       const stat = await fs.lstat(paths.absolutePath);
       return { relativePath, paths, isDirectory: stat.isDirectory() };
     }));
-    const confirmation = await showMessageBoxFor(owner, {
-      type: 'warning',
-      buttons: [tWorkspace('delete.moveToTrash'), tWorkspace('delete.cancel')],
-      defaultId: 0,
-      cancelId: 1,
-      message: resolved.length === 1
-        ? tWorkspace('delete.message', { name: path.basename(resolved[0].paths.absolutePath) })
-        : tWorkspace('delete.messageMany', { count: resolved.length }),
-      detail: resolved.length === 1 ? tWorkspace('delete.detail') : tWorkspace('delete.detailMany'),
-    });
-    if (confirmation.response !== 0) return failure('CANCELLED', tWorkspace('delete.cancelled'));
+    if (confirm) {
+      const confirmation = await showMessageBoxFor(owner, {
+        type: 'warning',
+        buttons: [tWorkspace('delete.moveToTrash'), tWorkspace('delete.cancel')],
+        defaultId: 0,
+        cancelId: 1,
+        message: resolved.length === 1
+          ? tWorkspace('delete.message', { name: path.basename(resolved[0].paths.absolutePath) })
+          : tWorkspace('delete.messageMany', { count: resolved.length }),
+        detail: resolved.length === 1 ? tWorkspace('delete.detail') : tWorkspace('delete.detailMany'),
+      });
+      if (confirmation.response !== 0) return failure('CANCELLED', tWorkspace('delete.cancelled'));
+    }
 
     const affectedTabs = tabSnapshot().groups.flatMap((group) => group.tabs).filter((tab) => {
       return resolved.some(({ relativePath, paths, isDirectory }) => {
@@ -872,8 +887,8 @@ export function showWorkspaceContextMenu(
       beginInlineEdit(sender, command, relativePath);
       return;
     }
-    if (command === 'delete') {
-      void deleteWorkspaceEntries(targets, owner).then((result) => {
+    if (command === 'delete' || command === 'deleteDirect') {
+      void deleteWorkspaceEntries(targets, owner, { confirm: command === 'delete' }).then((result) => {
         if (!result.ok && result.code !== 'CANCELLED') void showMessageBoxFor(owner, { type: 'error', message: result.message });
       });
       return;
@@ -911,6 +926,13 @@ export function showWorkspaceContextMenu(
       );
       return;
     }
+    if (command === 'createFolderZip') {
+      void createFolderZipArchive(workspaceEntryAbsolutePath(relativePath)).then(
+        (target) => sender.send('workspace.contextCommand', 'createFolderZip', path.posix.join(workspaceCore.parentRelativePath(relativePath), path.basename(target))),
+        (error: unknown) => { void showMessageBoxFor(owner, { type: 'error', message: error instanceof Error ? error.message : String(error) }); },
+      );
+      return;
+    }
     if (command === 'reveal') { shell.showItemInFolder(workspaceEntryAbsolutePath(relativePath)); return; }
     if (command === 'copy') {
       const result = copyWorkspaceEntryToClipboard(targets);
@@ -943,6 +965,7 @@ export function showWorkspaceContextMenu(
       label: tWorkspace('menu.newFolder'),
       click: () => beginInlineEdit(sender, 'beginCreateFolder', relativePath),
     },
+    ...(isRoot ? [] : [{ label: tWorkspace('menu.createFolderZip'), click: () => run('createFolderZip') }]),
     { type: 'separator' },
   ] : [];
   const focusedDirectory = getWorkspaceState().explorerFocusedDirectory ?? '';
@@ -985,7 +1008,18 @@ export function showWorkspaceContextMenu(
     { label: tWorkspace('menu.copyRelativePath'), accelerator: 'Shift+Alt+CmdOrCtrl+C', enabled: !isRoot, click: () => run('copyRelativePath') },
     { type: 'separator' },
     { label: tWorkspace('menu.rename'), enabled: !isRoot, click: () => run('rename') },
-    { label: tWorkspace('menu.delete'), accelerator: process.platform === 'darwin' ? 'Cmd+Backspace' : 'Delete', enabled: !isRoot, click: () => run('delete') },
+    {
+      label: tWorkspace('menu.delete'),
+      accelerator: process.platform === 'darwin' ? 'Shift+Cmd+Backspace' : 'Shift+Delete',
+      enabled: !isRoot,
+      click: () => run('delete'),
+    },
+    {
+      label: tWorkspace('menu.deleteDirect'),
+      accelerator: process.platform === 'darwin' ? 'Cmd+Backspace' : 'Delete',
+      enabled: !isRoot,
+      click: () => run('deleteDirect'),
+    },
   ];
   popupContextMenu(template, { window: owner ?? undefined });
 }

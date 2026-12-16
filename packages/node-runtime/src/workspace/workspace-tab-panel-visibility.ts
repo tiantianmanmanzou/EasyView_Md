@@ -75,9 +75,9 @@ export function serializeWorkspaceTabPanelVisibilityConfig(config: WorkspaceTabP
 }
 
 export function sameTabPanelVisibility(a: TabPanelVisibility, b: TabPanelVisibility): boolean {
+  // AI chat is global; ignore aiChatVisible so toggling AI alone does not dirty per-tab layout.
   return (
     a.explorerVisible === b.explorerVisible
     && a.versionGuardVisible === b.versionGuardVisible
-    && a.aiChatVisible === b.aiChatVisible
   );
 }

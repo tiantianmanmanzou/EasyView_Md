@@ -38,6 +38,8 @@ import {
   resolveWorkspaceTreeIcon,
   type WorkspaceTreeDropTarget,
   workspaceEntryNameSelectionRange,
+  isImeKeyboardEvent,
+  armImeNameFieldSettle,
   type WorkspaceTreeSortMode,
   clampWorkspaceFontSizeOffset,
   WORKSPACE_CREATABLE_FILE_TYPES,
@@ -815,7 +817,8 @@ export class WorkspaceExplorerView {
       void this.pasteAt(this.primarySelected ?? this.currentDirectory());
       return;
     }
-    if (action === 'delete') void this.deleteEntries([...this.selected]);
+    if (action === 'delete') void this.deleteEntries([...this.selected], { confirm: true });
+    if (action === 'deleteDirect') void this.deleteEntries([...this.selected], { confirm: false });
   }
 
   private showError(message: string): void {
@@ -1918,6 +1921,12 @@ export class WorkspaceExplorerView {
         },
         { label: tExplorer('context.newFolder'), action: () => this.beginCreate(entry.relativePath, 'directory') },
       );
+      if (entry.relativePath) {
+        items.push({
+          label: tExplorer('context.createFolderZip'),
+          action: () => void this.createFolderZipAt(entry.relativePath),
+        });
+      }
     }
 
     items.push({
@@ -2002,10 +2011,21 @@ export class WorkspaceExplorerView {
         },
         {
           label: tExplorer('context.delete'),
+          shortcut: IS_MAC ? '⇧⌘⌫' : 'Shift+Delete',
+          action: () => {
+            void this.deleteEntries(
+              [...this.selected].length ? [...this.selected] : [entry.relativePath],
+              { confirm: true },
+            );
+          },
+        },
+        {
+          label: tExplorer('context.deleteDirect'),
           shortcut: IS_MAC ? '⌘⌫' : 'Delete',
           action: () => {
             void this.deleteEntries(
               [...this.selected].length ? [...this.selected] : [entry.relativePath],
+              { confirm: false },
             );
           },
         },
@@ -2072,9 +2092,28 @@ export class WorkspaceExplorerView {
     input.addEventListener('click', (event) => event.stopPropagation());
     // Right-click in the field edits text; the row's file menu would paste files and end the rename.
     input.addEventListener('contextmenu', (event) => event.stopPropagation());
+    // IME Space-confirm can emit a trailing Enter/blur after compositionend; hold the guard past a microtask.
+    let imeGuard = false;
+    let cancelImeSettle: (() => void) | null = null;
+    const armImeGuard = (): void => {
+      cancelImeSettle?.();
+      cancelImeSettle = armImeNameFieldSettle((active) => { imeGuard = active; });
+    };
+    input.addEventListener('compositionstart', () => {
+      cancelImeSettle?.();
+      cancelImeSettle = null;
+      imeGuard = true;
+    });
+    input.addEventListener('compositionend', armImeGuard);
     input.addEventListener('keydown', (event) => {
+      if (isImeKeyboardEvent(event)) return;
+      if (imeGuard) {
+        if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+        return;
+      }
       event.stopPropagation();
       if (event.key === 'Escape') {
+        cancelImeSettle?.();
         this.renamePath = null;
         this.setEditing(false);
         this.render();
@@ -2085,8 +2124,14 @@ export class WorkspaceExplorerView {
       }
     });
     // Focus leaving this view (e.g. to copy a name in another app) blurs the field too; that keeps the edit open.
+    // Defer commit so a compositionend settle timer still covers IME teardown blur.
     input.addEventListener('blur', () => {
-      if (document.hasFocus() && this.renamePath === entry.relativePath) void this.renameEntry(entry.relativePath, input.value);
+      if (imeGuard) return;
+      if (!document.hasFocus() || this.renamePath !== entry.relativePath) return;
+      queueMicrotask(() => {
+        if (imeGuard || !input.isConnected || this.renamePath !== entry.relativePath) return;
+        if (document.hasFocus()) void this.renameEntry(entry.relativePath, input.value);
+      });
     });
     input.addEventListener('focus', () => this.setEditing(true));
     requestAnimationFrame(() => {
@@ -2111,47 +2156,54 @@ export class WorkspaceExplorerView {
     this.render();
   }
 
+  private renameSubmitting = false;
+
   private async renameEntry(relativePath: string, newName: string): Promise<void> {
-    if (this.renamePath !== relativePath) return;
-    const trimmed = newName.trim();
-    const entry = this.findEntry(relativePath);
-    if (!trimmed || (entry && trimmed === entry.name)) {
-      this.renamePath = null;
-      this.setEditing(false);
-      this.render();
-      return;
-    }
-    this.renamePath = null;
-    const result = await this.requestOp((requestId) => ({
-      type: 'rename',
-      requestId,
-      relativePath,
-      newName: trimmed,
-    }));
-    this.setEditing(false);
-    if (!result.ok) {
-      this.showError(result.message);
-      this.render();
-      return;
-    }
-    if (result.entry) {
-      this.selected.delete(relativePath);
-      this.selected.add(result.entry.relativePath);
-      this.primarySelected = result.entry.relativePath;
-      this.anchor = result.entry.relativePath;
-      this.post({
-        type: 'setSelection',
-        relativePaths: [...this.selected],
-        anchorRelativePath: this.anchor,
-      });
-      await this.loadDirectory(parentRelativePath(result.entry.relativePath));
-      // Match a normal tree click: selection alone is not enough — open the file.
-      if (result.entry.kind !== 'directory') {
-        this.post({ type: 'open', relativePath: result.entry.relativePath });
+    if (this.renameSubmitting || this.renamePath !== relativePath) return;
+    this.renameSubmitting = true;
+    try {
+      const trimmed = newName.trim();
+      const entry = this.findEntry(relativePath);
+      if (!trimmed || (entry && trimmed === entry.name)) {
+        this.renamePath = null;
+        this.setEditing(false);
+        this.render();
+        return;
       }
-      return;
+      this.renamePath = null;
+      const result = await this.requestOp((requestId) => ({
+        type: 'rename',
+        requestId,
+        relativePath,
+        newName: trimmed,
+      }));
+      this.setEditing(false);
+      if (!result.ok) {
+        this.showError(result.message);
+        this.render();
+        return;
+      }
+      if (result.entry) {
+        this.selected.delete(relativePath);
+        this.selected.add(result.entry.relativePath);
+        this.primarySelected = result.entry.relativePath;
+        this.anchor = result.entry.relativePath;
+        this.post({
+          type: 'setSelection',
+          relativePaths: [...this.selected],
+          anchorRelativePath: this.anchor,
+        });
+        await this.loadDirectory(parentRelativePath(result.entry.relativePath));
+        // Match a normal tree click: selection alone is not enough — open the file.
+        if (result.entry.kind !== 'directory') {
+          this.post({ type: 'open', relativePath: result.entry.relativePath });
+        }
+        return;
+      }
+      await this.loadDirectory(parentRelativePath(relativePath));
+    } finally {
+      this.renameSubmitting = false;
     }
-    await this.loadDirectory(parentRelativePath(relativePath));
   }
 
   /** Drop removed entries and everything beneath them from local tree state. */
@@ -2187,16 +2239,20 @@ export class WorkspaceExplorerView {
     }
   }
 
-  private async deleteEntries(relativePaths: string[]): Promise<void> {
+  private async deleteEntries(
+    relativePaths: string[],
+    options: { confirm?: boolean } = {},
+  ): Promise<void> {
     const unique = [...new Set(relativePaths.filter(Boolean))];
     if (unique.length === 0) return;
     const result = await this.requestOp((requestId) => ({
       type: 'delete',
       requestId,
       relativePaths: unique,
+      confirm: options.confirm !== false,
     }));
     if (!result.ok) {
-      this.showError(result.message);
+      if (result.message) this.showError(result.message);
       return;
     }
     this.forgetEntries(unique);
@@ -2265,6 +2321,12 @@ export class WorkspaceExplorerView {
     input.value = draftName;
     wrapper.appendChild(input);
     let submitting = false;
+    let imeGuard = false;
+    let cancelImeSettle: (() => void) | null = null;
+    const armImeGuard = (): void => {
+      cancelImeSettle?.();
+      cancelImeSettle = armImeNameFieldSettle((active) => { imeGuard = active; });
+    };
     const commit = (): void => {
       if (submitting || !pending || this.pendingCreate !== pending) return;
       submitting = true;
@@ -2272,13 +2334,25 @@ export class WorkspaceExplorerView {
     };
     wrapper.addEventListener('submit', (event) => {
       event.preventDefault();
+      if (imeGuard) return;
       commit();
     });
+    input.addEventListener('compositionstart', () => {
+      cancelImeSettle?.();
+      cancelImeSettle = null;
+      imeGuard = true;
+    });
+    input.addEventListener('compositionend', armImeGuard);
     input.addEventListener('input', () => {
       if (pending) pending.draftName = input.value;
       if (kind === 'file') paintIcon(input.value || draftName);
     });
     input.addEventListener('keydown', (event) => {
+      if (isImeKeyboardEvent(event)) return;
+      if (imeGuard) {
+        if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+        return;
+      }
       event.stopPropagation();
       if (event.key === 'Escape') {
         this.pendingCreate = null;
@@ -2291,9 +2365,9 @@ export class WorkspaceExplorerView {
     // blurs a focused node while removing it; only a blur that leaves the input mounted commits.
     // Focus leaving this view (e.g. to copy a name in another app) blurs it too; that keeps the edit open.
     input.addEventListener('blur', () => {
-      if (!document.hasFocus()) return;
+      if (imeGuard || !document.hasFocus()) return;
       queueMicrotask(() => {
-        if (input.isConnected) commit();
+        if (input.isConnected && !imeGuard) commit();
       });
     });
     requestAnimationFrame(() => {
@@ -2389,7 +2463,18 @@ export class WorkspaceExplorerView {
   }
 
   private async extractArchiveAt(relativePath: string): Promise<void> {
-    const result = await this.requestOp((requestId) => ({ type: 'extractArchive', requestId, relativePath }));
+    await this.runArchiveOpAt(relativePath, 'extractArchive');
+  }
+
+  private async createFolderZipAt(relativePath: string): Promise<void> {
+    await this.runArchiveOpAt(relativePath, 'createFolderZip');
+  }
+
+  private async runArchiveOpAt(
+    relativePath: string,
+    type: 'extractArchive' | 'createFolderZip',
+  ): Promise<void> {
+    const result = await this.requestOp((requestId) => ({ type, requestId, relativePath }));
     if (!result.ok) {
       this.showError(result.message);
       return;

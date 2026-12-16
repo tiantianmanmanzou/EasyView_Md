@@ -36,4 +36,8 @@ it('stores entries and skips no-op writes', () => {
   expect(state.setEntry('browser:https://a', { ...BROWSER_TAB_PANEL_VISIBILITY })).toBe(false);
   expect(state.getEntry('browser:https://a')).toEqual(BROWSER_TAB_PANEL_VISIBILITY);
   expect(sameTabPanelVisibility(DOCUMENT_TAB_PANEL_VISIBILITY, BROWSER_TAB_PANEL_VISIBILITY)).toBe(false);
+  expect(sameTabPanelVisibility(
+    { ...DOCUMENT_TAB_PANEL_VISIBILITY, aiChatVisible: true },
+    { ...DOCUMENT_TAB_PANEL_VISIBILITY, aiChatVisible: false },
+  )).toBe(true);
 });

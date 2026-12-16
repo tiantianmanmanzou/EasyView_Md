@@ -44,6 +44,29 @@ describe('EasyView agent tools', () => {
     await expect(readFile(path.join(rootPath, 'new.md'), 'utf8')).resolves.toBe('# New\n');
   });
 
+  it('fills an existing empty file via create_file and apply_patch', async () => {
+    rootPath = await mkdtemp(path.join(os.tmpdir(), 'easyview-agent-empty-'));
+    await writeFile(path.join(rootPath, 'draft.md'), '', 'utf8');
+    await writeFile(path.join(rootPath, 'filled.md'), 'keep\n', 'utf8');
+    const tools = await createAiAgentTools({
+      workspaceRootPath: rootPath,
+      includeWorkspaceTools: true,
+    });
+
+    await executable(tools, 'create_file')({ path: 'draft.md', content: '# Draft\n' });
+    await expect(readFile(path.join(rootPath, 'draft.md'), 'utf8')).resolves.toBe('# Draft\n');
+    await expect(executable(tools, 'create_file')({ path: 'filled.md', content: '# Overwrite\n' }))
+      .rejects.toThrow(/已存在|already exists/i);
+
+    await writeFile(path.join(rootPath, 'blank.md'), '', 'utf8');
+    const baseline = await executable(tools, 'inspect_file')({ path: 'blank.md' }) as { baselineId: string };
+    await executable(tools, 'apply_patch')({
+      baselineId: baseline.baselineId,
+      patches: [{ description: 'Fill empty', expectedText: '', replacement: 'body\n' }],
+    });
+    await expect(readFile(path.join(rootPath, 'blank.md'), 'utf8')).resolves.toBe('body\n');
+  });
+
   it('registers web_search only when a Brave Search API key is configured', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
       web: { results: [{ title: 'EasyView', url: 'https://example.com', description: 'Markdown editor' }] },

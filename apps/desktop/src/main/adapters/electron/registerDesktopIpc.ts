@@ -1191,7 +1191,7 @@ export function registerDesktopIpc(): void {
     if (relativePaths.length === 0 || relativePaths.some((relativePath) => typeof relativePath !== 'string')) {
       return failure('INVALID_ARGUMENT', tIpc('workspace.invalidDelete'));
     }
-    return deleteWorkspaceEntries(relativePaths, rendererWindow(event.sender));
+    return deleteWorkspaceEntries(relativePaths, rendererWindow(event.sender), { confirm: request.confirm !== false });
   });
 
   registerHandle('workspace.copyClipboard', (event, relativePaths: unknown) => {

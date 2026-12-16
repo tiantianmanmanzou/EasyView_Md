@@ -1,5 +1,5 @@
 import { VscodeTimeline } from '../timeline/vscodeTimeline';
-import { copyFilesToSystemClipboard, extractArchive, type TimelineChannel } from '@easyview/node-runtime';
+import { copyFilesToSystemClipboard, createFolderZip, extractArchive, type TimelineChannel } from '@easyview/node-runtime';
 import { isMarkdownFilePath, WORKSPACE_CREATABLE_FILE_TYPES, type TimelineRequestMessage } from '@easyview/contracts';
 import * as vscode from 'vscode';
 import path from 'node:path';
@@ -179,7 +179,14 @@ export function registerWorkspaceExplorer(context: vscode.ExtensionContext): vsc
     }),
     vscode.commands.registerCommand('easyviewMd.workspace.delete', async () => {
       try {
-        await provider.deleteSelectedWithConfirm();
+        await provider.deleteSelected({ confirm: true });
+      } catch (error) {
+        void vscode.window.showErrorMessage(errorMessage(error));
+      }
+    }),
+    vscode.commands.registerCommand('easyviewMd.workspace.deleteDirect', async () => {
+      try {
+        await provider.deleteSelected({ confirm: false });
       } catch (error) {
         void vscode.window.showErrorMessage(errorMessage(error));
       }
@@ -340,21 +347,11 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
     await vscode.env.clipboard.writeText(first.scheme === 'file' ? first.fsPath : first.toString(true));
   }
 
-  async deleteSelectedWithConfirm(): Promise<void> {
+  async deleteSelected(options: { confirm?: boolean } = {}): Promise<void> {
     const root = this.rootFolder?.uri;
     const paths = this.selectedRelativePaths.filter(Boolean);
     if (!root || paths.length === 0) return;
-
-    const label = paths.length === 1
-      ? `“${path.posix.basename(paths[0])}”`
-      : tWorkspace('delete.selectedItems', { count: paths.length });
-    const moveToTrashAction = tWorkspace('delete.moveToTrash');
-    const confirmation = await vscode.window.showWarningMessage(
-      tWorkspace('delete.confirm', { label }),
-      { modal: true },
-      moveToTrashAction,
-    );
-    if (confirmation !== moveToTrashAction) return;
+    if (!(await this.confirmDeleteIfNeeded(paths, options.confirm !== false))) return;
 
     for (const relativePath of paths) {
       await this.treeService.delete(root, relativePath);
@@ -366,6 +363,20 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
       type: 'fsChanged',
       relativePaths: [...new Set(paths.map(parentRelativePathOf))],
     });
+  }
+
+  private async confirmDeleteIfNeeded(paths: readonly string[], confirm: boolean): Promise<boolean> {
+    if (!confirm || paths.length === 0) return true;
+    const label = paths.length === 1
+      ? `“${path.posix.basename(paths[0])}”`
+      : tWorkspace('delete.selectedItems', { count: paths.length });
+    const moveToTrashAction = tWorkspace('delete.moveToTrash');
+    const confirmation = await vscode.window.showWarningMessage(
+      tWorkspace('delete.confirm', { label }),
+      { modal: true },
+      moveToTrashAction,
+    );
+    return confirmation === moveToTrashAction;
   }
 
   private forgetExpanded(relativePaths: readonly string[]): void {
@@ -700,6 +711,9 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
       case 'extractArchive':
         await this.handleExtractArchive(message);
         return;
+      case 'createFolderZip':
+        await this.handleCreateFolderZip(message);
+        return;
       case 'revealInOS':
         await this.handleRevealInOS(message.relativePath);
         return;
@@ -962,19 +976,51 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
         { location: vscode.ProgressLocation.Notification, title: tWorkspace('extract.progress', { name: workspaceBasename(uri) }) },
         () => extractArchive(uri.fsPath),
       );
-      const name = path.basename(target);
-      const parentRelativePath = parentRelativePathOf(message.relativePath);
-      this.treeService.invalidate(root, [parentRelativePath]);
-      const entry = (await this.treeService.readChildren(root, parentRelativePath)).find((child) => child.name === name);
-      this.postEvent({
-        type: 'opResult',
-        requestId: message.requestId,
-        ok: true,
-        ...(entry ? { entry: toExplorerEntry(entry) } : {}),
-      });
+      await this.postArchiveOpResult(message.requestId, root, message.relativePath, target);
     } catch (error) {
       this.postEvent({ type: 'opResult', requestId: message.requestId, ok: false, message: errorMessage(error) });
     }
+  }
+
+  private async handleCreateFolderZip(
+    message: Extract<WorkspaceExplorerRequest, { type: 'createFolderZip' }>,
+  ): Promise<void> {
+    try {
+      const root = this.requireRoot();
+      const uri = uriFromRelativePath(root, message.relativePath);
+      if (
+        !message.relativePath
+        || uri.scheme !== 'file'
+        || workspaceRelativePath(root, uri) !== message.relativePath
+      ) {
+        throw new Error(tWorkspace('zip.workspaceOnly'));
+      }
+      const target = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: tWorkspace('zip.progress', { name: workspaceBasename(uri) }) },
+        () => createFolderZip(uri.fsPath),
+      );
+      await this.postArchiveOpResult(message.requestId, root, message.relativePath, target);
+    } catch (error) {
+      this.postEvent({ type: 'opResult', requestId: message.requestId, ok: false, message: errorMessage(error) });
+    }
+  }
+
+  private async postArchiveOpResult(
+    requestId: string,
+    root: vscode.Uri,
+    sourceRelativePath: string,
+    targetAbsolutePath: string,
+  ): Promise<void> {
+    const name = path.basename(targetAbsolutePath);
+    const parentRelativePath = parentRelativePathOf(sourceRelativePath);
+    this.treeService.invalidate(root, [parentRelativePath]);
+    const entry = (await this.treeService.readChildren(root, parentRelativePath)).find((child) => child.name === name);
+    this.postEvent({
+      type: 'opResult',
+      requestId,
+      ok: true,
+      ...(entry ? { entry: toExplorerEntry(entry) } : {}),
+    });
   }
 
   private async handleRevealInOS(relativePath: string): Promise<void> {
@@ -1037,6 +1083,11 @@ class WorkspaceExplorerViewProvider implements vscode.WebviewViewProvider, vscod
   ): Promise<void> {
     const root = this.requireRoot();
     try {
+      if (!(await this.confirmDeleteIfNeeded(message.relativePaths, message.confirm !== false))) {
+        // Cancelled — not an error; empty message keeps the webview from toasting.
+        this.postEvent({ type: 'opResult', requestId: message.requestId, ok: false, message: '' });
+        return;
+      }
       for (const relativePath of message.relativePaths) {
         await this.treeService.delete(root, relativePath);
       }

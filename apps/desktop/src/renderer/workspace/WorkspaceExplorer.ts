@@ -49,6 +49,8 @@ import {
   resolveWorkspaceTreeIcon,
   type WorkspaceTreeDropTarget,
   workspaceEntryNameSelectionRange,
+  isImeKeyboardEvent,
+  armImeNameFieldSettle,
   clampWorkspaceFontSizeOffset,
   unusedWorkspaceCreateFileName,
   unusedWorkspaceCreateFolderName,
@@ -108,6 +110,8 @@ export class WorkspaceExplorer {
   private readonly entriesByDirectory = new Map<string, WorkspaceEntry[]>();
   private pendingCreate: { parentRelativePath: string; kind: 'file' | 'directory'; extension?: string; draftName?: string } | null = null;
   private renameRelativePath: string | null = null;
+  /** In-progress rename text; survives tree re-renders while the field is open. */
+  private renameDraftName: string | null = null;
   private selectedRelativePath: string | null = null;
   private selectedRelativePaths = new Set<string>();
   private selectionAnchorRelativePath: string | null = null;
@@ -202,7 +206,7 @@ export class WorkspaceExplorer {
         void this.loadDirectory(parentRelativePath(relativePath));
         return;
       }
-      if (command === 'extractArchive') {
+      if (command === 'extractArchive' || command === 'createFolderZip') {
         void this.loadDirectory(parentRelativePath(relativePath)).then(() => this.select(relativePath));
         return;
       }
@@ -302,6 +306,7 @@ export class WorkspaceExplorer {
     this.countRequests.clear();
     this.pendingCreate = null;
     this.renameRelativePath = null;
+    this.renameDraftName = null;
     this.searchOpen = false;
     this.searchPanel?.reset();
     this.render();
@@ -427,7 +432,8 @@ export class WorkspaceExplorer {
       void this.pasteEntry(this.selectedRelativePath ?? this.currentDirectory);
       return;
     }
-    if (action === 'delete') void this.deleteEntries([...this.selectedRelativePaths]);
+    if (action === 'delete') void this.deleteEntries([...this.selectedRelativePaths], { confirm: true });
+    if (action === 'deleteDirect') void this.deleteEntries([...this.selectedRelativePaths], { confirm: false });
   };
 
   private async copySelectionPaths(field: 'absolutePath' | 'relativePath'): Promise<void> {
@@ -466,7 +472,8 @@ export class WorkspaceExplorer {
       this.countRequests.delete(entry.relativePath);
     }
     this.entriesByDirectory.set(relativePath, result.value);
-    this.render();
+    // Rebuilding the tree mid-rename destroys the input and breaks IME (Space → parent button).
+    if (!this.editingName()) this.render();
   }
 
   private async refreshChanged(relativeDirectories: string[] | null): Promise<void> {
@@ -1042,6 +1049,7 @@ export class WorkspaceExplorer {
     this.clearSelection();
     this.pendingCreate = null;
     this.renameRelativePath = null;
+    this.renameDraftName = null;
     this.updateState({ explorerIconDirectory: normalizeRelativePath(relativePath) });
     await this.loadDirectory(this.iconDirectory);
   }
@@ -1239,16 +1247,21 @@ export class WorkspaceExplorer {
       const expanded = entry.kind === 'directory' && Boolean(this.state?.expandedRelativePaths.includes(entry.relativePath));
       if (entry.kind === 'directory') row.setAttribute('aria-expanded', String(expanded));
 
-      const name = document.createElement('button');
-      name.type = 'button'; name.className = 'workspace-entry-name';
+      // Inputs must not be nested in buttons: Space keyup activates the parent
+      // button, selecting/rerendering the row and corrupting IME composition.
+      const renaming = this.renameRelativePath === entry.relativePath;
+      const name: HTMLElement = document.createElement(renaming ? 'div' : 'button');
+      if (name instanceof HTMLButtonElement) name.type = 'button';
+      name.className = 'workspace-entry-name';
       const chevron = document.createElement('span');
       chevron.className = 'workspace-chevron';
       if (entry.kind === 'directory') {
         chevron.classList.add('is-directory');
         chevron.classList.toggle('is-expanded', expanded);
-      }       const icon = document.createElement('span');
+      }
+      const icon = document.createElement('span');
       icon.className = 'workspace-entry-icon';
-      
+
       // Check for custom folder icon
       let iconDesc;
       if (entry.kind === 'directory' && this.state?.rootPath) {
@@ -1279,7 +1292,7 @@ export class WorkspaceExplorer {
       icon.dataset.icon = iconDesc.id;
       icon.innerHTML = iconDesc.svg;
       name.append(chevron, icon);
-      if (this.renameRelativePath === entry.relativePath) name.appendChild(this.renderRenameInput(entry));
+      if (renaming) name.appendChild(this.renderRenameInput(entry));
       else {
         const label = document.createElement('span'); label.textContent = entry.name; name.appendChild(label);
       }
@@ -1631,19 +1644,53 @@ export class WorkspaceExplorer {
   private renderRenameInput(entry: WorkspaceEntry): HTMLInputElement {
     const input = document.createElement('input');
     input.className = 'workspace-rename-input';
-    input.value = entry.name;
+    input.value = this.renameDraftName ?? entry.name;
     input.addEventListener('click', (event) => event.stopPropagation());
     // Right-click in the field edits text; the row's file menu would paste files and end the rename.
     input.addEventListener('contextmenu', (event) => event.stopPropagation());
+    // IME Space-confirm can emit a trailing Enter/blur after compositionend; hold the guard past a microtask.
+    let imeGuard = false;
+    let cancelImeSettle: (() => void) | null = null;
+    const armImeGuard = (): void => {
+      cancelImeSettle?.();
+      cancelImeSettle = armImeNameFieldSettle((active) => { imeGuard = active; });
+    };
+    input.addEventListener('compositionstart', () => {
+      cancelImeSettle?.();
+      cancelImeSettle = null;
+      imeGuard = true;
+    });
+    input.addEventListener('compositionend', armImeGuard);
+    input.addEventListener('input', () => { this.renameDraftName = input.value; });
     input.addEventListener('keydown', (event) => {
+      // During live composition, do not stopPropagation/preventDefault — Space must
+      // reach the IME to confirm a candidate. After compositionend, suppress the
+      // trailing Enter/Space some IMEs emit so they cannot commit rename or insert.
+      if (isImeKeyboardEvent(event)) return;
+      if (imeGuard) {
+        if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+        return;
+      }
       event.stopPropagation();
-      if (event.key === 'Escape') { this.renameRelativePath = null; this.render(); }
+      if (event.key === 'Escape') {
+        cancelImeSettle?.();
+        this.renameRelativePath = null;
+        this.renameDraftName = null;
+        this.render();
+      }
       if (event.key === 'Enter') { event.preventDefault(); void this.renameEntry(entry.relativePath, input.value); }
     });
     // Leaving the window (e.g. to copy a name in another app) blurs the field too; that keeps the edit open.
+    // Defer commit so a compositionend settle timer still covers IME teardown blur.
     input.addEventListener('blur', () => {
-      if (document.hasFocus() && this.renameRelativePath === entry.relativePath) void this.renameEntry(entry.relativePath, input.value);
+      if (imeGuard) return;
+      if (!document.hasFocus() || this.renameRelativePath !== entry.relativePath) return;
+      queueMicrotask(() => {
+        if (imeGuard || !input.isConnected || this.renameRelativePath !== entry.relativePath) return;
+        if (document.hasFocus()) void this.renameEntry(entry.relativePath, input.value);
+      });
     });
+    const shouldSelectStem = this.renameDraftName === null;
     requestAnimationFrame(() => {
       // Editing may already have started before this frame (focus, select-all, typing).
       // Re-applying the stem selection then would replace only the stem and keep the
@@ -1653,7 +1700,7 @@ export class WorkspaceExplorer {
       const tree = input.closest('.workspace-tree');
       const scrollLeft = tree?.scrollLeft ?? 0;
       input.focus({ preventScroll: true });
-      input.setSelectionRange(...workspaceEntryNameSelectionRange(input.value));
+      if (shouldSelectStem) input.setSelectionRange(...workspaceEntryNameSelectionRange(input.value));
       if (tree) tree.scrollLeft = scrollLeft;
       requestAnimationFrame(() => { if (tree?.isConnected) tree.scrollLeft = scrollLeft; });
     });
@@ -1668,36 +1715,60 @@ export class WorkspaceExplorer {
   private beginRename(relativePath: string): void {
     this.pendingCreate = null;
     this.renameRelativePath = relativePath;
+    this.renameDraftName = null;
     this.render();
   }
 
+  private renameSubmitting = false;
+
   private async renameEntry(relativePath: string, newName: string): Promise<void> {
-    if (this.renameRelativePath !== relativePath) return;
+    if (this.renameSubmitting || this.renameRelativePath !== relativePath) return;
+    this.renameSubmitting = true;
     this.renameRelativePath = null;
-    const result = await this.options.api.workspace.rename({ relativePath, newName: newName.trim() });
-    if (!result.ok) { window.alert(result.message); this.render(); return; }
-    const renamed = result.value;
-    this.selectedRelativePaths.delete(relativePath);
-    this.selectedRelativePaths.add(renamed.relativePath);
-    this.selectedRelativePath = renamed.relativePath;
-    this.selectionAnchorRelativePath = renamed.relativePath;
-    await this.loadDirectory(parentRelativePath(renamed.relativePath));
-    // Match a normal tree click: selection highlight alone is not enough — open the file.
-    if (renamed.kind === 'directory') return;
-    const opened = await this.options.onOpenFile(renamed.relativePath);
-    if (!opened) return;
-    this.selectionFollowsActive = true;
-    this.setActiveRelativePath(renamed.relativePath);
+    this.renameDraftName = null;
+    try {
+      const trimmed = newName.trim();
+      const currentName = relativePath.includes('/')
+        ? relativePath.slice(relativePath.lastIndexOf('/') + 1)
+        : relativePath;
+      // Unchanged name: just leave rename mode — do not re-open (avoids ENOENT races after IME).
+      if (trimmed === currentName) {
+        this.render();
+        return;
+      }
+      const result = await this.options.api.workspace.rename({ relativePath, newName: trimmed });
+      if (!result.ok) { window.alert(result.message); this.render(); return; }
+      const renamed = result.value;
+      this.selectedRelativePaths.delete(relativePath);
+      this.selectedRelativePaths.add(renamed.relativePath);
+      this.selectedRelativePath = renamed.relativePath;
+      this.selectionAnchorRelativePath = renamed.relativePath;
+      await this.loadDirectory(parentRelativePath(renamed.relativePath));
+      // Match a normal tree click: selection highlight alone is not enough — open the file.
+      if (renamed.kind === 'directory') return;
+      const opened = await this.options.onOpenFile(renamed.relativePath);
+      if (!opened) return;
+      this.selectionFollowsActive = true;
+      this.setActiveRelativePath(renamed.relativePath);
+    } finally {
+      this.renameSubmitting = false;
+    }
   }
 
   private async deleteEntry(relativePath: string): Promise<void> {
     await this.deleteEntries([relativePath]);
   }
 
-  private async deleteEntries(relativePaths: string[]): Promise<void> {
+  private async deleteEntries(
+    relativePaths: string[],
+    options: { confirm?: boolean } = {},
+  ): Promise<void> {
     const unique = [...new Set(relativePaths.filter(Boolean))];
     if (unique.length === 0) return;
-    const result = await this.options.api.workspace.delete({ relativePaths: unique });
+    const result = await this.options.api.workspace.delete({
+      relativePaths: unique,
+      confirm: options.confirm !== false,
+    });
     if (!result.ok && result.code !== 'CANCELLED') window.alert(result.message);
     if (result.ok) {
       for (const relativePath of unique) {
@@ -1723,6 +1794,7 @@ export class WorkspaceExplorer {
     const expanded = new Set(this.state.expandedRelativePaths);
     if (parentRelativePath) expanded.add(parentRelativePath);
     this.renameRelativePath = null;
+    this.renameDraftName = null;
     const normalizedExt = kind === 'file'
       ? (extension && extension.startsWith('.') ? extension : extension ? `.${extension}` : '.md')
       : undefined;
@@ -1778,13 +1850,29 @@ export class WorkspaceExplorer {
     input.value = draftName;
     wrapper.appendChild(input);
     let submitting = false;
+    let imeGuard = false;
+    let cancelImeSettle: (() => void) | null = null;
+    const armImeGuard = (): void => {
+      cancelImeSettle?.();
+      cancelImeSettle = armImeNameFieldSettle((active) => { imeGuard = active; });
+    };
     const commit = async (): Promise<void> => {
       if (submitting || !pending || this.pendingCreate !== pending) return;
       submitting = true;
       await this.createEntry(pending, input.value);
       submitting = false;
     };
-    wrapper.addEventListener('submit', (event) => { event.preventDefault(); void commit(); });
+    wrapper.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (imeGuard) return;
+      void commit();
+    });
+    input.addEventListener('compositionstart', () => {
+      cancelImeSettle?.();
+      cancelImeSettle = null;
+      imeGuard = true;
+    });
+    input.addEventListener('compositionend', armImeGuard);
     input.addEventListener('input', () => {
       if (pending) pending.draftName = input.value;
       if (kind === 'file') paintIcon(input.value || draftName);
@@ -1792,8 +1880,19 @@ export class WorkspaceExplorer {
     // Re-rendering (e.g. the parent folder finishing its load) replaces this input, and Chromium
     // blurs a focused node while removing it; only a blur that leaves the input mounted commits.
     // Leaving the window (e.g. to copy a name in another app) blurs it too; that keeps the edit open.
-    input.addEventListener('blur', () => { if (document.hasFocus()) queueMicrotask(() => { if (input.isConnected) void commit(); }); });
-    input.addEventListener('keydown', (event) => { if (event.key === 'Escape') { this.pendingCreate = null; this.render(); } });
+    input.addEventListener('blur', () => {
+      if (imeGuard) return;
+      if (document.hasFocus()) queueMicrotask(() => { if (input.isConnected && !imeGuard) void commit(); });
+    });
+    input.addEventListener('keydown', (event) => {
+      if (isImeKeyboardEvent(event)) return;
+      if (imeGuard) {
+        if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+        return;
+      }
+      event.stopPropagation();
+      if (event.key === 'Escape') { this.pendingCreate = null; this.render(); }
+    });
     requestAnimationFrame(() => {
       if (!input.isConnected || document.activeElement === input) return;
       const tree = input.closest('.workspace-tree');

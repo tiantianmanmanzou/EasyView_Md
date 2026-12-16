@@ -2,7 +2,7 @@
   "name": "easyview-md",
   "displayName": "EasyView_Md",
   "description": "%extension.description%",
-  "version": "2.2.256",
+  "version": "2.2.274",
   "publisher": "zhangxy",
   "license": "MIT",
   "private": true,
@@ -67,6 +67,7 @@
     "onCommand:easyviewMd.workspace.paste",
     "onCommand:easyviewMd.workspace.rename",
     "onCommand:easyviewMd.workspace.delete",
+    "onCommand:easyviewMd.workspace.deleteDirect",
     "onCommand:easyviewMd.showEditorDiagnostics",
     "onView:easyviewMd.versionGuard"
   ],
@@ -783,6 +784,11 @@
         "category": "EasyView_Md"
       },
       {
+        "command": "easyviewMd.workspace.deleteDirect",
+        "title": "%command.workspace.deleteDirect.title%",
+        "category": "EasyView_Md"
+      },
+      {
         "command": "easyviewMd.workspace.expandAll",
         "title": "%command.workspace.expandAll.title%",
         "category": "EasyView_Md",
@@ -955,16 +961,31 @@
       },
       {
         "key": "delete",
-        "command": "easyviewMd.workspace.delete",
+        "command": "easyviewMd.workspace.deleteDirect",
         "when": "focusedView == easyviewMd.workspaceFiles && easyviewMd.workspaceFiles.entrySelected && !isMac && !easyviewMd.workspaceFiles.inputFocus"
       },
       {
         "key": "cmd+backspace",
-        "command": "easyviewMd.workspace.delete",
+        "command": "easyviewMd.workspace.deleteDirect",
         "when": "focusedView == easyviewMd.workspaceFiles && easyviewMd.workspaceFiles.entrySelected && isMac && !easyviewMd.workspaceFiles.inputFocus"
       },
       {
         "key": "delete",
+        "command": "easyviewMd.workspace.deleteDirect",
+        "when": "focusedView == easyviewMd.workspaceFiles && easyviewMd.workspaceFiles.entrySelected && isMac && !easyviewMd.workspaceFiles.inputFocus"
+      },
+      {
+        "key": "shift+delete",
+        "command": "easyviewMd.workspace.delete",
+        "when": "focusedView == easyviewMd.workspaceFiles && easyviewMd.workspaceFiles.entrySelected && !isMac && !easyviewMd.workspaceFiles.inputFocus"
+      },
+      {
+        "key": "shift+cmd+backspace",
+        "command": "easyviewMd.workspace.delete",
+        "when": "focusedView == easyviewMd.workspaceFiles && easyviewMd.workspaceFiles.entrySelected && isMac && !easyviewMd.workspaceFiles.inputFocus"
+      },
+      {
+        "key": "shift+delete",
         "command": "easyviewMd.workspace.delete",
         "when": "focusedView == easyviewMd.workspaceFiles && easyviewMd.workspaceFiles.entrySelected && isMac && !easyviewMd.workspaceFiles.inputFocus"
       }

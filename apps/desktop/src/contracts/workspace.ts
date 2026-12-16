@@ -21,6 +21,8 @@ export type WorkspaceDeleteRequest = {
   relativePath?: string;
   /** Batch delete; takes precedence over `relativePath`. */
   relativePaths?: string[];
+  /** When false, skip the trash confirmation (keyboard shortcut). Default true. */
+  confirm?: boolean;
   options?: SharedWorkspaceDeleteRequest['options'];
 };
 
@@ -297,6 +299,7 @@ export type WorkspaceContextCommand =
   | 'openWith'
   | 'openDefault'
   | 'extractArchive'
+  | 'createFolderZip'
   | 'reveal'
   | 'copy'
   | 'copyFile'
@@ -305,6 +308,7 @@ export type WorkspaceContextCommand =
   | 'copyRelativePath'
   | 'rename'
   | 'delete'
+  | 'deleteDirect'
   | 'beginCreateFile'
   | 'beginCreateFolder'
   | 'customizeIcon'

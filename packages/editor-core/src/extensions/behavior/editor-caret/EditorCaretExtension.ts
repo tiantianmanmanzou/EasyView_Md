@@ -105,7 +105,11 @@ class EditorCaretView {
 
   update(view: EditorView) {
     this.view = view;
-    if (_isMouseDragging) return;
+    // Drag-select: drop the overlay caret so caret-color stays visible / native range paint wins.
+    if (_isMouseDragging) {
+      this.hide();
+      return;
+    }
     this.render(true);
   }
 

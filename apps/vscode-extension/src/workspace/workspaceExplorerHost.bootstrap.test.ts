@@ -145,6 +145,26 @@ describe('workspace explorer startup', () => {
     }
   });
 
+  it('refuses to zip folders outside the workspace and reports it to the tree', async () => {
+    const subscription = registerWorkspaceExplorer({ extensionUri: { path: '/extension' }, globalStorageUri: { fsPath: '/tmp/easyview-timeline-test-storage' }, workspaceState: memento() } as never);
+    const events: unknown[] = [];
+    const provider = mock.provider as unknown as {
+      resolveWebviewView(view: unknown, context: unknown, token: unknown): void;
+      dispatchRequest(message: unknown): Promise<void>;
+    };
+    try {
+      provider.resolveWebviewView({
+        visible: true,
+        webview: { options: {}, asWebviewUri: (uri: unknown) => uri, onDidReceiveMessage: () => ({ dispose() {} }), postMessage: async (event: unknown) => { events.push(event); return true; }, html: '' },
+        onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }),
+      }, {}, {});
+      await provider.dispatchRequest({ type: 'createFolderZip', requestId: 'z1', relativePath: '../outside' });
+      expect(events).toContainEqual({ type: 'opResult', requestId: 'z1', ok: false, message: '只能压缩工作区内的本地文件夹。' });
+    } finally {
+      subscription.dispose();
+    }
+  });
+
   it('receives a ready message emitted during HTML assignment and bootstraps the root', async () => {
     const subscription = registerWorkspaceExplorer({ extensionUri: { path: '/extension' }, globalStorageUri: { fsPath: '/tmp/easyview-timeline-test-storage' }, workspaceState: memento() } as never);
     const events: Array<{ type: string; rootName?: string }> = [];

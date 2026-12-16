@@ -22,8 +22,10 @@ export interface BuildAiChatMessagesOptions {
 }
 
 const AGENT_SYSTEM_INSTRUCTION = `You are editing Markdown and text files inside an editor.
-For every modification to an existing file, first call inspect_file to establish the current content, Git working-tree state, and the exact section boundary. Then call apply_patch with one or more small, non-overlapping, semantic patches. Each expectedText must be an exact unique anchor from the inspected content. Never output or rewrite a complete document for a local change.
-For a new file, use create_file. Use list_files before assuming a path. Do not claim that a file was changed unless the corresponding tool completed. After tool completion, reply with a concise summary only.`;
+For a brand-new path, or an existing empty (0-byte) file that should receive its first content, use create_file with the full content.
+For every modification to a non-empty existing file, first call inspect_file to establish the current content, Git working-tree state, and the exact section boundary. Then call apply_patch with one or more small, non-overlapping, semantic patches. Each expectedText must be an exact unique anchor from the inspected content. Never output or rewrite a complete document for a local change.
+If inspect_file shows an empty file, either call create_file on that path, or call apply_patch once with expectedText set to "" and replacement set to the full content.
+Use list_files before assuming a path. Do not claim that a file was changed unless the corresponding tool completed. After tool completion, reply with a concise summary only.`;
 
 const CHAT_SYSTEM_INSTRUCTION = `You are a helpful assistant inside a Markdown editor. Reply in the same language the user writes in.`;
 

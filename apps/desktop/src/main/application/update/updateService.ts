@@ -344,7 +344,10 @@ async function downloadUpdate(release: ReleaseInfo, asset: ReleaseAsset): Promis
   }
 }
 
-/** Stages the DMG into the running bundle and waits for Restart/Later in the same progress dialog. */
+/**
+ * Stages the DMG into the running bundle, then quits and swaps automatically.
+ * No Restart/Later click — a blank progress dialog must not block the update.
+ */
 async function finishMacInPlaceUpdate(version: string, dmgPath: string, stagedApp: string): Promise<boolean> {
   const target = await replaceableBundle();
   if (!target) {
@@ -369,56 +372,36 @@ async function finishMacInPlaceUpdate(version: string, dmgPath: string, stagedAp
   setUpdateProgressState({
     phase: 'ready',
     title,
-    message: tUpdate('ready.message', { version }),
+    message: tUpdate('ready.restarting', { version }),
     detail: tUpdate('ready.detail'),
     readyAction: 'restart',
   });
-  const action = await waitForUpdateDialogAction();
-  const relaunch = action === 'restart';
-  installOnQuit(target, stagedApp, relaunch);
-  ulog('info', `${version} staged; replacing ${target} on quit${relaunch ? ' and relaunching now' : ''}`);
+  installOnQuit(target, stagedApp, true);
+  ulog('info', `${version} staged; replacing ${target} on quit and relaunching now`);
   closeUpdateProgressDialog();
-  if (relaunch) app.quit();
+  app.quit();
   return true;
 }
 
 /**
- * Opens the downloaded installer. On Windows, launch it immediately after
- * verification so a blank/stuck progress dialog cannot block install.
- * Other platforms keep Install / Later in the dialog.
+ * Opens the downloaded installer immediately after verification so a blank/stuck
+ * progress dialog cannot block install (Windows setup.exe, macOS DMG).
  */
 async function finishInstallerUpdate(version: string, installerPath: string): Promise<void> {
   const title = tUpdate('prompt.title');
   setUpdateDialogCancelHandler(undefined);
-
-  if (process.platform === 'win32') {
-    setUpdateProgressState({
-      phase: 'ready',
-      title,
-      message: tUpdate('ready.opening', { version }),
-      detail: tUpdate('ready.installDetail'),
-      readyAction: 'install',
-    });
-    ulog('info', `auto-opening Windows installer for ${version}: ${installerPath}`);
-    const openError = await shell.openPath(installerPath);
-    closeUpdateProgressDialog();
-    if (openError) throw new Error(`failed to open installer: ${openError}`);
-    app.quit();
-    return;
-  }
-
   setUpdateProgressState({
     phase: 'ready',
     title,
-    message: tUpdate('ready.message', { version }),
+    message: tUpdate('ready.opening', { version }),
     detail: tUpdate('ready.installDetail'),
     readyAction: 'install',
   });
-  const action = await waitForUpdateDialogAction();
-  closeUpdateProgressDialog();
-  if (action !== 'install') return;
+  ulog('info', `auto-opening installer for ${version}: ${installerPath}`);
   const openError = await shell.openPath(installerPath);
+  closeUpdateProgressDialog();
   if (openError) throw new Error(`failed to open installer: ${openError}`);
+  app.quit();
 }
 
 export async function startUpdateService(): Promise<void> {

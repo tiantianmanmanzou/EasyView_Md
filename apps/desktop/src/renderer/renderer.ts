@@ -146,25 +146,17 @@ function rememberPanelVisibility(key: string, visibility: TabPanelVisibility): v
   panelVisibilityMemory.set(key, { ...visibility });
 }
 
-/** Drive AI show/hide for both the active editor panel and the standalone (preview/browser) panel. */
+/** Drive the shell-owned AI panel and mirror chrome state onto every editor. */
 function applyAiChatVisible(visible: boolean): void {
   updateAiChatVisible(visible);
-  const editor = activeEditor();
-  if (editor) editor.setAiChatVisible(visible);
-  // Retained editor sessions keep an open-but-suspended panel in #desktop-ai-chat-host.
-  // Closing them when AI should be hidden prevents the previous tab's panel from lingering.
-  if (!visible) {
-    for (const instance of editors.all()) {
-      if (instance !== editor) instance.setAiChatVisible(false);
-    }
-  }
+  for (const instance of editors.all()) instance.setAiChatVisible(visible);
   syncStandaloneAiChat();
 }
 
 function applyPanelVisibility(visibility: TabPanelVisibility): void {
   workspaceExplorer.setExplorerVisible(visibility.explorerVisible);
   setGuardVisible(visibility.versionGuardVisible, true);
-  applyAiChatVisible(visibility.aiChatVisible);
+  // AI chat visibility is global — never restore it from a per-tab cache.
 }
 
 /**
@@ -189,7 +181,8 @@ function restoreTabPanelVisibility(next: DesktopTab): void {
   const memory = panelVisibilityMemory.get(key) ?? null;
   const provisional = resolveTabPanelVisibility(next, memory, lastDocumentPanelVisibility);
   if (!sameTabPanelVisibility(capturePanelVisibility(), provisional)) applyPanelVisibility(provisional);
-  if (isDocumentLikeTab(next)) lastDocumentPanelVisibility = provisional;
+  // Preserve global AI visibility when seeding the next document-tab layout.
+  if (isDocumentLikeTab(next)) lastDocumentPanelVisibility = { ...provisional, aiChatVisible };
   if (!workspaceRootPath || memory) return;
   void api.workspace.getTabPanelVisibility(key).then((result) => {
     if (panelVisibilityTab?.id !== next.id) return;
@@ -198,7 +191,7 @@ function restoreTabPanelVisibility(next: DesktopTab): void {
     rememberPanelVisibility(key, cached);
     const visibility = resolveTabPanelVisibility(next, cached, lastDocumentPanelVisibility);
     if (!sameTabPanelVisibility(capturePanelVisibility(), visibility)) applyPanelVisibility(visibility);
-    if (isDocumentLikeTab(next)) lastDocumentPanelVisibility = visibility;
+    if (isDocumentLikeTab(next)) lastDocumentPanelVisibility = { ...visibility, aiChatVisible };
   });
 }
 
@@ -240,10 +233,18 @@ const editors = new DesktopEditorInstanceRegistry({
     uiMode: 'desktop',
     appearance: productAppearance,
     outlinePosition: panelLayout.outline,
-    aiChatContainer: panelDockElements.panels.aiChat,
+    // Shell owns the single AI dialog; editors only expose document accessors.
+    aiChatOwnership: 'host',
     root,
     hostActions: {
       openInBuiltinBrowser: (url) => { void api.browser.open(url); },
+      toggleAiChat: () => toggleAiChat(),
+      setAiChatVisible: (visible) => {
+        updateAiChatVisible(visible);
+        syncStandaloneAiChat();
+        for (const instance of editors.all()) instance.setAiChatVisible(visible);
+      },
+      addWorkspaceFileRefs: (relativePaths) => attachWorkspaceFilesToAiChat(relativePaths),
     },
   }),
 });
@@ -277,29 +278,35 @@ function updateAiChatVisible(visible: boolean): void {
     aiChatVisible = visible;
     workspaceExplorer.setAiChatVisible(visible);
   }
-  // Standalone / non-document shell: keep the document-tab inheritance seed aligned
-  // so the next editor/preview restores the same AI visibility.
-  if (!panelVisibilityTab || !isDocumentLikeTab(panelVisibilityTab)) {
-    lastDocumentPanelVisibility = { ...lastDocumentPanelVisibility, aiChatVisible: visible };
-  }
+  // Keep the persisted tab-panel seed aligned with the global AI flag (AI itself is not restored per tab).
+  lastDocumentPanelVisibility = { ...lastDocumentPanelVisibility, aiChatVisible: visible };
   syncAiChatToggle(visible);
 }
 
-// Serves the AI chat while no Markdown editor is active, so it does not depend on an open file.
+/** One shell-level AI dialog for the whole window — not bound to a file or tab. */
 let standaloneAiChat: AiChatPanel | undefined;
 function getStandaloneAiChat(): AiChatPanel {
   if (standaloneAiChat) return standaloneAiChat;
   const panel = createLazyAiChatPanel({
     postMessage: (message) => sharedEditorHost.postMessage(message),
     container: panelDockElements.panels.aiChat,
-    getDocumentContent: () => '',
-    getFilePath: () => activeOfficePreview()?.relativePath ?? '',
-    getFileName: () => activeOfficePreview()?.fileName ?? '',
-    applyDocumentEdit: () => {},
+    getDocumentContent: () => activeEditor()?.getDocumentContent() ?? '',
+    getFilePath: () => {
+      const editor = activeEditor();
+      if (editor) return editor.getDocumentFilePath();
+      const office = activeOfficePreview();
+      return office ? `preview:${office.relativePath}` : '';
+    },
+    getFileName: () => activeEditor()?.getDocumentFileName() ?? activeOfficePreview()?.fileName ?? '',
+    applyDocumentEdit: async (content) => {
+      await activeEditor()?.applyDocumentEdit(content);
+    },
     copyText: (text, successMessage) => sharedEditorHost.postMessage({ type: 'copyTextToClipboard', text, successMessage }),
-    onVisibilityChange: (visible) => { if (!activeEditor()) updateAiChatVisible(visible); },
+    onVisibilityChange: (visible) => {
+      updateAiChatVisible(visible);
+      for (const instance of editors.all()) instance.setAiChatVisible(visible);
+    },
   });
-  panel.setDocumentContextAvailable(Boolean(activeOfficePreview()));
   sharedEditorHost.subscribe((message) => {
     if (!message.type.startsWith('aiChat.')) return;
     panel.handleMessage(message);
@@ -308,6 +315,7 @@ function getStandaloneAiChat(): AiChatPanel {
     }
   });
   standaloneAiChat = panel;
+  syncStandaloneDocumentContext();
   return panel;
 }
 
@@ -318,30 +326,40 @@ function activeOfficePreview(): { relativePath: string; fileName: string } | nul
   return { relativePath: view.relativePath, fileName: view.relativePath.split(/[\\/]/).pop() ?? view.relativePath };
 }
 
-function syncStandaloneOfficeContext(): void {
+function syncStandaloneDocumentContext(): void {
   if (!standaloneAiChat) return;
+  const editor = activeEditor();
   const office = activeOfficePreview();
-  standaloneAiChat.setFilePath(office ? `preview:${office.relativePath}` : '');
-  standaloneAiChat.setDocumentContextAvailable(Boolean(office));
+  if (editor) {
+    standaloneAiChat.setFilePath(editor.getDocumentFilePath());
+    standaloneAiChat.setDocumentContextAvailable(true);
+    return;
+  }
+  if (office) {
+    standaloneAiChat.setFilePath(`preview:${office.relativePath}`);
+    standaloneAiChat.setDocumentContextAvailable(true);
+    return;
+  }
+  standaloneAiChat.setFilePath('');
+  standaloneAiChat.setDocumentContextAvailable(false);
+}
+
+function syncStandaloneOfficeContext(): void {
+  syncStandaloneDocumentContext();
 }
 
 function syncStandaloneAiChat(): void {
-  const hasEditor = Boolean(activeEditor());
-  if (!standaloneAiChat && (hasEditor || !aiChatVisible)) return;
+  if (!standaloneAiChat && !aiChatVisible) return;
   const panel = getStandaloneAiChat();
-  panel.setSuspended(hasEditor);
-  if (!hasEditor) { if (aiChatVisible) panel.open(); else panel.close(); }
+  panel.setSuspended(false);
+  syncStandaloneDocumentContext();
+  if (aiChatVisible) panel.open(); else panel.close();
 }
 
 function attachWorkspaceFilesToAiChat(relativePaths: string[]): void {
   const paths = [...new Set(relativePaths.map((item) => item.trim()).filter(Boolean))];
   if (paths.length === 0) return;
-  updateAiChatVisible(true);
-  const editor = activeEditor();
-  if (editor) {
-    editor.addWorkspaceFileRefs(paths);
-    return;
-  }
+  applyAiChatVisible(true);
   getStandaloneAiChat().addWorkspaceFileRefs(paths);
 }
 
@@ -350,9 +368,6 @@ function bindActiveEditor(editor: EasyViewEditorInstance | null): void {
   // Apply the persisted outline layout before subscribing: subscribeUiState emits
   // the editor's current state immediately, and a freshly created editor starts
   // with its outline closed, which would otherwise overwrite the saved preference.
-  // Also mirror shell AI visibility onto a newly bound editor: restoreTabPanelVisibility
-  // may skip applyPanelVisibility when the shell already matches, leaving a fresh
-  // editor stuck closed.
   if (editor) {
     editor.setOutlineVisible(lastOutlineVisible);
     editor.setOutlineWidth(lastOutlineWidth);
@@ -360,12 +375,8 @@ function bindActiveEditor(editor: EasyViewEditorInstance | null): void {
   }
   syncStandaloneAiChat();
   syncAiChatToggle(aiChatVisible);
-  // Skip the immediate subscribe emission for AI — restoreTabPanelVisibility applies next.
-  let ignoreInitialAi = true;
   editorStateSubscription = editor?.subscribeUiState((state) => {
     workspaceExplorer.setOutlineVisible(state.outlineVisible);
-    if (ignoreInitialAi) ignoreInitialAi = false;
-    else updateAiChatVisible(state.aiChatVisible);
     publishMenuState();
   });
 }
@@ -382,10 +393,7 @@ function toggleAiChat(): void {
     document.body.classList.add('desktop-ai-chat-on-welcome');
     if (aiChatVisible) { syncAiChatToggle(true); return; }
   }
-  const editor = activeEditor();
-  if (editor) { editor.setAiChatVisible(!editor.getUiState().aiChatVisible); return; }
-  updateAiChatVisible(!aiChatVisible);
-  syncStandaloneAiChat();
+  applyAiChatVisible(!aiChatVisible);
 }
 
 function syncAiChatToggle(requested: boolean): void {

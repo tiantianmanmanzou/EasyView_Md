@@ -4,6 +4,7 @@ import {
   BROWSER_TAB_PANEL_VISIBILITY,
   DOCUMENT_TAB_PANEL_VISIBILITY,
   resolveTabPanelVisibility,
+  sameTabPanelVisibility,
   tabPanelVisibilityKey,
 } from './tabPanelVisibility';
 import type { DesktopTab } from '../contracts';
@@ -49,4 +50,15 @@ it('uses browser cache when present and falls back to all-off default', () => {
   expect(resolveTabPanelVisibility(editor('/a.md'), cached, DOCUMENT_TAB_PANEL_VISIBILITY)).toEqual(cached);
   const lastDoc = { explorerVisible: true, versionGuardVisible: false, aiChatVisible: true };
   expect(resolveTabPanelVisibility(editor('/b.md'), null, lastDoc)).toEqual(lastDoc);
+});
+
+it('ignores aiChatVisible when comparing tab panel layouts', () => {
+  expect(sameTabPanelVisibility(
+    { explorerVisible: true, versionGuardVisible: false, aiChatVisible: true },
+    { explorerVisible: true, versionGuardVisible: false, aiChatVisible: false },
+  )).toBe(true);
+  expect(sameTabPanelVisibility(
+    { explorerVisible: true, versionGuardVisible: false, aiChatVisible: true },
+    { explorerVisible: false, versionGuardVisible: false, aiChatVisible: true },
+  )).toBe(false);
 });

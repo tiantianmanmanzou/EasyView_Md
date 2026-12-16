@@ -94,6 +94,9 @@ function blockEdgeCursorPlugin(): Plugin<BlockEdgeCursorState> {
 
       handleClick(view: EditorView, pos: number, event: MouseEvent) {
         if (!view || !view.editable) return false;
+        // Shift/Meta/Ctrl+click must extend the existing selection — do not steal it
+        // for a gap cursor (breaks “hold modifier and click to select a range”).
+        if (event.shiftKey || event.metaKey || event.ctrlKey) return false;
 
         if (tryPlaceBlockEdgeAfterNestedTableFromClick(view, event)) {
           return true;

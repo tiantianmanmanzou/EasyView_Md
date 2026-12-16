@@ -29,6 +29,7 @@ export * from './timeline/read-history-text';
 export * from './timeline/migrate-history';
 export * from './git/version-guard';
 export * from './archive/extract-archive';
+export * from './archive/create-folder-zip';
 export * from './git/flush-editor';
 
 export { workspaceEntrySize } from './workspace/workspace-entry-size';

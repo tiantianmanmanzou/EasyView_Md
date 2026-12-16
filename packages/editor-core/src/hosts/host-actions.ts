@@ -8,4 +8,8 @@ export interface EasyViewEditorHostActions {
   openChatWithPrompt?(prompt: string): void;
   /** Desktop only. Plain link clicks stay on the system browser. */
   openInBuiltinBrowser?(url: string): void;
+  /** Desktop shell-owned AI panel: toggle / set visibility / attach workspace files. */
+  toggleAiChat?(): void;
+  setAiChatVisible?(visible: boolean): void;
+  addWorkspaceFileRefs?(relativePaths: string[]): void;
 }

@@ -92,7 +92,7 @@ test('the full welcome page hides a remembered AI chat until the user opens it t
   }
 });
 
-test('AI chat opens without an open Markdown file and hands over to the editor panel', async () => {
+test('AI chat opens without an open Markdown file and stays on the same shell panel', async () => {
   const temporaryDirectory = await realpath(await mkdtemp(join(tmpdir(), 'easyview-ai-chat-standalone-')));
   const workspace = join(temporaryDirectory, 'chat-workspace');
   const userData = join(temporaryDirectory, 'user-data');

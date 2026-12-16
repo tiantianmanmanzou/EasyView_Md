@@ -48,6 +48,35 @@ export function workspaceEntryNameSelectionRange(value: string): [start: number,
   return [0, dot > 0 ? dot : value.length];
 }
 
+/**
+ * True while an IME is composing, or the event is the platform "process" key (keyCode 229).
+ * Rename / create name fields must ignore Enter (and not commit on the trailing key after
+ * Space-confirming a Chinese candidate) while this is true.
+ */
+export function isImeKeyboardEvent(event: { isComposing: boolean; keyCode: number }): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
+/**
+ * After compositionend, macOS IMEs (Space-confirm a candidate) often emit Enter and/or blur
+ * *after* a microtask. Holding the rename/create commit guard only until `queueMicrotask`
+ * lets that trailing Enter submit a half-finished name, then open the new path → ENOENT.
+ */
+export const IME_NAME_FIELD_SETTLE_MS = 300;
+
+/**
+ * Keep `setActive(true)` through {@link IME_NAME_FIELD_SETTLE_MS} after compositionend.
+ * Cancels any previous settle timer from the same field. Returns a disposer for teardown.
+ */
+export function armImeNameFieldSettle(
+  setActive: (active: boolean) => void,
+  settleMs: number = IME_NAME_FIELD_SETTLE_MS,
+): () => void {
+  setActive(true);
+  const timer = setTimeout(() => setActive(false), settleMs);
+  return () => clearTimeout(timer);
+}
+
 /** Minimal shape a tree row needs for visibility/selection walks. */
 export interface WorkspaceTreeViewEntryLike {
   relativePath: string;
@@ -127,7 +156,14 @@ export function computeNextWorkspaceTreeSelection(
 }
 
 /** Keyboard command shared by Desktop's DOM tree and the Extension webview tree. */
-export type WorkspaceTreeKeyAction = 'rename' | 'copy' | 'copyPath' | 'copyRelativePath' | 'paste' | 'delete';
+export type WorkspaceTreeKeyAction =
+  | 'rename'
+  | 'copy'
+  | 'copyPath'
+  | 'copyRelativePath'
+  | 'paste'
+  | 'delete'
+  | 'deleteDirect';
 
 export interface WorkspaceTreeKeyEventLike {
   key: string;
@@ -157,7 +193,8 @@ export interface WorkspaceTreeKeyActionInput {
  * - Cmd/Ctrl+Shift+Alt+C → copyRelativePath (needs any selection)
  * - Cmd/Ctrl+C → copy (needs any selection)
  * - Cmd/Ctrl+V → paste (always, even with an empty selection — paste into root)
- * - Delete / Cmd+Backspace → delete (needs any selection)
+ * - Delete / Cmd+Backspace → deleteDirect (needs any selection; no confirm)
+ * - Shift+Delete / Shift+Cmd+Backspace → delete (needs any selection; confirm)
  */
 export function resolveWorkspaceTreeKeyAction(
   event: WorkspaceTreeKeyEventLike,
@@ -174,7 +211,8 @@ export function resolveWorkspaceTreeKeyAction(
   }
   if (modifier && event.key.toLowerCase() === 'c' && input.hasSelection) return 'copy';
   if (modifier && event.key.toLowerCase() === 'v') return 'paste';
-  const deleteShortcut = event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey);
-  if (deleteShortcut && input.hasSelection) return 'delete';
-  return null;
+  if (!input.hasSelection) return null;
+  const deleteKey = event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey);
+  if (!deleteKey) return null;
+  return event.shiftKey ? 'delete' : 'deleteDirect';
 }

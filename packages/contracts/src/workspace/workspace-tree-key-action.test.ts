@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { resolveWorkspaceTreeKeyAction } from './workspace-tree-view';
 
-function event(partial: { key: string; metaKey?: boolean; ctrlKey?: boolean }) {
-  return { key: partial.key, metaKey: partial.metaKey ?? false, ctrlKey: partial.ctrlKey ?? false };
+function event(partial: { key: string; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean }) {
+  return {
+    key: partial.key,
+    metaKey: partial.metaKey ?? false,
+    ctrlKey: partial.ctrlKey ?? false,
+    shiftKey: partial.shiftKey ?? false,
+  };
 }
 
 describe('resolveWorkspaceTreeKeyAction', () => {
@@ -67,18 +72,29 @@ describe('resolveWorkspaceTreeKeyAction', () => {
     })).toBe('paste');
   });
 
-  it('deletes with Delete or Cmd+Backspace when any row is selected', () => {
+  it('deletes directly with Delete or Cmd+Backspace when any row is selected', () => {
     expect(resolveWorkspaceTreeKeyAction(event({ key: 'Delete' }), {
       targetIsEditable: false,
       hasSelection: true,
-    })).toBe('delete');
+    })).toBe('deleteDirect');
     expect(resolveWorkspaceTreeKeyAction(event({ key: 'Backspace', metaKey: true }), {
       targetIsEditable: false,
       hasSelection: true,
-    })).toBe('delete');
+    })).toBe('deleteDirect');
     expect(resolveWorkspaceTreeKeyAction(event({ key: 'Delete' }), {
       targetIsEditable: false,
       hasSelection: false,
     })).toBeNull();
+  });
+
+  it('deletes with confirm on Shift+Delete or Shift+Cmd+Backspace', () => {
+    expect(resolveWorkspaceTreeKeyAction(event({ key: 'Delete', shiftKey: true }), {
+      targetIsEditable: false,
+      hasSelection: true,
+    })).toBe('delete');
+    expect(resolveWorkspaceTreeKeyAction(event({ key: 'Backspace', metaKey: true, shiftKey: true }), {
+      targetIsEditable: false,
+      hasSelection: true,
+    })).toBe('delete');
   });
 });

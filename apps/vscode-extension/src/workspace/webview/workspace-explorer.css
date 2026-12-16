@@ -628,8 +628,9 @@ body {
   padding: 1px 3px;
   color: var(--vscode-input-foreground);
   background: var(--vscode-input-background);
-  border: 1px solid var(--vscode-focusBorder);
-  border-radius: 3px;
+  border: none;
+  border-radius: 2px;
+  outline: none;
   font: inherit;
 }
 
@@ -656,19 +657,37 @@ body {
   outline-offset: -1px;
 }
 
+.workspace-entry:focus-within:has(.workspace-rename-input) {
+  outline: none;
+}
+
 .workspace-rename-input {
   min-width: 0;
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--vscode-focusBorder);
+  border: none;
+  border-radius: 2px;
+  outline: none;
   padding: 1px 3px;
   color: var(--vscode-input-foreground);
   background: var(--vscode-input-background);
   font: inherit;
 }
 
+/* Rename: grow past max-content so the field fills the row instead of hugging the text. */
+.workspace-entry-name:has(.workspace-rename-input) {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.workspace-entry:has(.workspace-rename-input) .workspace-entry-timestamps {
+  display: none;
+}
+
 .workspace-entry-name > .workspace-rename-input {
   flex: 1;
+  min-width: 0;
 }
 
 /* Finder-like icon layout. Manual ordering stays on the existing custom sort. */

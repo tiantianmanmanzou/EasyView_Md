@@ -7,6 +7,8 @@ export const tTextPatch = defineMessages({
     noPatches: '至少需要一个补丁',
     emptyDescription: '补丁说明不能为空',
     emptyExpectedText: 'expectedText 不能为空',
+    emptyFileNeedsSinglePatch: '空文件写入只能使用一个整文件补丁',
+    emptyFileExpectedTextMustBeEmpty: '空文件写入时 expectedText 必须为空字符串',
     overlappingRanges: '补丁范围重叠，必须拆分为独立的非重叠修改',
   },
   en: {
@@ -15,6 +17,8 @@ export const tTextPatch = defineMessages({
     noPatches: 'At least one patch is required',
     emptyDescription: 'The patch description must not be empty',
     emptyExpectedText: 'expectedText must not be empty',
+    emptyFileNeedsSinglePatch: 'Writing into an empty file requires exactly one whole-file patch',
+    emptyFileExpectedTextMustBeEmpty: 'When writing into an empty file, expectedText must be an empty string',
     overlappingRanges: 'Patch ranges overlap; split them into independent, non-overlapping edits',
   },
 });

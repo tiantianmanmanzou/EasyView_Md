@@ -31,10 +31,11 @@ export type WorkspaceExplorerRequest =
   | { type: 'addToComposer'; relativePaths: string[] }
   | { type: 'addToNewComposer'; relativePaths: string[] }
   | { type: 'extractArchive'; requestId: string; relativePath: string }
+  | { type: 'createFolderZip'; requestId: string; relativePath: string }
   | { type: 'revealInOS'; relativePath: string }
   | { type: 'create'; requestId: string; parentRelativePath: string; name: string; kind: 'file' | 'directory' }
   | { type: 'rename'; requestId: string; relativePath: string; newName: string }
-  | { type: 'delete'; requestId: string; relativePaths: string[] }
+  | { type: 'delete'; requestId: string; relativePaths: string[]; confirm?: boolean }
   | { type: 'move'; requestId: string; relativePath: string; targetParentRelativePath: string }
   | {
       type: 'reorder';

@@ -17,6 +17,7 @@ import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { Schema, Mark } from 'prosemirror-model';
 import { Extension } from '../../../editor/EditorExtension';
+import { _isMouseDragging } from '../../../editor/EditorCore';
 
 // Marks that support boundary toggling (inclusive marks only)
 const BOUNDARY_MARKS = new Set([
@@ -122,6 +123,10 @@ export class MarkBoundaryExtension extends Extension {
           return buildDecorations(state);
         },
         apply(tr, decoSet, _oldState, newState) {
+          // Freeze widgets during mouse drag — inserting/removing the boundary gap
+          // mid-gesture collapses the browser's native selection (same class of bug
+          // as InlineCursor / Emoji decorations).
+          if (_isMouseDragging) return decoSet;
           if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) {
             const boundary = detectBoundary(newState);
             const key = boundary ? `${boundary.pos}:${boundary.side}:${boundary.inside}` : '';

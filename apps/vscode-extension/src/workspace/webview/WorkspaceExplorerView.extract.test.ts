@@ -7,6 +7,7 @@ interface MenuItem { label: string; action: () => void }
 const view = WorkspaceExplorerView.prototype as unknown as {
   buildContextMenuItems(entry: WorkspaceExplorerEntry): MenuItem[];
   extractArchiveAt(relativePath: string): Promise<void>;
+  runArchiveOpAt(relativePath: string, type: 'extractArchive' | 'createFolderZip'): Promise<void>;
 };
 const entry = (name: string, writable = true): WorkspaceExplorerEntry => ({
   id: name, rootId: 'root', relativePath: `downloads/${name}`, name, kind: 'file', writable,
@@ -38,7 +39,7 @@ it('selects the extracted folder and reloads the archive parent', async () => {
     loadDirectory: vi.fn(async (_relativePath: string) => undefined),
     showError: vi.fn(),
   };
-  await view.extractArchiveAt.call(owner as never, 'downloads/资料.zip');
+  await view.extractArchiveAt.call(Object.assign(owner, { runArchiveOpAt: view.runArchiveOpAt }) as never, 'downloads/资料.zip');
   expect([...owner.selected]).toEqual(['downloads/资料 2']);
   expect(owner.primarySelected).toBe('downloads/资料 2');
   expect(owner.loadDirectory).toHaveBeenCalledWith('downloads');

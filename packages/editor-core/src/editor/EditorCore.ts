@@ -70,11 +70,8 @@ import {
 
 // Module-level flag: true while processing a drag-selection transaction.
 // Decoration plugins check this to freeze their output and avoid
-// DOM mutations that break native drag-to-select.
+// DOM mutations that break mouse drag-to-select.
 export let _isMouseDragging = false;
-
-// Track whether the mouse has actually moved since the last mousedown.
-let _mouseHasMoved = false;
 
 // ─── EditorCore ────────────────────────────────────────────────────────────
 
@@ -211,22 +208,6 @@ export class EditorCore {
     element.addEventListener('dragstart', (e) => {
       e.preventDefault();
     });
-
-    // Track actual mouse movement to distinguish clicks from drags.
-    element.addEventListener(
-      'mousedown',
-      () => {
-        _mouseHasMoved = false;
-      },
-      true,
-    );
-    element.addEventListener(
-      'mousemove',
-      () => {
-        _mouseHasMoved = true;
-      },
-      true,
-    );
 
     // Direct DOM listener for footnote-label clicks (backup for ProseMirror handleClick
     // which may not fire for contenteditable="false" elements in some browsers)
@@ -630,7 +611,6 @@ export class EditorCore {
 
   // ── Private: Transaction ──
 
-  private _inProxyDispatch = false;
   private _dispatchDepth = 0;
 
   private dispatch(tr: Transaction): void {
@@ -655,27 +635,12 @@ export class EditorCore {
     }
 
     try {
-      // ── Drag-to-select fix ──
-      //
-      // During mouse drag, ProseMirror's selectionToDOM() calls domSel.collapse()
-      // which resets the browser's native drag tracking. Two layers of defence:
-      //
-      // Layer 1 (all mouse transactions): allowDefault + setCurSelection BEFORE
-      //   state.apply(). This refreshes cached selection positions so the Chrome
-      //   guard in selectionToDOM sees fresh data. Also freezes decoration plugins
-      //   via _isMouseDragging to prevent DOM mutations during docView.update().
-      //
-      // Layer 2 (actual drag ranges): proxy on currentSelection so the Chrome
-      //   guard always compares the DOM selection with itself → guaranteed pass.
-
+      // Freeze decoration plugins while mouse-driven selection is updating.
+      // prosemirror-view ≥1.40 owns drag-select via input.mouseSelecting /
+      // MouseDown + selectionToDOM — do not stub domSel.sync (that would hide
+      // the range). Old setCurSelection / currentSelection proxies are gone.
       const mouseDown = (this._view as any).input?.mouseDown;
       const isMouseActive = !!(mouseDown && !tr.docChanged);
-
-      // Layer 1: base protection for all mouse-active transactions
-      if (isMouseActive) {
-        mouseDown.allowDefault = true;
-        (this._view as any).domObserver?.setCurSelection();
-      }
 
       _isMouseDragging = isMouseActive;
       const oldState = this._view.state;
@@ -684,54 +649,7 @@ export class EditorCore {
         tr.docChanged && isSelectionInsideTableCell(this._view.state);
 
       const applyStateUpdate = () => {
-        const view = this._view;
-        if (!view) return;
-        // Layer 2: proxy for actual drag ranges (mouse moved + range selection)
-        const isDragRange = !!(
-          isMouseActive &&
-          _mouseHasMoved &&
-          !newState.selection.empty
-        );
-
-        if (isDragRange && !this._inProxyDispatch) {
-          const domObserver = (this._view as any).domObserver;
-          if (domObserver) {
-            const origCurSel = domObserver.currentSelection;
-            const liveSel = window.getSelection()!;
-            domObserver.currentSelection = {
-              get anchorNode() {
-                return liveSel.anchorNode;
-              },
-              get anchorOffset() {
-                return liveSel.anchorOffset;
-              },
-              get focusNode() {
-                return liveSel.focusNode;
-              },
-              get focusOffset() {
-                return liveSel.focusOffset;
-              },
-              set(s: any) {
-                origCurSel.set(s);
-              },
-              clear() {
-                origCurSel.clear();
-              },
-              eq(s: any) {
-                return origCurSel.eq(s);
-              },
-            };
-            this._inProxyDispatch = true;
-            view.updateState(newState);
-            this._inProxyDispatch = false;
-            domObserver.currentSelection = origCurSel;
-            domObserver.setCurSelection();
-          } else {
-            view.updateState(newState);
-          }
-        } else {
-          view.updateState(newState);
-        }
+        this._view?.updateState(newState);
       };
 
       if (preserveTableViewport) {

@@ -19,10 +19,10 @@ export function isDocumentLikeTab(tab: DesktopTab): boolean {
 }
 
 export function sameTabPanelVisibility(a: TabPanelVisibility, b: TabPanelVisibility): boolean {
+  // AI chat is a global shell panel; per-tab aiChatVisible is ignored for layout equality.
   return (
     a.explorerVisible === b.explorerVisible
     && a.versionGuardVisible === b.versionGuardVisible
-    && a.aiChatVisible === b.aiChatVisible
   );
 }
 

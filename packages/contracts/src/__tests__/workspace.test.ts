@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createWorkspaceNodeId,
   filterWorkspaceEntriesByDotVisibility,
@@ -12,6 +12,9 @@ import {
   resolveWorkspaceTreeIcon,
   buildWorkspaceFileIconTheme,
   workspaceEntryNameSelectionRange,
+  isImeKeyboardEvent,
+  armImeNameFieldSettle,
+  IME_NAME_FIELD_SETTLE_MS,
   unusedWorkspaceCreateFileName,
   unusedWorkspaceCreateFolderName,
   workspaceTreeSortModeLabel,
@@ -148,6 +151,27 @@ describe('workspace contracts', () => {
     input.value = 'guide.md';
     input.setSelectionRange(...workspaceEntryNameSelectionRange(input.value));
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, 5]);
+  });
+
+  it('detects IME composition and process-key events', () => {
+    expect(isImeKeyboardEvent({ isComposing: true, keyCode: 13 })).toBe(true);
+    expect(isImeKeyboardEvent({ isComposing: false, keyCode: 229 })).toBe(true);
+    expect(isImeKeyboardEvent({ isComposing: false, keyCode: 13 })).toBe(false);
+  });
+
+  it('keeps the IME name-field settle guard active past a microtask', async () => {
+    vi.useFakeTimers();
+    let active = false;
+    const cancel = armImeNameFieldSettle((next) => { active = next; });
+    expect(active).toBe(true);
+    await Promise.resolve();
+    expect(active).toBe(true);
+    await vi.advanceTimersByTimeAsync(IME_NAME_FIELD_SETTLE_MS - 1);
+    expect(active).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(active).toBe(false);
+    cancel();
+    vi.useRealTimers();
   });
 
   it('walks entriesByDirectory depth-first, descending only into expanded directories', () => {

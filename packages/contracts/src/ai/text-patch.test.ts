@@ -17,6 +17,15 @@ describe('applyAiTextPatches', () => {
     expect(() => applyAiTextPatches('abc', [{ description: 'x', expectedText: 'missing', replacement: '' }])).toThrow('未匹配');
   });
 
+  it('writes whole-file content into an empty baseline', () => {
+    expect(applyAiTextPatches('', [
+      { description: 'Initial draft', expectedText: '', replacement: '# Hello\n' },
+    ])).toBe('# Hello\n');
+    expect(() => applyAiTextPatches('', [
+      { description: 'bad', expectedText: 'ghost', replacement: '# Hello\n' },
+    ])).toThrow('expectedText 必须为空');
+  });
+
   it('reports errors in the active locale', () => {
     setLocale('en');
     expect(() => applyAiTextPatches('abc', [])).toThrow('At least one patch is required');

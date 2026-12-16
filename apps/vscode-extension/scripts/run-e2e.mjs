@@ -20,7 +20,20 @@ async function resolveVsCode() {
   const mac = ['Code', 'Electron'].map((name) => `/Applications/Visual Studio Code.app/Contents/MacOS/${name}`).find(existsSync);
   if (process.platform === 'darwin' && mac) return mac;
   const { downloadAndUnzipVSCode } = await import('@vscode/test-electron');
-  return downloadAndUnzipVSCode({ version: 'stable', cachePath: path.join(root, '.vscode-test') });
+  const cachePath = path.join(root, '.vscode-test');
+  let lastError;
+  // update.code.visualstudio.com occasionally resets; a few retries beat a red release gate.
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      return await downloadAndUnzipVSCode({ version: 'stable', cachePath });
+    } catch (error) {
+      lastError = error;
+      const delayMs = Math.min(30_000, 2_000 * 2 ** (attempt - 1));
+      console.warn(`[e2e] VS Code download failed (attempt ${attempt}/5): ${error instanceof Error ? error.message : String(error)}`);
+      if (attempt < 5) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw lastError;
 }
 
 const executable = await resolveVsCode();

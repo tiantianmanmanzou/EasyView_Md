@@ -294,8 +294,8 @@ function getStandaloneAiChat(): AiChatPanel {
     getFilePath: () => {
       const editor = activeEditor();
       if (editor) return editor.getDocumentFilePath();
-      const office = activeOfficePreview();
-      return office ? `preview:${office.relativePath}` : '';
+      // Host resolves workspace-relative paths; do not prefix preview: (labels use setFilePath).
+      return activeOfficePreview()?.relativePath ?? '';
     },
     getFileName: () => activeEditor()?.getDocumentFileName() ?? activeOfficePreview()?.fileName ?? '',
     applyDocumentEdit: async (content) => {

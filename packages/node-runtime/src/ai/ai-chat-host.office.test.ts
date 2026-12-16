@@ -114,7 +114,8 @@ describe('AiChatHost office (xlsx) agent', () => {
       officeEdits: {},
     });
     const waitFor = async (predicate: () => boolean) => { for (let i = 0; i < 300 && !predicate(); i += 1) await new Promise((r) => setTimeout(r, 10)); expect(predicate()).toBe(true); };
-    const send = (requestId: string) => host.handle({ type: 'aiChat.send', requestId, mode: 'agent', model: 'm', userMessage: 'B2=7', attachments: [], history: [], documentFilePath: 'data/book.xlsx', documentFileName: 'book.xlsx' });
+    // Desktop preview tabs historically send a `preview:` marker; the host must strip it.
+    const send = (requestId: string) => host.handle({ type: 'aiChat.send', requestId, mode: 'agent', model: 'm', userMessage: 'B2=7', attachments: [], history: [], documentFilePath: 'preview:data/book.xlsx', documentFileName: 'book.xlsx' });
 
     // 1) Apply path
     await send('r1');

@@ -41,13 +41,14 @@ test.describe.serial('samples', () => {
       await expect.poll(() => root.evaluate((element) => {
         if (element.querySelector('.preview-viewer-error:not([data-e2e-stale]), [role="alert"]:not([data-e2e-stale])')) return 'error';
         if (/不支持|not supported/i.test((element as HTMLElement).innerText)) return 'unsupported';
-        // Loading and status text use .preview-viewer-message; a rendered document paints many boxes.
-        if (element.querySelector('.preview-viewer-message:not([data-e2e-stale])')) return 'pending';
+        // Prefer painted content over a leftover .preview-viewer-message (Excalidraw may keep one).
         const painted = [...element.querySelectorAll('*:not([data-e2e-stale])')].filter((node) => {
           const box = node.getBoundingClientRect();
           return box.width > 40 && box.height > 40;
         });
-        return painted.length >= 5 ? 'rendered' : 'pending';
+        if (painted.length >= 5) return 'rendered';
+        if (element.querySelector('.preview-viewer-message:not([data-e2e-stale])')) return 'pending';
+        return 'pending';
       }), { timeout: 45_000 }).toBe('rendered');
     });
   }

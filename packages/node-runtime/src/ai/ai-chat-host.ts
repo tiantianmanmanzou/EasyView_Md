@@ -440,10 +440,12 @@ export class AiChatHost {
       }
       if (officeKind && message.documentFilePath) {
         const root = toolContext.workspaceRootPath ? path.resolve(toolContext.workspaceRootPath) : null;
-        // Preview tabs send a workspace-relative path; editors send an absolute one.
-        const filePath = path.isAbsolute(message.documentFilePath)
-          ? path.resolve(message.documentFilePath)
-          : root ? path.resolve(root, message.documentFilePath) : null;
+        // Preview tabs may send `preview:rel/path`; strip that marker before resolve.
+        // Editors send an absolute path; bare relative paths are under the workspace root.
+        const documentPath = message.documentFilePath.replace(/^preview:/i, '');
+        const filePath = path.isAbsolute(documentPath)
+          ? path.resolve(documentPath)
+          : root ? path.resolve(root, documentPath) : null;
         const relative = filePath && root ? path.relative(root, filePath) : '';
         if (!filePath || relative.startsWith('..') || path.isAbsolute(relative)) {
           throw new Error(tAi('tools.pathOutsideWorkspace'));

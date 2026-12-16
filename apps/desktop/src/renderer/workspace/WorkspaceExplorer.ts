@@ -1553,7 +1553,9 @@ export class WorkspaceExplorer {
       if (this.showSizeHover && entry.kind !== 'symlink') {
         const request = this.getEntrySize(entry);
         void request.then((size) => {
-          if (!hovering || !target.isConnected || !this.showSizeHover || this.sizeRequests.get(entry.relativePath) !== request || size === undefined) return;
+          // Ignore request-identity after clear(): settings/render may replace the map while the
+          // pointer is still on this row; still show size if hover + showSizeHover hold.
+          if (!hovering || !target.isConnected || !this.showSizeHover || size === undefined) return;
           lines.push(tExplorer('sizeLabel', { size: formatWorkspaceSize(size) }));
           this.showTimestampTooltip(lines.join('\n'), event.clientX, event.clientY);
         });

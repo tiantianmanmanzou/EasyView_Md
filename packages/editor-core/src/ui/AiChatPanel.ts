@@ -48,6 +48,7 @@ import {
 } from './aiChatMentions';
 
 const PANEL_WIDTH_STORAGE_KEY = 'easyview-ai-chat-width';
+const COMPOSER_HEIGHT_STORAGE_KEY = 'easyview-ai-chat-composer-height';
 const MODEL_STORAGE_KEY = 'easyview-ai-chat-model';
 const MODE_STORAGE_KEY = 'easyview-ai-chat-mode';
 /** @deprecated Migrated once into thread storage; kept for read/migrate only. */
@@ -57,6 +58,9 @@ const THREAD_ACTIVE_KEY = 'easyview-ai-chat-active-thread';
 const THREAD_BODY_PREFIX = 'easyview-ai-chat-thread:';
 const PANEL_MIN_WIDTH = 280;
 const PANEL_DEFAULT_WIDTH = 360;
+const INPUT_MIN_HEIGHT = 22;
+const INPUT_DEFAULT_MAX_HEIGHT = 160;
+const INPUT_ABS_MAX_HEIGHT = 480;
 export const MAX_CHAT_MESSAGES = 200;
 const MAX_CHAT_TEXT_CHARS = 1_000_000;
 const MAX_REPLY_CHARS = 256_000;
@@ -102,6 +106,8 @@ interface ChatUiMessage {
   toolCalls?: Array<{ name: string; done: boolean }>;
   officeEdits?: OfficeEditState[];
   attachments?: AiChatAttachment[];
+  /** Workspace file chips shown on the user bubble; hover title is the full relative path. */
+  fileRefs?: AiChatFileRef[];
   badge?: MessageBadge;
   error?: string;
   streaming?: boolean;
@@ -124,6 +130,7 @@ interface StoredThreadMessage {
   error?: string;
   toolCalls?: Array<{ name: string; done: boolean }>;
   officeEdits?: OfficeEditState[];
+  fileRefs?: AiChatFileRef[];
 }
 
 /** Persisted conversation thread — not bound to a document path. */
@@ -187,10 +194,13 @@ function fileLabelFromPath(filePath: string): string | undefined {
   return base || undefined;
 }
 
-function threadTitleFromMessages(messages: Array<{ role: string; content: string }>): string {
-  const first = messages.find((message) => message.role === 'user' && message.content.trim());
+function threadTitleFromMessages(messages: Array<{ role: string; content: string; fileRefs?: AiChatFileRef[] }>): string {
+  const first = messages.find((message) =>
+    message.role === 'user' && (message.content.trim().length > 0 || (message.fileRefs?.length ?? 0) > 0));
   if (!first) return '';
-  return first.content.trim().replace(/\s+/g, ' ').slice(0, 48);
+  if (first.content.trim()) return first.content.trim().replace(/\s+/g, ' ').slice(0, 48);
+  const name = first.fileRefs?.[0]?.name;
+  return name ? `@${name}`.slice(0, 48) : '';
 }
 
 function sanitizeOfficeEditForStorage(edit: OfficeEditState): OfficeEditState {
@@ -521,6 +531,10 @@ function ensureAiChatPanelStyles(): void {
       color: var(--mdpre-accent, #ff2d6a);
       font-weight: 600;
     }
+    /* Input mirror must keep the same glyph metrics as the textarea or selection drifts on wrap. */
+    .ai-chat-input-highlight .ai-chat-mention-token {
+      font-weight: inherit;
+    }
     /* No input-surface bubble: same fg/bg as the tree so dark mode text does not look washed out. */
     .ai-chat-msg.assistant .ai-chat-bubble {
       background: transparent;
@@ -545,6 +559,46 @@ function ensureAiChatPanelStyles(): void {
       border-radius: 6px;
       border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.2));
       object-fit: cover;
+    }
+    .ai-chat-msg-file-refs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .ai-chat-msg-file-ref {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 4px 8px 4px 6px;
+      border-radius: 8px;
+      border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.28));
+      background: color-mix(in srgb, var(--mdpre-accent, #ff2d6a) 14%, var(--vscode-input-background, rgba(128, 128, 128, 0.12)));
+      color: var(--vscode-editor-foreground, #e5e7eb);
+      font-size: 12px;
+      line-height: 1.2;
+      cursor: default;
+    }
+    .ai-chat-msg-file-ref-icon {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 3px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: color-mix(in srgb, var(--mdpre-accent, #ff2d6a) 55%, #5a1a2e);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+    }
+    .ai-chat-msg-file-ref-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--mdpre-accent, #ff2d6a);
+      font-weight: 600;
     }
     .ai-chat-tool-line {
       overflow: hidden;
@@ -697,14 +751,43 @@ function ensureAiChatPanelStyles(): void {
       position: relative;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 0;
       padding: 8px 10px 6px;
       border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
       border-radius: 16px;
-      background: var(--vscode-input-background, rgba(128, 128, 128, 0.1));
+      background: var(--vscode-input-background, var(--vscode-editor-background, #1e1e1e));
     }
     .ai-chat-composer-shell:focus-within {
       border-color: var(--mdpre-accent, #4080d0);
+    }
+    .ai-chat-composer-shell.is-resizing {
+      border-color: var(--mdpre-accent, #4080d0);
+    }
+    .ai-chat-composer-resize {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 8px;
+      cursor: ns-resize;
+      z-index: 6;
+      touch-action: none;
+    }
+    .ai-chat-composer-resize::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 3px;
+      width: 36px;
+      height: 3px;
+      margin-left: -18px;
+      border-radius: 2px;
+      background: transparent;
+      transition: background 120ms ease;
+    }
+    .ai-chat-composer-resize:hover::after,
+    .ai-chat-composer-shell.is-resizing .ai-chat-composer-resize::after {
+      background: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, 0.5));
     }
     .ai-chat-mention-menu {
       display: none;
@@ -760,40 +843,52 @@ function ensureAiChatPanelStyles(): void {
       position: relative;
       width: 100%;
       min-width: 0;
-    }
-    .ai-chat-input-highlight {
-      position: absolute;
-      inset: 0;
       overflow: hidden;
-      pointer-events: none;
+    }
+    .ai-chat-input-highlight,
+    .ai-chat-input {
+      box-sizing: border-box;
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+      padding: 2px 2px 0;
+      font: inherit;
+      font-size: 12px;
+      line-height: 18px;
+      letter-spacing: normal;
+      word-spacing: normal;
+      text-indent: 0;
+      text-transform: none;
+      text-align: left;
+      text-decoration: none;
       white-space: pre-wrap;
       overflow-wrap: break-word;
       word-wrap: break-word;
-      box-sizing: border-box;
-      font-size: 12px;
-      line-height: 1.45;
-      padding: 2px 2px 4px;
-      font-family: inherit;
+      word-break: normal;
+      tab-size: 4;
+      -moz-tab-size: 4;
+    }
+    .ai-chat-input-highlight {
+      position: absolute;
+      top: 0;
+      left: 0;
+      overflow: hidden;
+      pointer-events: none;
       color: var(--vscode-input-foreground, #eee);
     }
     .ai-chat-input {
       position: relative;
       z-index: 1;
       width: 100%;
-      box-sizing: border-box;
       resize: none;
       min-height: 22px;
-      max-height: 120px;
-      font-size: 12px;
-      line-height: 1.45;
-      padding: 2px 2px 4px;
-      border: 0;
-      border-radius: 0;
+      max-height: none;
+      overflow-x: hidden;
+      overflow-y: auto;
       background: transparent;
       color: transparent;
       caret-color: var(--vscode-input-foreground, #eee);
       -webkit-text-fill-color: transparent;
-      font-family: inherit;
       outline: none;
     }
     .ai-chat-input::placeholder {
@@ -804,11 +899,30 @@ function ensureAiChatPanelStyles(): void {
       background: color-mix(in srgb, var(--mdpre-accent, #ff2d6a) 35%, transparent);
       color: transparent;
     }
+    /* While selecting, paint text from the textarea itself so selection never drifts from glyphs. */
+    .ai-chat-input-wrap.is-selecting .ai-chat-input {
+      color: var(--vscode-input-foreground, #eee);
+      -webkit-text-fill-color: var(--vscode-input-foreground, #eee);
+    }
+    .ai-chat-input-wrap.is-selecting .ai-chat-input::selection {
+      color: var(--vscode-input-foreground, #eee);
+      -webkit-text-fill-color: var(--vscode-input-foreground, #eee);
+    }
+    .ai-chat-input-wrap.is-selecting .ai-chat-input-highlight {
+      visibility: hidden;
+    }
     .ai-chat-composer-bar {
+      position: relative;
+      z-index: 2;
       display: flex;
       align-items: center;
       gap: 2px;
       min-height: 28px;
+      margin: 0 -10px -6px;
+      padding: 0 10px 6px;
+      /* Match shell bottom corners so the opaque fill does not square out past the 16px radius. */
+      border-radius: 0 0 15px 15px;
+      background: var(--vscode-input-background, var(--vscode-editor-background, #1e1e1e));
     }
     .ai-chat-composer-bar-spacer { flex: 1 1 auto; min-width: 4px; }
     .ai-chat-plus {
@@ -1014,6 +1128,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     <div class="ai-chat-composer">
       <div class="ai-chat-pending-attachments"></div>
       <div class="ai-chat-composer-shell">
+        <div class="ai-chat-composer-resize" title="${tHtml('composer.resize')}" role="separator" aria-orientation="horizontal" aria-label="${tHtml('composer.resize')}"></div>
         <div class="ai-chat-mention-menu" role="listbox" aria-label="mentions"></div>
         <div class="ai-chat-input-wrap">
           <div class="ai-chat-input-highlight" aria-hidden="true"></div>
@@ -1082,6 +1197,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   const historyListEl = root.querySelector('[data-history-list]') as HTMLElement;
   const historySearchEl = root.querySelector('.ai-chat-history-search') as HTMLInputElement;
   const inputEl = root.querySelector('.ai-chat-input') as HTMLTextAreaElement;
+  const inputWrapEl = root.querySelector('.ai-chat-input-wrap') as HTMLElement;
   const inputHighlightEl = root.querySelector('.ai-chat-input-highlight') as HTMLElement;
   const sendBtn = root.querySelector('.ai-chat-send-btn') as HTMLButtonElement;
   const modelBtn = root.querySelector('.ai-chat-model-btn') as HTMLButtonElement;
@@ -1095,10 +1211,14 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   const modelOptionsEl = root.querySelector('.ai-chat-model-options') as HTMLElement;
   const pendingAttachmentsEl = root.querySelector('.ai-chat-pending-attachments') as HTMLElement;
   const mentionMenu = root.querySelector('.ai-chat-mention-menu') as HTMLElement;
+  const composerShellEl = root.querySelector('.ai-chat-composer-shell') as HTMLElement;
+  const composerResizeEl = root.querySelector('.ai-chat-composer-resize') as HTMLElement;
 
   let openState = false;
   let disposed = false;
   let panelWidth = PANEL_DEFAULT_WIDTH;
+  /** Manual composer input height from top-edge drag; null keeps content auto-grow up to the default max. */
+  let manualInputHeight: number | null = null;
   /** Agent by default; falls back to chat only while no document is available, then returns to the chosen mode. */
   let preferredMode: ChatMode = readStoredMode();
   let mode: ChatMode = preferredMode;
@@ -1191,6 +1311,74 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     resizer.addEventListener('pointermove', onMove);
     resizer.addEventListener('pointerup', onUp);
     resizer.addEventListener('pointercancel', onUp);
+  };
+
+  const clampInputHeight = (height: number): number => {
+    const panelHeight = root.getBoundingClientRect().height;
+    // Hidden/collapsed panels report ~0 height; skip the panel ratio cap until layout is real.
+    const panelCap = panelHeight > 80 ? Math.floor(panelHeight * 0.55) : INPUT_ABS_MAX_HEIGHT;
+    return Math.max(INPUT_MIN_HEIGHT, Math.min(INPUT_ABS_MAX_HEIGHT, panelCap, Math.round(height)));
+  };
+
+  const saveComposerHeight = (): void => {
+    try {
+      if (manualInputHeight == null) window.localStorage.removeItem(COMPOSER_HEIGHT_STORAGE_KEY);
+      else window.localStorage.setItem(COMPOSER_HEIGHT_STORAGE_KEY, String(manualInputHeight));
+    } catch { /* storage unavailable */ }
+  };
+
+  const loadComposerHeight = (): void => {
+    try {
+      const stored = window.localStorage.getItem(COMPOSER_HEIGHT_STORAGE_KEY);
+      if (!stored) return;
+      const parsed = Number(stored);
+      if (Number.isFinite(parsed)) manualInputHeight = clampInputHeight(parsed);
+    } catch { /* storage unavailable */ }
+  };
+
+  const applyInputHeight = (height: number): void => {
+    const next = `${height}px`;
+    inputEl.style.height = next;
+    inputHighlightEl.style.height = next;
+    syncInputMentionHighlight();
+  };
+
+  /** Keep the mirror the same content width as the textarea (excludes scrollbar) so wraps match. */
+  const syncInputMirrorWidth = (): void => {
+    inputHighlightEl.style.width = `${inputEl.clientWidth}px`;
+  };
+
+  const beginComposerResize = (event: PointerEvent): void => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const startY = event.clientY;
+    const startHeight = Math.max(INPUT_MIN_HEIGHT, inputEl.getBoundingClientRect().height);
+    composerShellEl.classList.add('is-resizing');
+    composerResizeEl.setPointerCapture(event.pointerId);
+
+    const onMove = (moveEvent: PointerEvent): void => {
+      // Dragging the top edge upward grows the input.
+      manualInputHeight = clampInputHeight(startHeight + (startY - moveEvent.clientY));
+      applyInputHeight(manualInputHeight);
+    };
+    const onUp = (upEvent: PointerEvent): void => {
+      composerShellEl.classList.remove('is-resizing');
+      try {
+        composerResizeEl.releasePointerCapture(upEvent.pointerId);
+      } catch { /* pointer already released */ }
+      composerResizeEl.removeEventListener('pointermove', onMove);
+      composerResizeEl.removeEventListener('pointerup', onUp);
+      composerResizeEl.removeEventListener('pointercancel', onUp);
+      if (manualInputHeight != null && manualInputHeight <= INPUT_MIN_HEIGHT + 1) {
+        manualInputHeight = null;
+        autoResizeInput();
+      }
+      saveComposerHeight();
+    };
+    composerResizeEl.addEventListener('pointermove', onMove);
+    composerResizeEl.addEventListener('pointerup', onUp);
+    composerResizeEl.addEventListener('pointercancel', onUp);
   };
 
   // -------------------------------------------------------------- history (thread-based; not bound to files)
@@ -1397,7 +1585,28 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
       error: message.error,
       toolCalls: message.toolCalls?.map((call) => ({ name: call.name, done: call.done })),
       officeEdits: message.officeEdits?.map(sanitizeOfficeEditForStorage),
+      fileRefs: message.fileRefs?.map((ref) => ({
+        relativePath: ref.relativePath,
+        name: ref.name,
+      })),
     }));
+
+  const hydrateFileRefs = (value: unknown): AiChatFileRef[] | undefined => {
+    if (!Array.isArray(value) || value.length === 0) return undefined;
+    const refs: AiChatFileRef[] = [];
+    for (const item of value) {
+      if (!item || typeof item !== 'object') continue;
+      const relativePath = typeof (item as AiChatFileRef).relativePath === 'string'
+        ? normalizeWorkspaceRelativePath((item as AiChatFileRef).relativePath)
+        : null;
+      if (!relativePath) continue;
+      const name = typeof (item as AiChatFileRef).name === 'string' && (item as AiChatFileRef).name.trim()
+        ? (item as AiChatFileRef).name.trim()
+        : basenameFromRelativePath(relativePath);
+      refs.push({ relativePath, name });
+    }
+    return refs.length > 0 ? refs : undefined;
+  };
 
   const hydrateMessages = (stored: StoredThreadMessage[]): ChatUiMessage[] =>
     stored
@@ -1421,6 +1630,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
             status: edit.status ?? 'rejected',
           }))
           : undefined,
+        fileRefs: hydrateFileRefs(message.fileRefs),
       }));
 
   const upsertIndexEntry = (entry: ThreadIndexEntry): void => {
@@ -1855,6 +2065,27 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
         item.appendChild(attachments);
       }
 
+      if (message.fileRefs && message.fileRefs.length > 0) {
+        const refs = document.createElement('div');
+        refs.className = 'ai-chat-msg-file-refs';
+        for (const fileRef of message.fileRefs) {
+          const chip = document.createElement('span');
+          chip.className = 'ai-chat-msg-file-ref';
+          chip.title = fileRef.relativePath;
+          const icon = document.createElement('span');
+          icon.className = 'ai-chat-msg-file-ref-icon';
+          icon.setAttribute('aria-hidden', 'true');
+          const ext = fileRef.name.includes('.') ? fileRef.name.split('.').pop()!.slice(0, 3).toUpperCase() : 'FILE';
+          icon.textContent = ext;
+          const label = document.createElement('span');
+          label.className = 'ai-chat-msg-file-ref-label';
+          label.textContent = `@${fileRef.name}`;
+          chip.append(icon, label);
+          refs.appendChild(chip);
+        }
+        item.appendChild(refs);
+      }
+
       if (message.toolCalls && message.toolCalls.length > 0) {
         const tools = document.createElement('div');
         tools.className = 'ai-chat-tool-line';
@@ -1883,17 +2114,22 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
       const bubble = previousBubble && streamRenderers.has(previousBubble) ? previousBubble : document.createElement('div');
       bubble.className = 'ai-chat-bubble';
       if (message.role === 'user') {
-        bubble.innerHTML = formatMentionHighlightHtml(message.content);
+        if (message.content) {
+          bubble.innerHTML = formatMentionHighlightHtml(message.content);
+          item.appendChild(bubble);
+        }
       } else if (message.streaming) {
         bubble.classList.add('streaming-markdown');
         renderStreamingBubble(bubble, message.content);
+        item.appendChild(bubble);
       } else if (streamRenderers.has(bubble)) {
         renderStreamingBubble(bubble, message.content, true);
+        item.appendChild(bubble);
       } else {
         bubble.innerHTML = renderAssistantMarkdown(message.content || tAiChat('message.empty'));
         decorateRenderedMarkdown(bubble, (code) => deps.copyText(code, tAiChat('code.copiedToast')));
+        item.appendChild(bubble);
       }
-      item.appendChild(bubble);
 
       if (message.badge) {
         const badge = document.createElement('span');
@@ -2360,16 +2596,21 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   };
 
   const syncInputMentionHighlight = (): void => {
-    inputHighlightEl.innerHTML = formatMentionHighlightHtml(inputEl.value);
+    const value = inputEl.value;
+    // A trailing newline is a full line in <textarea>, but a bare div collapses it unless padded.
+    inputHighlightEl.innerHTML = `${formatMentionHighlightHtml(value)}${value.endsWith('\n') ? '<br>' : ''}`;
+    syncInputMirrorWidth();
     inputHighlightEl.scrollTop = inputEl.scrollTop;
     inputHighlightEl.scrollLeft = inputEl.scrollLeft;
   };
 
   const autoResizeInput = (): void => {
     inputEl.style.height = 'auto';
-    inputEl.style.height = `${Math.min(160, inputEl.scrollHeight)}px`;
-    inputHighlightEl.style.height = inputEl.style.height;
-    syncInputMentionHighlight();
+    const contentHeight = inputEl.scrollHeight;
+    // Manual drag sets a max height only; the box hugs content below that cap (no empty band above the toolbar).
+    const maxHeight = clampInputHeight(manualInputHeight ?? INPUT_DEFAULT_MAX_HEIGHT);
+    const height = Math.max(INPUT_MIN_HEIGHT, Math.min(maxHeight, contentHeight));
+    applyInputHeight(height);
   };
 
   const finishStreaming = (): void => {
@@ -2393,15 +2634,12 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
       return;
     }
 
-    const fileLabel = pendingFileRefs.length > 0
-      ? pendingFileRefs.map((ref) => `@${ref.relativePath}`).join(' ')
-      : '';
-    const displayText = [fileLabel, text].filter((part) => part.length > 0).join('\n');
     const userMessage: ChatUiMessage = {
       id: createRequestId(),
       role: 'user',
-      content: displayText,
+      content: text,
       attachments: pendingAttachments.length > 0 ? [...pendingAttachments] : undefined,
+      fileRefs: pendingFileRefs.length > 0 ? [...pendingFileRefs] : undefined,
     };
     messages.push(userMessage);
 
@@ -2601,17 +2839,35 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     }
   });
 
+  const syncInputSelectingState = (): void => {
+    if (disposed) return;
+    const selecting = document.activeElement === inputEl
+      && inputEl.selectionStart !== inputEl.selectionEnd;
+    inputWrapEl.classList.toggle('is-selecting', selecting);
+  };
+
   inputEl.addEventListener('input', () => {
     inputHistoryIndex = null;
     autoResizeInput();
     syncMentionFromInput();
+    syncInputSelectingState();
   });
   inputEl.addEventListener('scroll', () => {
+    syncInputMirrorWidth();
     inputHighlightEl.scrollTop = inputEl.scrollTop;
     inputHighlightEl.scrollLeft = inputEl.scrollLeft;
   });
-  inputEl.addEventListener('keyup', syncInputMentionHighlight);
-  inputEl.addEventListener('click', syncInputMentionHighlight);
+  inputEl.addEventListener('keyup', () => {
+    syncInputMentionHighlight();
+    syncInputSelectingState();
+  });
+  inputEl.addEventListener('click', () => {
+    syncInputMentionHighlight();
+    syncInputSelectingState();
+  });
+  inputEl.addEventListener('select', syncInputSelectingState);
+  inputEl.addEventListener('blur', () => inputWrapEl.classList.remove('is-selecting'));
+  document.addEventListener('selectionchange', syncInputSelectingState);
 
   inputEl.addEventListener('paste', (event) => {
     const files = event.clipboardData?.files;
@@ -2731,6 +2987,9 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   }
 
   (root.querySelector('.ai-chat-resizer') as HTMLElement | null)?.addEventListener('pointerdown', beginPanelResize);
+  composerResizeEl.addEventListener('pointerdown', beginComposerResize);
+  loadComposerHeight();
+  autoResizeInput();
 
   // --------------------------------------------------------- host messages
 
@@ -3003,6 +3262,7 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
     persistSession();
     disposed = true;
     document.removeEventListener('click', onDocumentClick);
+    document.removeEventListener('selectionchange', syncInputSelectingState);
     closeSettings();
     if (focusTimer) clearTimeout(focusTimer);
     if (scrollFrame !== undefined) window.cancelAnimationFrame(scrollFrame);

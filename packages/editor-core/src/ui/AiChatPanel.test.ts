@@ -28,6 +28,8 @@ describe('AiChatPanel host and document context', () => {
     expect(sheet).toContain('.ai-chat-msg.assistant .ai-chat-bubble');
     expect(sheet).toMatch(/\.ai-chat-msg\.assistant \.ai-chat-bubble\s*\{[^}]*background:\s*transparent/s);
     expect(sheet).toMatch(/\.ai-chat-panel\s*\{[^}]*--vscode-editorWidget-foreground/s);
+    expect(sheet).toMatch(/\.ai-chat-composer-bar\s*\{[^}]*background:\s*var\(--vscode-input-background/s);
+    expect(sheet).toContain('.ai-chat-composer-resize');
     panel.open();
     expect(root?.classList.contains('hidden')).toBe(false);
     expect(messages.some((message) => message.type === 'aiChat.getSettings')).toBe(true);
@@ -93,6 +95,7 @@ describe('AiChatPanel host and document context', () => {
     let panel = create();
     const shell = host.querySelector('.ai-chat-composer-shell');
     expect(shell?.querySelector('.ai-chat-input')).not.toBeNull();
+    expect(shell?.querySelector('.ai-chat-composer-resize')).not.toBeNull();
     expect(shell?.querySelector('.ai-chat-composer-bar .ai-chat-plus-btn')).not.toBeNull();
     expect(shell?.querySelector('.ai-chat-composer-bar .ai-chat-model-switcher')).not.toBeNull();
     expect(shell?.querySelector('.ai-chat-composer-bar .ai-chat-mode-picker')).not.toBeNull();
@@ -125,6 +128,73 @@ describe('AiChatPanel host and document context', () => {
 
     panel = create();
     expect(host.querySelector('.ai-chat-mode-btn.active')?.getAttribute('data-mode')).toBe('chat');
+    panel.destroy();
+  });
+
+  it('keeps composer selection on the textarea layer so wrapped select-all cannot drift', () => {
+    const host = document.getElementById('global-ai-host')!;
+    const panel = createAiChatPanel({
+      container: host,
+      postMessage: () => undefined,
+      getDocumentContent: () => '# Document',
+      getFilePath: () => '/workspace/document.md',
+      getFileName: () => 'document.md',
+      applyDocumentEdit: () => undefined,
+      copyText: () => undefined,
+    });
+    panel.open();
+    const wrap = host.querySelector('.ai-chat-input-wrap')!;
+    const input = host.querySelector<HTMLTextAreaElement>('.ai-chat-input')!;
+    const highlight = host.querySelector('.ai-chat-input-highlight')!;
+    input.value = 'line one\nline two\n';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(highlight.innerHTML.endsWith('<br>')).toBe(true);
+
+    input.focus();
+    input.setSelectionRange(0, input.value.length);
+    input.dispatchEvent(new Event('select', { bubbles: true }));
+    expect(wrap.classList.contains('is-selecting')).toBe(true);
+
+    input.setSelectionRange(0, 0);
+    input.dispatchEvent(new Event('select', { bubbles: true }));
+    expect(wrap.classList.contains('is-selecting')).toBe(false);
+    panel.destroy();
+  });
+
+  it('drags the composer top edge to change and persist input height', () => {
+    const host = document.getElementById('global-ai-host')!;
+    Object.defineProperty(host, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ top: 0, left: 0, bottom: 600, right: 360, width: 360, height: 600, x: 0, y: 0, toJSON: () => ({}) }),
+    });
+    const panel = createAiChatPanel({
+      container: host,
+      postMessage: () => undefined,
+      getDocumentContent: () => '# Document',
+      getFilePath: () => '/workspace/document.md',
+      getFileName: () => 'document.md',
+      applyDocumentEdit: () => undefined,
+      copyText: () => undefined,
+    });
+    panel.open();
+    const root = host.querySelector<HTMLElement>('.ai-chat-panel')!;
+    Object.defineProperty(root, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ top: 0, left: 0, bottom: 600, right: 360, width: 360, height: 600, x: 0, y: 0, toJSON: () => ({}) }),
+    });
+    const input = host.querySelector<HTMLTextAreaElement>('.ai-chat-input')!;
+    const resize = host.querySelector<HTMLElement>('.ai-chat-composer-resize')!;
+    Object.defineProperty(input, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ top: 400, left: 0, bottom: 422, right: 360, width: 360, height: 22, x: 0, y: 400, toJSON: () => ({}) }),
+    });
+
+    resize.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientY: 400, pointerId: 1, bubbles: true }));
+    resize.dispatchEvent(new PointerEvent('pointermove', { button: 0, clientY: 280, pointerId: 1, bubbles: true }));
+    resize.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientY: 280, pointerId: 1, bubbles: true }));
+
+    expect(input.style.height).toBe('142px');
+    expect(window.localStorage.getItem('easyview-ai-chat-composer-height')).toBe('142');
     panel.destroy();
   });
 
@@ -535,6 +605,11 @@ describe('AI conversation lifetime', () => {
     const send = sent.find((message): message is Extract<EditorToHostMessage, { type: 'aiChat.send' }> => message.type === 'aiChat.send');
     expect(send?.fileRefs).toEqual([{ relativePath: 'docs/README.zh-CN.md', name: 'README.zh-CN.md' }]);
     expect(send?.userMessage).toBe('总结一下');
+    const chip = document.querySelector<HTMLElement>('.ai-chat-msg-file-ref');
+    expect(chip?.title).toBe('docs/README.zh-CN.md');
+    expect(chip?.querySelector('.ai-chat-msg-file-ref-label')?.textContent).toBe('@README.zh-CN.md');
+    expect(document.querySelector('.ai-chat-msg.user .ai-chat-bubble')?.textContent).toBe('总结一下');
+    expect(document.querySelector('.ai-chat-msg.user .ai-chat-bubble')?.textContent).not.toContain('docs/');
     panel.destroy();
   });
 });

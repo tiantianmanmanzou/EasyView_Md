@@ -193,8 +193,9 @@ describe('ActiveViewController split panes', () => {
       await controller.showSnapshot(previewSnapshot());
       await controller.showSnapshot(previewSnapshot('a'));
       expect(activate).toHaveBeenCalledWith('p');
-      expect(controller.requirePrimaryPane().previewRoot.hidden).toBe(false);
-      expect(controller.requirePrimaryPane().editorMount.hidden).toBe(true);
+      const pane = (controller as unknown as { panes: Map<string, { previewRoot: HTMLElement; editorMount: HTMLElement }> }).panes.get('group-1');
+      expect(pane?.previewRoot.hidden).toBe(false);
+      expect(pane?.editorMount.hidden).toBe(true);
     });
 
     it('retries a preview that failed to open', async () => {

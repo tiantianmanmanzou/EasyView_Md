@@ -16,9 +16,9 @@ const esbuildSource = fs.readFileSync(
 );
 
 describe('VS Code preview lifecycle and build boundaries', () => {
-  it('keeps only Office previews alive while hidden and allows one editor per resource', () => {
+  it('keeps Office and Excalidraw previews alive while hidden and allows one editor per resource', () => {
     expect(previewProviderSource).toContain('retainContextWhenHidden: true');
-    expect(previewProviderSource).toContain("new Set(['word', 'spreadsheet', 'powerpoint'])");
+    expect(previewProviderSource).toContain("new Set(['word', 'spreadsheet', 'powerpoint', 'excalidraw'])");
     expect(previewProviderSource).toMatch(/if \(!webviewPanel\.visible && !released\) \{\s+released = true;\s+webviewPanel\.webview\.html = RELEASED_HTML;/);
     expect(previewProviderSource).toContain('supportsMultipleEditorsPerDocument: false');
   });

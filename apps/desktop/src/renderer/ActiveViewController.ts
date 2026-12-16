@@ -354,10 +354,12 @@ export class ActiveViewController {
     pane.toolbarToggle.hidden = !tab || tab.kind === 'history' || tab.kind === 'browser';
     const history = this.historyViews.get(pane.groupId);
     if (history && history.tabId !== tab?.id) { history.view.dispose(); this.historyViews.delete(pane.groupId); }
+    // Capture before clearing so a cancelled dirty-preview close can restore the prior tab.
+    const previousPreview = this.shownPreviews.get(pane.groupId);
     if (tab?.kind !== 'preview') this.shownPreviews.delete(pane.groupId);
     if (tab?.kind === 'browser') {
-      const previousPreview = this.shownPreviews.get(pane.groupId);
       if (this.islands.get(pane.groupId) && !(await this.islands.get(pane.groupId)!.close())) {
+        if (previousPreview) this.shownPreviews.set(pane.groupId, previousPreview);
         const previousTabId = previousPreview?.slice(0, previousPreview.indexOf('\0'));
         if (previousTabId) void this.options.api.tabs.activate(previousTabId);
         return;
@@ -373,8 +375,8 @@ export class ActiveViewController {
     if (tab?.kind === 'history') {
       pane.editorMount.hidden = true; pane.previewRoot.hidden = false;
       if (history?.tabId === tab.id) return;
-      const previousPreview = this.shownPreviews.get(pane.groupId);
       if (this.islands.get(pane.groupId) && !(await this.islands.get(pane.groupId)!.close())) {
+        if (previousPreview) this.shownPreviews.set(pane.groupId, previousPreview);
         const previousTabId = previousPreview?.slice(0, previousPreview.indexOf('\0'));
         if (previousTabId) void this.options.api.tabs.activate(previousTabId);
         return;
@@ -393,8 +395,10 @@ export class ActiveViewController {
       return;
     }
     if (tab.kind === 'editor') {
-      const previousPreview = this.shownPreviews.get(pane.groupId);
       if (this.islands.get(pane.groupId) && !(await this.islands.get(pane.groupId)!.close())) {
+        // Keep preview painted and put the previous preview tab back — do not leave
+        // an editor tab selected while Excalidraw/office still fills the surface.
+        if (previousPreview) this.shownPreviews.set(pane.groupId, previousPreview);
         const previousTabId = previousPreview?.slice(0, previousPreview.indexOf('\0'));
         if (previousTabId) void this.options.api.tabs.activate(previousTabId);
         return;

@@ -85,6 +85,8 @@ export const ExcalidrawEditor = React.forwardRef<
   const baseHashRef = React.useRef(0);
   const baseFilesSigRef = React.useRef("");
   const dirtyRef = React.useRef(false);
+  /** Excalidraw mutates the scene once on mount; that must not count as user edits. */
+  const baselineReadyRef = React.useRef(false);
 
   React.useEffect(() => {
     if (typeof window !== "undefined") {
@@ -106,6 +108,7 @@ export const ExcalidrawEditor = React.forwardRef<
         baseHashRef.current = hashElementsVersion(loaded.elements as never);
         baseFilesSigRef.current = filesSignature(loaded.files);
         dirtyRef.current = false;
+        baselineReadyRef.current = false;
         setInitialData({
           elements: loaded.elements as ExcalidrawInitialDataState["elements"],
           appState: loaded.appState,
@@ -148,9 +151,21 @@ export const ExcalidrawEditor = React.forwardRef<
   const handleChange = React.useCallback(
     (elements: readonly unknown[], _appState: Partial<AppState>, files?: BinaryFiles) => {
       const nextFiles = files ?? {};
+      const nextHash = hashElementsVersion(elements as never);
+      const nextFilesSig = filesSignature(nextFiles);
+      // First onChange after load: adopt Excalidraw's normalized scene as the clean baseline.
+      if (!baselineReadyRef.current) {
+        baselineReadyRef.current = true;
+        baseHashRef.current = nextHash;
+        baseFilesSigRef.current = nextFilesSig;
+        if (dirtyRef.current) {
+          dirtyRef.current = false;
+          onDirtyChange?.(false);
+        }
+        return;
+      }
       const nowDirty =
-        hashElementsVersion(elements as never) !== baseHashRef.current ||
-        filesSignature(nextFiles) !== baseFilesSigRef.current;
+        nextHash !== baseHashRef.current || nextFilesSig !== baseFilesSigRef.current;
       if (nowDirty !== dirtyRef.current) {
         dirtyRef.current = nowDirty;
         onDirtyChange?.(nowDirty);

@@ -161,7 +161,8 @@ describe('ActiveViewController split panes', () => {
       });
     }
     function withIsland(controller: ActiveViewController) {
-      const island = { open: vi.fn(async () => true), close: vi.fn(async () => {}), dispose: vi.fn() };
+      // close must resolve true — undefined is treated as a cancelled dirty leave.
+      const island = { open: vi.fn(async () => true), close: vi.fn(async () => true), dispose: vi.fn() };
       (controller as unknown as { islands: Map<string, unknown> }).islands.set('group-1', island);
       return island;
     }
@@ -183,6 +184,17 @@ describe('ActiveViewController split panes', () => {
       await controller.showSnapshot(previewSnapshot());
       expect(island.close).toHaveBeenCalledOnce();
       expect(island.open).toHaveBeenCalledTimes(2);
+    });
+
+    it('restores the preview tab when leaving a dirty preview is cancelled', async () => {
+      const { controller, activate } = createController();
+      const island = withIsland(controller);
+      island.close.mockResolvedValue(false);
+      await controller.showSnapshot(previewSnapshot());
+      await controller.showSnapshot(previewSnapshot('a'));
+      expect(activate).toHaveBeenCalledWith('p');
+      expect(controller.requirePrimaryPane().previewRoot.hidden).toBe(false);
+      expect(controller.requirePrimaryPane().editorMount.hidden).toBe(true);
     });
 
     it('retries a preview that failed to open', async () => {

@@ -130,4 +130,22 @@ describe('DesktopWorkspaceCore', () => {
     expect(trashed).toEqual([path.join(root, 'gone.md')]);
     expect(await core.listChildren('')).toEqual([]);
   });
+
+  it('keeps showDotEntries when watcher reloads before tree-order.json exists', async () => {
+    const root = await fs.realpath(await tempWorkspace());
+    const core = new DesktopWorkspaceCore();
+    await core.bindRoot(root);
+    await core.setShowDotEntries(false);
+    expect(core.getShowDotEntries()).toBe(false);
+    // Mimic mkdir(.easyview) notifying the watcher before the JSON rename lands.
+    await fs.rm(path.join(root, '.easyview'), { recursive: true, force: true });
+    core.invalidateFromWatcher(['.easyview']);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(core.getShowDotEntries()).toBe(false);
+    await fs.mkdir(path.join(root, '.easyview'), { recursive: true });
+    await fs.writeFile(path.join(root, '.easyview', 'tree-order.json'), '');
+    core.invalidateFromWatcher(['.easyview/tree-order.json']);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(core.getShowDotEntries()).toBe(false);
+  });
 });

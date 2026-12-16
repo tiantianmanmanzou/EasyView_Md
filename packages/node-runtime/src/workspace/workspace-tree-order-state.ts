@@ -110,9 +110,10 @@ export class WorkspaceTreeOrderState implements WorkspaceTreeSortProvider {
   }
 
   loadFromJson(raw: string | null | undefined): void {
+    // Empty/whitespace is an incomplete write (or missing payload) — callers decide
+    // whether to keep in-memory settings or fall back to defaults. Never wipe here.
     if (!raw?.trim()) {
-      this.replaceConfig({ ...DEFAULT_WORKSPACE_TREE_ORDER_CONFIG, orders: {} });
-      return;
+      throw new Error('Workspace tree-order config is empty');
     }
     this.replaceConfig(parseWorkspaceTreeOrderConfig(JSON.parse(raw) as unknown));
   }

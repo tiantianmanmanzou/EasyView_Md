@@ -245,11 +245,13 @@ export class WorkspaceTreeService {
   private rootUri: vscode.Uri | undefined;
   private persistTimer: NodeJS.Timeout | undefined;
   private orderLoaded: Promise<void> = Promise.resolve();
+  private orderConfigHydrated = false;
 
   setRoot(root: vscode.Uri | undefined): void {
     this.gateway.clearRoots();
     this.model.clear();
     this.rootUri = root;
+    this.orderConfigHydrated = false;
     this.orderState.replaceConfig({
       version: 1,
       sortMode: 'name',
@@ -569,19 +571,25 @@ export class WorkspaceTreeService {
       this.orderState.loadFromJson(Buffer.from(bytes).toString('utf8'));
       this.model.invalidateAll(this.gateway.registerRoot(root));
     } catch {
-      this.orderState.replaceConfig({
-        version: 1,
-        sortMode: 'name',
-        showCreatedAt: false,
-        showUpdatedAt: false,
-        showSize: false,
-        showSizeHover: false,
-        showCount: false,
-        showCountHover: false,
-        showDotEntries: true,
-        showTimestampHover: true,
-        orders: {},
-      });
+      // Missing/empty/corrupt file on first load → defaults. Later failures must not wipe
+      // settings the host already applied (same race as desktop watcher reload).
+      if (!this.orderConfigHydrated) {
+        this.orderState.replaceConfig({
+          version: 1,
+          sortMode: 'name',
+          showCreatedAt: false,
+          showUpdatedAt: false,
+          showSize: false,
+          showSizeHover: false,
+          showCount: false,
+          showCountHover: false,
+          showDotEntries: true,
+          showTimestampHover: true,
+          orders: {},
+        });
+      }
+    } finally {
+      this.orderConfigHydrated = true;
     }
   }
 

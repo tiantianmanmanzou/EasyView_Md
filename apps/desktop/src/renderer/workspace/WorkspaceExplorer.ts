@@ -467,9 +467,10 @@ export class WorkspaceExplorer {
       }
       return;
     }
+    this.invalidateCountRequest(relativePath);
     for (const entry of result.value) {
       this.sizeRequests.delete(entry.relativePath);
-      this.countRequests.delete(entry.relativePath);
+      this.invalidateCountRequest(entry.relativePath);
     }
     this.entriesByDirectory.set(relativePath, result.value);
     // Rebuilding the tree mid-rename destroys the input and breaks IME (Space → parent button).
@@ -536,9 +537,10 @@ export class WorkspaceExplorer {
       if (!this.entriesByDirectory.has(path)) {
         const result = await this.options.api.workspace.readDirectory(path);
         if (!result.ok) return [];
+        this.invalidateCountRequest(path);
         for (const entry of result.value) {
           this.sizeRequests.delete(entry.relativePath);
-          this.countRequests.delete(entry.relativePath);
+          this.invalidateCountRequest(entry.relativePath);
         }
         this.entriesByDirectory.set(path, result.value);
       }
@@ -573,9 +575,10 @@ export class WorkspaceExplorer {
         if (!this.entriesByDirectory.has(relativePath)) {
           const result = await this.options.api.workspace.readDirectory(relativePath);
           if (!result.ok) return [];
+          this.invalidateCountRequest(relativePath);
           for (const entry of result.value) {
             this.sizeRequests.delete(entry.relativePath);
-            this.countRequests.delete(entry.relativePath);
+            this.invalidateCountRequest(entry.relativePath);
           }
           this.entriesByDirectory.set(relativePath, result.value);
         }
@@ -1380,21 +1383,32 @@ export class WorkspaceExplorer {
     });
   }
 
+  private countRequestKey(relativePath: string, showDotEntries = this.showDotEntries): string {
+    // Dot visibility changes the answer; key so a post-clear hover cannot reuse the old promise.
+    return `${relativePath}\0${showDotEntries ? '1' : '0'}`;
+  }
+
+  private invalidateCountRequest(relativePath: string): void {
+    this.countRequests.delete(this.countRequestKey(relativePath, true));
+    this.countRequests.delete(this.countRequestKey(relativePath, false));
+  }
+
   private getEntryChildCount(entry: WorkspaceEntry): Promise<WorkspaceEntryChildCounts | undefined> {
-    let request = this.countRequests.get(entry.relativePath);
+    const key = this.countRequestKey(entry.relativePath);
+    let request = this.countRequests.get(key);
     if (!request) {
       request = this.options.api.workspace.getEntryChildCount(entry.relativePath)
         .then((result) => {
           if (result.ok) return result.value;
           // Do not cache failures — a later hover/badge refresh should retry.
-          this.countRequests.delete(entry.relativePath);
+          this.countRequests.delete(key);
           return undefined;
         })
         .catch(() => {
-          this.countRequests.delete(entry.relativePath);
+          this.countRequests.delete(key);
           return undefined;
         });
-      this.countRequests.set(entry.relativePath, request);
+      this.countRequests.set(key, request);
     }
     return request;
   }
@@ -1412,8 +1426,9 @@ export class WorkspaceExplorer {
     }
     meta.appendChild(value);
     const request = this.getEntryChildCount(entry);
+    const key = this.countRequestKey(entry.relativePath);
     void request.then((counts) => {
-      if (this.countRequests.get(entry.relativePath) === request && counts !== undefined) {
+      if (this.countRequests.get(key) === request && counts !== undefined) {
         value.textContent = formatWorkspaceEntryCount(counts);
       }
     });
@@ -1561,11 +1576,14 @@ export class WorkspaceExplorer {
         });
       }
       if (this.showCountHover && entry.kind === 'directory') {
+        const showDots = this.showDotEntries;
         const request = this.getEntryChildCount(entry);
+        const key = this.countRequestKey(entry.relativePath, showDots);
         void request.then((counts) => {
-          // Ignore request-identity after clear(): refresh/settings may replace the map while the
-          // pointer is still on this row; still show counts if hover + showCountHover hold.
+          // Drop stale answers if dot-visibility changed mid-flight; identity still required so a
+          // clear()+newer request cannot be overwritten by an older promise.
           if (!hovering || !target.isConnected || !this.showCountHover || counts === undefined) return;
+          if (this.showDotEntries !== showDots || this.countRequests.get(key) !== request) return;
           lines.push(tExplorer('countImmediateLabel', { count: String(counts.immediate) }));
           lines.push(tExplorer('countTotalLabel', { count: String(counts.total) }));
           this.showTimestampTooltip(lines.join('\n'), event.clientX, event.clientY);

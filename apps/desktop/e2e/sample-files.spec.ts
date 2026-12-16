@@ -12,11 +12,15 @@ test.describe.serial('samples', () => {
   for (const file of listSampleFiles()) {
     test(file, async () => {
       const { page } = ws;
-      // Whatever the previous sample rendered must not count for this one.
-      await page.evaluate(() => document.querySelectorAll('#file-preview-root *, .ProseMirror').forEach((node) => { (node as HTMLElement).dataset.e2eStale = '1'; }));
+      // Whatever the previous preview rendered must not count for this one.
+      // Do not stamp .ProseMirror: editor sessions are reused across Markdown samples, and the
+      // stale flag would make :not([data-e2e-stale]) hang after Excalidraw/keep-alive previews.
+      await page.evaluate(() => document.querySelectorAll('#file-preview-root *').forEach((node) => { (node as HTMLElement).dataset.e2eStale = '1'; }));
       await ws.open(`${SAMPLE_WORKSPACE_FOLDER}/${file}`);
       if (isMarkdownFilePath(file)) {
-        await expect.poll(() => page.locator('.ProseMirror:not([data-e2e-stale])').filter({ visible: true }).innerText(), { timeout: 30_000 }).not.toBe('');
+        const prose = page.locator('.desktop-editor-session:not([hidden]) .ProseMirror').filter({ visible: true });
+        await expect(prose).toBeVisible({ timeout: 30_000 });
+        await expect.poll(async () => (await prose.innerText()).trim(), { timeout: 30_000 }).not.toBe('');
         return;
       }
       if (/\.html?$/i.test(file)) {

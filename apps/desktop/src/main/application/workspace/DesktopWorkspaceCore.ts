@@ -15,6 +15,7 @@ import {
   WorkspaceOperationError,
 } from '@easyview/contracts';
 import {
+  DEFAULT_WORKSPACE_TREE_ORDER_CONFIG,
   LocalWorkspaceGateway,
   normalizeWorkspaceRelativePath,
   parentWorkspaceRelativePath,
@@ -55,6 +56,8 @@ export class DesktopWorkspaceCore {
   private readonly model: WorkspaceTreeModel;
   private readonly operations: WorkspaceFileOperationService;
   private boundRootPath: string | null = null;
+  /** True after the first successful bind-time order load (file or defaults). */
+  private orderConfigHydrated = false;
   private persistTimer: NodeJS.Timeout | undefined;
   private tabPanelVisibilityPersistTimer: NodeJS.Timeout | undefined;
 
@@ -95,6 +98,7 @@ export class DesktopWorkspaceCore {
       name: path.basename(rootPath),
     });
     this.boundRootPath = rootPath;
+    this.orderConfigHydrated = false;
     await Promise.all([this.loadOrderConfig(), this.loadTabPanelVisibilityConfig()]);
     return rootPath;
   }
@@ -103,19 +107,8 @@ export class DesktopWorkspaceCore {
     this.model.clear();
     this.gateway.unregisterRoot(DESKTOP_WORKSPACE_ROOT_ID);
     this.boundRootPath = null;
-    this.orderState.replaceConfig({
-      version: 1,
-      sortMode: 'name',
-      showCreatedAt: false,
-      showUpdatedAt: false,
-      showSize: false,
-      showSizeHover: false,
-      showCount: false,
-      showCountHover: false,
-      showDotEntries: true,
-      showTimestampHover: true,
-      orders: {},
-    });
+    this.orderConfigHydrated = false;
+    this.orderState.replaceConfig({ ...DEFAULT_WORKSPACE_TREE_ORDER_CONFIG, orders: {} });
     this.tabPanelVisibilityState.clear();
   }
 
@@ -495,20 +488,15 @@ export class DesktopWorkspaceCore {
     try {
       const raw = await fs.readFile(configPath, 'utf8');
       this.orderState.loadFromJson(raw);
+      this.orderConfigHydrated = true;
     } catch {
-      this.orderState.replaceConfig({
-        version: 1,
-        sortMode: 'name',
-        showCreatedAt: false,
-        showUpdatedAt: false,
-        showSize: false,
-        showSizeHover: false,
-        showCount: false,
-        showCountHover: false,
-        showDotEntries: true,
-        showTimestampHover: true,
-        orders: {},
-      });
+      // Persist creates `.easyview/` before the JSON lands; the watcher then reloads and
+      // must not wipe in-memory settings (e.g. showDotEntries) back to defaults.
+      // Same for empty/truncated reads during write — keep current state once hydrated.
+      if (!this.orderConfigHydrated) {
+        this.orderState.replaceConfig({ ...DEFAULT_WORKSPACE_TREE_ORDER_CONFIG, orders: {} });
+        this.orderConfigHydrated = true;
+      }
     }
     this.model.invalidateAll(DESKTOP_WORKSPACE_ROOT_ID);
   }
@@ -526,8 +514,11 @@ export class DesktopWorkspaceCore {
     if (!root) return;
     const easyviewDir = path.join(root, '.easyview');
     const configPath = path.join(root, ...WORKSPACE_TREE_ORDER_RELATIVE_PATH.split('/'));
+    const tempPath = `${configPath}.${process.pid}.${Date.now()}.tmp`;
     await fs.mkdir(easyviewDir, { recursive: true });
-    await fs.writeFile(configPath, this.orderState.toJson(), 'utf8');
+    // Atomic replace so a watcher-driven reload never reads a truncated JSON.
+    await fs.writeFile(tempPath, this.orderState.toJson(), 'utf8');
+    await fs.rename(tempPath, configPath);
   }
 
   private async loadTabPanelVisibilityConfig(): Promise<void> {

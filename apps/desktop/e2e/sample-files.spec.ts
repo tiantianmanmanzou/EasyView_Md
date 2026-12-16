@@ -38,6 +38,17 @@ test.describe.serial('samples', () => {
         await expect.poll(() => media.evaluate((element: HTMLMediaElement) => element.duration).catch(() => 0), { timeout: 30_000 }).toBeGreaterThan(0);
         return;
       }
+      // Keep-alive Excalidraw reuses the webview; prior samples may have stamped data-e2e-stale
+      // on those nodes, so the generic painted-box heuristic never flips to rendered.
+      if (/\.excalidraw(\.json)?$/i.test(file)) {
+        await expect.poll(() => root.evaluate((element) => {
+          if (element.querySelector('.preview-viewer-error, [role="alert"]')) return 'error';
+          const canvas = element.querySelector('canvas');
+          const box = canvas?.getBoundingClientRect();
+          return box && box.width > 40 && box.height > 40 ? 'rendered' : 'pending';
+        }), { timeout: 45_000 }).toBe('rendered');
+        return;
+      }
       await expect.poll(() => root.evaluate((element) => {
         if (element.querySelector('.preview-viewer-error:not([data-e2e-stale]), [role="alert"]:not([data-e2e-stale])')) return 'error';
         if (/不支持|not supported/i.test((element as HTMLElement).innerText)) return 'unsupported';

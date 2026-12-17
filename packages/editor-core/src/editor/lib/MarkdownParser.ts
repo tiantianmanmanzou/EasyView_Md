@@ -8,12 +8,13 @@
 import markdownit from 'markdown-it';
 import markdownItFootnote from 'markdown-it-footnote';
 import markdownItDeflist from 'markdown-it-deflist';
+import markdownItCjkFriendly from 'markdown-it-cjk-friendly';
 import { MarkdownParser } from 'prosemirror-markdown';
 import { DOMParser as PmDOMParser, type Node as ProsemirrorNode, Fragment } from 'prosemirror-model';
 import { schema } from '../EditorSchema';
 import { parseMarkdownWithFrontmatter } from '@easyview/markdown-core/frontmatter';
 import { applyCustomRules } from './MarkdownItRules';
-import { applyTableRules } from './MarkdownTableRules';
+import { applyTableRules, normalizeEscapedInlineMarkdownOutsideFences } from './MarkdownTableRules';
 import { parseMarkdownWithHtmlTables, splitMarkdownByHtmlTables } from './HtmlTableParser';
 import { tokenMapping } from './MarkdownTokenMapping';
 import { applyEasyViewTableMeta, stripEasyViewTableMeta } from '@easyview/markdown-core/table-style-metadata';
@@ -31,6 +32,9 @@ function createMarkdownIt(options?: { linkify?: boolean }) {
   // Enable strikethrough
   md.enable('strikethrough');
 
+  // CJK-friendly emphasis: allow ** / * next to CJK punctuation and ideographs
+  md.use(markdownItCjkFriendly);
+
   // Description lists plugin: Term\n: Definition
   md.use(markdownItDeflist);
 
@@ -44,6 +48,12 @@ function createMarkdownIt(options?: { linkify?: boolean }) {
   applyTableRules(md);
 
   return md;
+}
+
+function prepareMarkdownContent(content: string): string {
+  return normalizeTableColumns(
+    stripPandocHighlightMarkup(normalizeEscapedInlineMarkdownOutsideFences(content)),
+  );
 }
 
 const lineMapMarkdownIt = createMarkdownIt({ linkify: false });
@@ -142,9 +152,9 @@ export function parseMarkdown(markdown: string, parser: MarkdownParser): Prosemi
   const { rawYaml, content, hasFrontmatter } = parseMarkdownWithFrontmatter(markdownWithoutTableMeta);
   const t1 = performance.now();
 
-  // Normalize table column counts before parsing (markdown-it requires
+  // Recover \*\* → **, then normalize table columns (markdown-it requires
   // header and separator to have the same number of columns)
-  const normalizedContent = normalizeTableColumns(stripPandocHighlightMarkup(content));
+  const normalizedContent = prepareMarkdownContent(content);
 
   // Parse main content (HTML tables via DOM; everything else via markdown-it)
   let contentDoc = parseMarkdownWithHtmlTables(normalizedContent, parser);
@@ -194,7 +204,7 @@ export function parseMarkdown(markdown: string, parser: MarkdownParser): Prosemi
 export function extractTextblockLineMap(markdown: string): number[] {
   const { content: markdownWithoutTableMeta } = stripEasyViewTableMeta(markdown);
   const { rawYaml, content, hasFrontmatter } = parseMarkdownWithFrontmatter(markdownWithoutTableMeta);
-  const normalizedContent = normalizeTableColumns(stripPandocHighlightMarkup(content));
+  const normalizedContent = prepareMarkdownContent(content);
   const tokens = lineMapMarkdownIt.parse(normalizedContent, {});
 
   let frontmatterOffset = 0;
@@ -228,7 +238,7 @@ export function extractTextblockLineMap(markdown: string): number[] {
 export function extractBlockLineMap(markdown: string): Array<{ startLine: number; endLine: number }> {
   const { content: withoutMeta } = stripEasyViewTableMeta(markdown);
   const { rawYaml, content, hasFrontmatter } = parseMarkdownWithFrontmatter(withoutMeta);
-  const normalizedContent = normalizeTableColumns(stripPandocHighlightMarkup(content));
+  const normalizedContent = prepareMarkdownContent(content);
   const ranges: Array<{ startLine: number; endLine: number }> = [];
   let lineOffset = 0;
   if (hasFrontmatter && rawYaml) {

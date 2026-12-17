@@ -30,6 +30,25 @@ function withPreferPipeTables<T>(fn: () => T): T {
   }
 }
 
+/**
+ * Like prosemirror-markdown `esc()`, but leaves `*` unescaped so CJK/recovered
+ * `**bold**` never round-trips to `\*\*bold\*\*`. Leading-line `*` still escapes.
+ */
+function writeInlineText(state: MarkdownSerializerState, text: string, startOfLine = false): void {
+  let str = text.replace(/[`\\~\[\]_]/g, (m, i) =>
+    m === '_' && i > 0 && i + 1 < text.length && /\w/.test(text[i - 1]!) && /\w/.test(text[i + 1]!)
+      ? m
+      : `\\${m}`,
+  );
+  if (startOfLine) {
+    str = str
+      .replace(/^(\+[ ]|[\-*>])/, '\\$&')
+      .replace(/^(\s*)(#{1,6})(\s|$)/, '$1\\$2$3')
+      .replace(/^(\s*\d+)\.\s/, '$1\\. ');
+  }
+  state.text(str, false);
+}
+
 // ─── Node Serializers ──────────────────────────────────────────────────────
 
 function serializeHeading(state: MarkdownSerializerState, node: ProsemirrorNode) {
@@ -430,7 +449,7 @@ function serializeInlineHtml(node: ProsemirrorNode): string {
       {
         doc(s, n) { s.renderContent(n); },
         paragraph(s, n) { s.renderInline(n); },
-        text(s, n) { s.text(n.text || ''); },
+        text(s, n) { writeInlineText(s, n.text || ''); },
         hard_break(s) { s.write(' '); },
         soft_break(s) { s.write(' '); },
         image(s, n) { s.write(`![${n.attrs.alt || ''}](${formatUrl(n.attrs.originalSrc || n.attrs.src || '')})`); },
@@ -692,7 +711,11 @@ export const serializer = new MarkdownSerializer(
     hard_break: serializeHardBreak,
     soft_break: serializeSoftBreak,
     text(state, node) {
-      state.text(node.text || '');
+      writeInlineText(
+        state,
+        node.text || '',
+        Boolean((state as MarkdownSerializerState & { atBlockStart?: boolean }).atBlockStart),
+      );
     },
   },
   markSerializers as any

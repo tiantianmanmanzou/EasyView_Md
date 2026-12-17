@@ -24,7 +24,8 @@ function decodeHtmlEntities(text: string): string {
     .replace(/&nbsp;/g, '\u00A0');
 }
 
-function normalizeEscapedInlineMarkdown(text: string): string {
+/** Undo CommonMark backslash escapes on emphasis markers so CJK-friendly parse can recover `**`. */
+export function normalizeEscapedInlineMarkdown(text: string): string {
   return text
     .replace(/(?:\\)+\*/g, '*')
     .replace(/(?:\\)+_/g, '_')
@@ -34,6 +35,29 @@ function normalizeEscapedInlineMarkdown(text: string): string {
     .replace(/\\~\\~([\s\S]+?)\\~\\~/g, '~~$1~~')
     .replace(/(^|[^\*\\])\\\*([^\s*][\s\S]*?[^\s*])\\\*(?!\*)/g, '$1*$2*')
     .replace(/(^|[^_\\])\\_([^\s_][\s\S]*?[^\s_])\\_(?!_)/g, '$1_$2_');
+}
+
+/** Same as normalizeEscapedInlineMarkdown, but skips fenced code blocks. */
+export function normalizeEscapedInlineMarkdownOutsideFences(markdown: string): string {
+  const lines = markdown.split('\n');
+  let fence: string | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1]!;
+      if (fence === null) {
+        fence = marker;
+      } else if (marker[0] === fence[0] && marker.length >= fence.length) {
+        fence = null;
+      }
+      continue;
+    }
+    if (!fence) {
+      lines[i] = normalizeEscapedInlineMarkdown(line);
+    }
+  }
+  return lines.join('\n');
 }
 
 export function applyTableRules(md: MarkdownIt): void {

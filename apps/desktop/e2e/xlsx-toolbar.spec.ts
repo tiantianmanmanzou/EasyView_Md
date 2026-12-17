@@ -220,7 +220,7 @@ test('xlsx print preview, theme and the overflow menu work', async () => {
     await expect(more).not.toHaveAttribute('hidden');
     await expect(moreBtn).toBeVisible();
     await moreBtn.click();
-    const menu = page.locator('.preview-spreadsheet-toolbar-more-menu');
+    const menu = page.locator('body > .preview-spreadsheet-toolbar-more-menu');
     await expect(menu).toBeVisible();
     await expect.poll(() => menu.evaluate((el) => getComputedStyle(el).position)).toBe('fixed');
     const menuItems = menu.locator('.x-spreadsheet-toolbar-btn, [data-easyview-spreadsheet-chrome] button');
@@ -228,7 +228,10 @@ test('xlsx print preview, theme and the overflow menu work', async () => {
     await expect(menuItems.first()).toBeVisible();
     const hit = await menu.evaluate((element) => {
       const r = element.getBoundingClientRect();
-      return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 10));
+      const x = r.x + r.width / 2;
+      const y = r.y + Math.min(24, Math.max(8, r.height / 2));
+      const top = document.elementFromPoint(x, y);
+      return Boolean(top && element.contains(top));
     });
     expect(hit).toBe(true);
     await menuItems.first().click();

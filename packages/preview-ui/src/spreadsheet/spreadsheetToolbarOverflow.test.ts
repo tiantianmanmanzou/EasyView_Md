@@ -106,6 +106,31 @@ describe('attachSpreadsheetToolbarRtlOverflow', () => {
     expect(menu.contains(chrome)).toBe(true);
   });
 
+  it('portals the ··· menu to document.body while open so hits are not stolen', async () => {
+    vi.useFakeTimers();
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    const { toolbar, chrome } = makeToolbar(4);
+    attachSpreadsheetToolbarRtlOverflow(toolbar, chrome);
+    await vi.runAllTimersAsync();
+    for (const cb of rafCallbacks.splice(0)) cb(0);
+
+    const moreBtn = toolbar.querySelector('.preview-spreadsheet-toolbar-more-btn') as HTMLButtonElement;
+    const menu = toolbar.querySelector('.preview-spreadsheet-toolbar-more-menu') as HTMLElement;
+    moreBtn.click();
+    for (const cb of rafCallbacks.splice(0)) cb(0);
+    expect(menu.hidden).toBe(false);
+    expect(menu.parentElement).toBe(document.body);
+    expect(getComputedStyle(menu).position === 'fixed' || menu.style.position === 'fixed').toBe(true);
+
+    document.body.click();
+    expect(menu.hidden).toBe(true);
+    expect(menu.parentElement?.classList.contains('preview-spreadsheet-toolbar-more')).toBe(true);
+  });
+
   it('reclaims items from the library More dropdown before fitting', async () => {
     vi.useFakeTimers();
     const rafCallbacks: FrameRequestCallback[] = [];

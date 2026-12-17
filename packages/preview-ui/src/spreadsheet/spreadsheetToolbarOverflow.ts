@@ -94,6 +94,7 @@ export function attachSpreadsheetToolbarRtlOverflow(
   const widthCache = new Map<string, number>();
   let menuOpen = false;
   let disposed = false;
+  const doc = toolbar.ownerDocument;
 
   const positionMoreMenu = (): void => {
     const rect = moreBtn.getBoundingClientRect();
@@ -101,7 +102,8 @@ export function attachSpreadsheetToolbarRtlOverflow(
     moreMenu.style.top = `${Math.round(rect.bottom + 4)}px`;
     moreMenu.style.right = 'auto';
     moreMenu.style.marginTop = '0';
-    moreMenu.style.zIndex = '10000';
+    // Above desktop chrome / grid overlays so Windows hit-testing reaches the menu.
+    moreMenu.style.zIndex = '100050';
     // Right-align to the ··· button after the menu has a measurable width.
     const menuWidth = moreMenu.getBoundingClientRect().width || 180;
     const left = Math.max(8, Math.round(rect.right - menuWidth));
@@ -113,11 +115,14 @@ export function attachSpreadsheetToolbarRtlOverflow(
     moreMenu.hidden = !open;
     moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) {
+      // Portal to body so overflow:hidden / stacking contexts cannot steal hits.
+      if (moreMenu.parentElement !== doc.body) doc.body.appendChild(moreMenu);
       // First paint may be width 0; remeasure on next frame for right-align.
       positionMoreMenu();
       const win = toolbar.ownerDocument.defaultView;
       win?.requestAnimationFrame(positionMoreMenu);
     } else {
+      if (moreMenu.parentElement !== moreWrap) moreWrap.appendChild(moreMenu);
       moreMenu.style.removeProperty('position');
       moreMenu.style.removeProperty('top');
       moreMenu.style.removeProperty('left');
@@ -137,7 +142,6 @@ export function attachSpreadsheetToolbarRtlOverflow(
   const onDocClick = (): void => {
     if (menuOpen) setMenuOpen(false);
   };
-  const doc = toolbar.ownerDocument;
   doc.addEventListener('click', onDocClick);
 
   const onWinScrollOrResize = (): void => {
@@ -254,6 +258,7 @@ export function attachSpreadsheetToolbarRtlOverflow(
         btns.insertBefore(child, more);
       }
     }
+    if (moreMenu.parentElement === doc.body) moreMenu.remove();
     moreWrap.remove();
   };
 }

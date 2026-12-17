@@ -32,10 +32,19 @@ test('main floating toolbar stays hidden while the cell popup is open', async ()
     // After the popup closes, the toolbar works again for a normal selection.
     await popup.locator('.easyview-table-cell-popup-close').click();
     await expect(popup).toHaveCount(0);
-    await prose.getByText('正文段落文字').click();
+    const paragraph = prose.getByText('正文段落文字');
+    await paragraph.click();
+    await expect.poll(async () => prose.evaluate((el) => {
+      const selection = el.ownerDocument.getSelection();
+      return Boolean(selection && !selection.isCollapsed && el.contains(selection.anchorNode));
+    })).toBe(false);
     await ws.page.keyboard.press('Home');
     await ws.page.keyboard.press('Shift+End');
-    await expect(visibleToolbars).toHaveCount(1);
+    await expect.poll(async () => prose.evaluate((el) => {
+      const selection = el.ownerDocument.getSelection();
+      return Boolean(selection && !selection.isCollapsed && el.contains(selection.anchorNode));
+    })).toBe(true);
+    await expect(visibleToolbars).toHaveCount(1, { timeout: 20_000 });
   } finally {
     await ws.dispose();
   }

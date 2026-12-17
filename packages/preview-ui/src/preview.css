@@ -2711,12 +2711,13 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   border: 1px solid var(--file-viewer-toolbar-border, var(--vscode-panel-border)) !important;
   background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground)) !important;
 }
-.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu {
-  /* Opened state sets position:fixed via JS so the menu escapes strip clipping. */
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu,
+body > .preview-spreadsheet-toolbar-more-menu {
+  /* Opened state portals to body + position:fixed so strip clipping / stacking cannot steal hits. */
   position: absolute;
   right: 0;
   top: 100%;
-  z-index: 10000;
+  z-index: 100050;
   margin-top: 4px;
   display: flex;
   flex-direction: column;
@@ -2730,11 +2731,14 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   color: var(--file-viewer-button-color, var(--vscode-foreground, #cccccc));
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
-.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu[hidden] {
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu[hidden],
+body > .preview-spreadsheet-toolbar-more-menu[hidden] {
   display: none !important;
 }
 .preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu .x-spreadsheet-toolbar-btn,
-.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu [data-easyview-spreadsheet-chrome] {
+.preview-spreadsheet-editor .x-spreadsheet-toolbar .preview-spreadsheet-toolbar-more-menu [data-easyview-spreadsheet-chrome],
+body > .preview-spreadsheet-toolbar-more-menu .x-spreadsheet-toolbar-btn,
+body > .preview-spreadsheet-toolbar-more-menu [data-easyview-spreadsheet-chrome] {
   flex: 0 0 auto;
 }
 /* Library More is replaced by our RTL ··· — keep it out of the strip. */
@@ -3752,7 +3756,10 @@ body.easyview-desktop .preview-word-editor [data-testid='editor-toolbar'] {
 .preview-spreadsheet-editor .x-spreadsheet-toolbar-btns > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown > .x-spreadsheet-dropdown-header,
 .preview-spreadsheet-editor .preview-spreadsheet-toolbar-more-menu > .x-spreadsheet-toolbar-btn,
 .preview-spreadsheet-editor .preview-spreadsheet-toolbar-more-menu > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown,
-.preview-spreadsheet-editor .preview-spreadsheet-toolbar-more-menu > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown > .x-spreadsheet-dropdown-header {
+.preview-spreadsheet-editor .preview-spreadsheet-toolbar-more-menu > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown > .x-spreadsheet-dropdown-header,
+body > .preview-spreadsheet-toolbar-more-menu > .x-spreadsheet-toolbar-btn,
+body > .preview-spreadsheet-toolbar-more-menu > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown,
+body > .preview-spreadsheet-toolbar-more-menu > .x-spreadsheet-toolbar-btn > .x-spreadsheet-dropdown > .x-spreadsheet-dropdown-header {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center;

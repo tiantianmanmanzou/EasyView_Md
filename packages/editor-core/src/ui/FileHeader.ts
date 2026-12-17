@@ -284,6 +284,46 @@ function writeStoredToolbarPinned(pinned: boolean): void {
   }
 }
 
+/** Desktop shell owns its own title-bar toggle; plugin/webview needs in-header controls. */
+function hostOwnsToolbarToggle(): boolean {
+  return document.body.classList.contains('easyview-desktop');
+}
+
+function createToolbarCollapseControls(): {
+  pinBtn: HTMLButtonElement;
+  showToolbarBtn: HTMLButtonElement;
+} {
+  const pinBtn = document.createElement('button');
+  pinBtn.type = 'button';
+  pinBtn.className = 'file-header-btn file-header-pin-btn';
+  pinBtn.title = tFileHeader('toolbar.hide');
+  pinBtn.setAttribute('aria-label', pinBtn.title);
+  pinBtn.innerHTML =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>';
+  const syncToolbarPinned = (pinned: boolean): void => {
+    document.body.classList.toggle('easyview-toolbar-collapsed', !pinned);
+  };
+  pinBtn.addEventListener('click', () => {
+    writeStoredToolbarPinned(false);
+    syncToolbarPinned(false);
+  });
+  syncToolbarPinned(readStoredToolbarPinned());
+
+  const showToolbarBtn = document.createElement('button');
+  showToolbarBtn.type = 'button';
+  showToolbarBtn.className = 'file-header-show-toolbar';
+  showToolbarBtn.title = tFileHeader('toolbar.show');
+  showToolbarBtn.setAttribute('aria-label', showToolbarBtn.title);
+  showToolbarBtn.innerHTML =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+  showToolbarBtn.addEventListener('click', () => {
+    writeStoredToolbarPinned(true);
+    syncToolbarPinned(true);
+  });
+  document.body.appendChild(showToolbarBtn);
+  return { pinBtn, showToolbarBtn };
+}
+
 function ensureFileHeaderCompactStyles(): void {
   const styleId = 'easyview-file-header-compact-styles';
   if (document.getElementById(styleId)) return;
@@ -1853,6 +1893,12 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
     chromeTrailing.className = 'file-header-group file-header-chrome-trailing';
     chromeTrailing.dataset.group = 'chrome';
     if (mounted.has(themeWrap)) chromeTrailing.append(themeWrap);
+    // Plugin toolbar-only still needs hide/show; desktop uses the shell title toggle.
+    if (!hostOwnsToolbarToggle()) {
+      const collapse = createToolbarCollapseControls();
+      showToolbarBtn = collapse.showToolbarBtn;
+      chromeTrailing.append(collapse.pinBtn);
+    }
     bar.append(...groups.map((group) => group.el), more, chromeTrailing);
 
     const contentWidth = (): number => {
@@ -1887,31 +1933,9 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
       toolbarResizeObserver.observe(bar);
     }
   } else {
-    const pinBtn = document.createElement('button');
-    pinBtn.className = 'file-header-btn file-header-pin-btn';
-    pinBtn.title = tFileHeader('toolbar.hide');
-    pinBtn.setAttribute('aria-label', pinBtn.title);
-    pinBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>';
-    const syncToolbarPinned = (pinned: boolean): void => {
-      document.body.classList.toggle('easyview-toolbar-collapsed', !pinned);
-    };
-    pinBtn.addEventListener('click', () => {
-      writeStoredToolbarPinned(false);
-      syncToolbarPinned(false);
-    });
-    syncToolbarPinned(readStoredToolbarPinned());
-    rightGroup.appendChild(pinBtn);
-    showToolbarBtn = document.createElement('button');
-    showToolbarBtn.type = 'button';
-    showToolbarBtn.className = 'file-header-show-toolbar';
-    showToolbarBtn.title = tFileHeader('toolbar.show');
-    showToolbarBtn.setAttribute('aria-label', showToolbarBtn.title);
-    showToolbarBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
-    showToolbarBtn.addEventListener('click', () => {
-      writeStoredToolbarPinned(true);
-      syncToolbarPinned(true);
-    });
-    document.body.appendChild(showToolbarBtn);
+    const collapse = createToolbarCollapseControls();
+    showToolbarBtn = collapse.showToolbarBtn;
+    rightGroup.appendChild(collapse.pinBtn);
     bar.appendChild(leftGroup);
     bar.appendChild(nameEl);
     bar.appendChild(rightGroup);

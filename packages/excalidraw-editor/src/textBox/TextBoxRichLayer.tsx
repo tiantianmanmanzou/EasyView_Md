@@ -253,6 +253,20 @@ function cancelNativeTextWysiwyg() {
   textarea?.__excalidrawCancel?.();
 }
 
+/** TipTap clears editingTextElement, so canvas would still paint the label —
+ * stash opacity and zero it while the DOM editor is open (avoids ghosting). */
+type HiddenCanvasText = { id: string; opacity: number };
+
+function withCanvasTextOpacity(
+  elements: readonly AnyElement[],
+  textId: string,
+  opacity: number,
+): AnyElement[] {
+  return elements.map((element) =>
+    element.id === textId ? bumpElement(element, { opacity }) : element,
+  );
+}
+
 function isFilledTextContainer(element: AnyElement | null | undefined) {
   return (
     !!element &&
@@ -417,10 +431,12 @@ function buildGeometry(
   const zoom = appState.zoom.value;
   // Sit just inside the shape stroke — avoid a large inner gutter in edit/preview.
   const inset = Math.max(1, zoom);
+  // Transparent shapes stay transparent in the DOM overlay (never paint
+  // viewBackgroundColor — dark mode stores white there for THEME_FILTER).
   const background =
     container.backgroundColor && container.backgroundColor !== "transparent"
       ? container.backgroundColor
-      : appState.viewBackgroundColor ?? "#ffffff";
+      : "transparent";
   return {
     left: topLeft.x - wrapperRect.left + inset,
     top: topLeft.y - wrapperRect.top + inset,
@@ -532,7 +548,8 @@ function buildStandaloneTextGeometry(
     lineHeight: text.lineHeight ?? 1.25,
     fontFamily: fontFamilyFor(text.fontFamily),
     color: text.strokeColor ?? "#1e1e1e",
-    background: appState.viewBackgroundColor ?? "#ffffff",
+    // Match canvas: no artificial fill behind standalone text while editing.
+    background: "transparent",
     borderRadius: 0,
     textAlign: normalizeTextAlign(text.textAlign),
     verticalAlign: normalizeVerticalAlign(text.verticalAlign),
@@ -562,10 +579,11 @@ function buildFilledContainerGeometry(
   );
   const zoom = appState.zoom.value;
   const fontSize = (text.fontSize ?? 20) * zoom;
+  // Same rule as buildGeometry: transparent container → transparent editor.
   const background =
     container.backgroundColor && container.backgroundColor !== "transparent"
       ? container.backgroundColor
-      : appState.viewBackgroundColor ?? "#ffffff";
+      : "transparent";
   return {
     left: topLeft.x - wrapperRect.left,
     top: topLeft.y - wrapperRect.top,
@@ -733,6 +751,8 @@ export function TextBoxRichLayer({
     scrollY: number;
     zoom: number;
   } | null>(null);
+  /** Canvas label opacity restored when TipTap closes (see withCanvasTextOpacity). */
+  const hiddenCanvasTextRef = useRef<HiddenCanvasText | null>(null);
 
   /** Imperative trigger: backdrop click → ask the mounted editor to submit. */
   const editorSubmitTriggerRef = useRef<(() => void) | null>(null);
@@ -899,7 +919,19 @@ export function TextBoxRichLayer({
       // Hide selection chrome (resize handles) while editing.
       cancelNativeTextWysiwyg();
       setRichTextEditing(true);
+      const prevOpacity = text.opacity ?? 100;
+      hiddenCanvasTextRef.current = {
+        id: text.id,
+        opacity: prevOpacity === 0 ? 100 : prevOpacity,
+      };
       excalidrawAPI.updateScene({
+        elements: withCanvasTextOpacity(
+          elements,
+          text.id,
+          0,
+        ) as unknown as Parameters<
+          ExcalidrawImperativeAPI["updateScene"]
+        >[0]["elements"],
         appState: {
           editingTextElement: null,
           selectedElementIds: {},
@@ -959,7 +991,19 @@ export function TextBoxRichLayer({
       };
       cancelNativeTextWysiwyg();
       setRichTextEditing(true);
+      const prevOpacity = text.opacity ?? 100;
+      hiddenCanvasTextRef.current = {
+        id: text.id,
+        opacity: prevOpacity === 0 ? 100 : prevOpacity,
+      };
       excalidrawAPI.updateScene({
+        elements: withCanvasTextOpacity(
+          elements,
+          text.id,
+          0,
+        ) as unknown as Parameters<
+          ExcalidrawImperativeAPI["updateScene"]
+        >[0]["elements"],
         appState: {
           editingTextElement: null,
           selectedElementIds: {},
@@ -1611,9 +1655,14 @@ export function TextBoxRichLayer({
             richText,
           )
         : applyRichTextToScene(elements, session.textId, richText);
+      // Keep canvas label invisible for the rest of the TipTap session.
+      const hidden = hiddenCanvasTextRef.current;
+      const elementsToSave = hidden
+        ? withCanvasTextOpacity(next, hidden.id, 0)
+        : next;
       applyingRef.current = true;
       excalidrawAPI.updateScene({
-        elements: next as unknown as Parameters<
+        elements: elementsToSave as unknown as Parameters<
           ExcalidrawImperativeAPI["updateScene"]
         >[0]["elements"],
         captureUpdate: CaptureUpdateAction.EVENTUALLY,
@@ -1628,15 +1677,31 @@ export function TextBoxRichLayer({
   const commitEditing = useCallback(
     (markdown: string, richText: RichTextDocument) => {
       const session = editingRef.current;
+      const hidden = hiddenCanvasTextRef.current;
       // Step 1: clear refs immediately so onChange won't re-open editor
       canvasViewLockRef.current = null;
       editingIdRef.current = null;
+      hiddenCanvasTextRef.current = null;
       // Step 2: suppress native-edit for 200ms after closing so that any
       // async onChange triggered by the commit updateScene cannot re-open
       // the editor via the native-editing redirect path.
       ignoreNativeEditUntilRef.current = performance.now() + 200;
 
       if (!excalidrawAPI || !session) {
+        if (excalidrawAPI && hidden) {
+          const elements =
+            excalidrawAPI.getSceneElementsIncludingDeleted() as unknown as AnyElement[];
+          excalidrawAPI.updateScene({
+            elements: withCanvasTextOpacity(
+              elements,
+              hidden.id,
+              hidden.opacity,
+            ) as unknown as Parameters<
+              ExcalidrawImperativeAPI["updateScene"]
+            >[0]["elements"],
+            captureUpdate: CaptureUpdateAction.NEVER,
+          });
+        }
         setRichTextEditing(false);
         setEditing(null);
         return;
@@ -1657,6 +1722,9 @@ export function TextBoxRichLayer({
             richText,
           )
         : applyRichTextToScene(elements, session.textId, richText);
+      const restored = hidden
+        ? withCanvasTextOpacity(next, hidden.id, hidden.opacity)
+        : next;
 
       applyingRef.current = true;
       // Restore the DOM preview before dispatching the scene change. TextBox
@@ -1667,7 +1735,7 @@ export function TextBoxRichLayer({
       setEditing(null);
       try {
         excalidrawAPI.updateScene({
-          elements: next as unknown as Parameters<
+          elements: restored as unknown as Parameters<
             ExcalidrawImperativeAPI["updateScene"]
           >[0]["elements"],
           appState: {

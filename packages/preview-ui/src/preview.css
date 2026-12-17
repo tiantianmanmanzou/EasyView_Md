@@ -1,4 +1,16 @@
 
+/* pdf.js TextLayer appends a default 300x150 measurement canvas to <body>.
+ * In a flex-column host body it stretches to viewport width and steals height
+ * from the app shell; take it out of flow while keeping the canvas usable. */
+body > canvas.hiddenCanvasElement {
+  position: fixed;
+  top: 0;
+  left: -9999px;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
 /* ── Shared toolbar collapse: slide up to hide, slide down to show ─────────
  * One motion for Basic / Document / Word / Excel / archive / Markdown header.
  * Keep strips mounted; never display:none here (that skips the animation).
@@ -254,6 +266,16 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] .preview-root {
 
 /* Excalidraw owns its chrome; fill the pane and avoid host button bleed.
  * transform keeps GenAI fixed rail/footers pane-local (not window-fixed). */
+.preview-excalidraw-editor {
+  display: flex;
+  flex-direction: column;
+}
+.preview-excalidraw-mount {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+}
 .preview-excalidraw-editor .excalidraw-wrapper {
   position: absolute;
   inset: 0;
@@ -261,16 +283,78 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] .preview-root {
   height: auto;
   transform: translateZ(0);
 }
+/* Native Excalidraw zoom island → shared status-bar ZoomControls (screenshot-2 style). */
+.preview-excalidraw-editor .zoom-actions,
+.preview-excalidraw-editor .layer-ui__wrapper__footer-left {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+.preview-excalidraw-editor > .preview-statusbar {
+  flex: 0 0 calc(var(--preview-toolbar-item-height, 24px) + 1px);
+  width: 100%;
+}
 .preview-excalidraw-editor .excalidraw button {
   font: inherit;
 }
 
-/* Hide any leftover EasyView document chrome / expand dock over the canvas. */
-.preview-excalidraw-editor > .preview-document-route-actions,
-.preview-excalidraw-editor > .preview-shell-toolbar-actions,
-.preview-excalidraw-editor > .preview-toolbar-expand-dock,
-.preview-excalidraw-editor > .preview-toolbar-toggle {
-  display: none !important;
+/* Excalidraw left rail owns expand/collapse; host pin no longer hides the tool strip. */
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin: 6px 0 0;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--file-viewer-toolbar-border, var(--vscode-panel-border));
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  color: var(--file-viewer-button-color, var(--vscode-foreground));
+}
+
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded .preview-chrome-btn {
+  color: var(--file-viewer-button-color, var(--icon-fill-color, var(--vscode-foreground)));
+  background: transparent;
+  opacity: 1;
+}
+
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded .preview-chrome-btn:hover {
+  background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground));
+}
+
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded > [role='group'],
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded > [data-toolbar-group] {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded .preview-chrome-btn,
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded .preview-toolbar-collapse-dock {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  max-height: 2.25rem;
+  box-sizing: border-box;
+}
+
+/* Theme mode stays full-strength (never muted like a disabled save). */
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded .preview-toolbar-theme,
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded .preview-toolbar-theme[data-mode] {
+  color: var(--file-viewer-button-color, var(--icon-fill-color, var(--text-primary-color, #1f2328))) !important;
+  opacity: 1 !important;
+  background: transparent !important;
+}
+
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded .preview-toolbar-theme svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  opacity: 1;
+  color: inherit;
+  stroke: currentColor;
 }
 
 /*
@@ -501,6 +585,17 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] .preview-root {
   --pdf-nav-border: var(--file-viewer-toolbar-border, var(--vscode-panel-border, #d7dee8));
   --pdf-nav-hover: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .12)));
   --preview-sidebar-bg: var(--file-viewer-toolbar-bg, var(--easyview-surface-bg));
+  /* Fill the preview pane so a bottom status strip stays docked when AI chat
+   * narrows the center column and two-page fit shrinks the page stack. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 html.preview-sidebar-resizing,
 html.preview-sidebar-resizing * {
@@ -818,16 +913,34 @@ html.preview-sidebar-resizing .preview-universal-viewer .preview-sidebar-resize-
   width: calc(100% - var(--preview-sidebar-width, 168px)) !important;
   max-width: calc(100% - var(--preview-sidebar-width, 168px)) !important;
 }
-/* Two-page view: pages sit in pairs (1|2, 3|4, …) centred in their scroller. */
+/* Two-page view: pages sit in pairs (1|2, 3|4, …) in their scroller.
+ * Keep them top-aligned — width-fit under a narrow AI column leaves leftover
+ * height; vertical centering would open a black strip under the toolbar. */
 .preview-universal-viewer[data-two-page='on'] .pdfViewer,
 .preview-universal-viewer[data-two-page='on'] .msdoc-stage {
   display: grid;
   grid-template-columns: repeat(2, max-content);
   justify-content: center;
+  justify-items: center;
+  align-content: start;
   align-items: start;
   column-gap: 16px;
+  padding-top: 0 !important;
+  padding-bottom: 8px !important;
 }
-.preview-universal-viewer[data-two-page='on'] .pdfViewer > .page { margin-inline: 0; }
+.preview-universal-viewer[data-two-page='on'] .pdfViewer > .page,
+.preview-universal-viewer[data-two-page='on'] .pdfViewer .spread,
+.preview-universal-viewer[data-two-page='on'] .pdfViewer .page {
+  margin-inline: 0;
+  vertical-align: top;
+  align-self: start;
+}
+/* Library scrollWrapped/spread centers short pages with vertical-align:middle. */
+.preview-universal-viewer .pdfViewer.scrollWrapped .page,
+.preview-universal-viewer .pdfViewer.scrollHorizontal .page,
+.preview-universal-viewer .pdfViewer .spread .page {
+  vertical-align: top !important;
+}
 
 /* Paginated .doc pages (docPagination): Word single spacing is the font's own line height, and
    paragraphs, tables and cells only get the spacing the document gives them (inline), else Word's
@@ -1270,9 +1383,9 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   justify-content: center;
 }
 .preview-theme-depth {
-  width: 28px;
-  height: 96px;
-  padding: 8px 0;
+  width: 96px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: 999px;
   background: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, #252526));
   border: 1px solid var(--file-viewer-border, rgba(128, 128, 128, 0.35));
@@ -1291,7 +1404,8 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   position: fixed;
   margin: 0;
 }
-.preview-theme-depth::before {
+/* Hover bridge: keep pointer path from the theme button into the horizontal slider. */
+.preview-theme-depth--below::before {
   content: "";
   position: absolute;
   left: 50%;
@@ -1300,20 +1414,29 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   height: 14px;
   transform: translateX(-50%);
 }
+.preview-theme-depth--side::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 50%;
+  width: 14px;
+  height: 40px;
+  transform: translateY(-50%);
+}
 .preview-theme-depth-track {
   position: relative;
-  width: 4px;
-  height: 100%;
+  width: 100%;
+  height: 4px;
   border-radius: 999px;
   background: linear-gradient(
-    to bottom,
+    to right,
     color-mix(in srgb, var(--file-viewer-button-color, #ccc) 18%, transparent),
     color-mix(in srgb, var(--file-viewer-button-color, #ccc) 55%, transparent)
   );
 }
 .preview-theme-depth-thumb {
   position: absolute;
-  left: 50%;
+  top: 50%;
   width: 12px;
   height: 12px;
   border-radius: 50%;
@@ -1321,7 +1444,7 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   background: var(--file-viewer-button-color, #d4d4d4);
   border: 2px solid var(--file-viewer-bg, #1e1e1e);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-  cursor: ns-resize;
+  cursor: ew-resize;
   touch-action: none;
   pointer-events: none;
 }
@@ -1555,10 +1678,12 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
 .preview-universal-viewer.is-toolbar-collapsed > .preview-toolbar-expand-dock,
 .preview-spreadsheet-editor.is-toolbar-collapsed > .preview-toolbar-expand-dock,
 .preview-word-editor.is-toolbar-collapsed > .preview-toolbar-expand-dock,
+.preview-excalidraw-editor.is-toolbar-collapsed > .preview-toolbar-expand-dock,
 .preview-basic-viewer.is-toolbar-collapsed > .preview-toolbar-expand-dock,
 .preview-universal-viewer.is-toolbar-collapsed > .preview-toolbar-toggle,
 .preview-spreadsheet-editor.is-toolbar-collapsed > .preview-toolbar-toggle,
 .preview-word-editor.is-toolbar-collapsed > .preview-toolbar-toggle,
+.preview-excalidraw-editor.is-toolbar-collapsed > .preview-toolbar-toggle,
 .preview-basic-viewer.is-toolbar-collapsed > .preview-toolbar-toggle {
   position: absolute;
   z-index: 10050;
@@ -1581,6 +1706,7 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
 .preview-universal-viewer.is-toolbar-collapsed > .preview-toolbar-expand-dock:hover,
 .preview-spreadsheet-editor.is-toolbar-collapsed > .preview-toolbar-expand-dock:hover,
 .preview-word-editor.is-toolbar-collapsed > .preview-toolbar-expand-dock:hover,
+.preview-excalidraw-editor.is-toolbar-collapsed > .preview-toolbar-expand-dock:hover,
 .preview-basic-viewer.is-toolbar-collapsed > .preview-toolbar-expand-dock:hover {
   background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground, #e8e8e8));
 }
@@ -3173,13 +3299,56 @@ body.preview-word-outline-docking { cursor: grabbing !important; user-select: no
   color: var(--file-viewer-button-color, inherit);
   font: 12px/1 var(--vscode-font-family, system-ui);
 }
-.preview-universal-viewer:has(> .preview-statusbar) {
-  display: flex;
-  flex-direction: column;
-}
-.preview-universal-viewer:has(> .preview-statusbar) > .file-viewer-host {
+.preview-universal-viewer > .file-viewer-host {
   flex: 1 1 0;
+  min-width: 0;
   min-height: 0;
+  width: 100%;
+  height: auto !important; /* override height:100% sibling rule; flex owns the size */
+}
+/* PDF: keep the absolute .pdf-wrapper viewport filled so the status strip docks
+ * to the pane bottom when AI chat narrows the center column. */
+.preview-universal-viewer:has(.pdf-shell) > .file-viewer-host,
+.preview-universal-viewer:has(.pdf-shell) .file-viewer-web-shell,
+.preview-universal-viewer:has(.pdf-shell) .file-viewer-web-content {
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+.preview-universal-viewer:has(.pdf-shell) .file-viewer-web-shell,
+.preview-universal-viewer:has(.pdf-shell) .file-viewer-web-content,
+.preview-universal-viewer:has(.pdf-shell) .pdf-shell {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  max-height: 100% !important;
+}
+.preview-universal-viewer .pdf-shell {
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+.preview-universal-viewer .pdf-content {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+}
+/* Absolute .pdf-wrapper fills the pane; pin the page stack to the top so
+ * leftover height from two-page width-fit sits below the pages, not as a
+ * black band under the toolbar (especially with AI chat narrowing the column).
+ * @file-viewer defaults: .pdfViewer padding-top 18px + .page border-top 9px —
+ * that pair paints ~27 CSS px (~40–60 device px at 120% zoom) of empty strip
+ * under the toolbar. Kill the top inset; keep side/bottom breathing room. */
+.preview-universal-viewer .pdf-wrapper {
+  display: block !important;
+}
+.preview-universal-viewer .pdfViewer {
+  padding: 0 8px 8px !important;
+  margin-top: 0 !important;
+}
+.preview-universal-viewer .pdfViewer .page {
+  border-top-width: 0 !important;
+  margin-top: 0 !important;
 }
 .preview-statusbar > .preview-zoom-controls { margin-left: auto; }
 .preview-spreadsheet-footer-end {

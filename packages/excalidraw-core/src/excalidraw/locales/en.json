@@ -188,6 +188,8 @@
     "singleResult": "result",
     "multipleResults": "results",
     "placeholder": "Find text on canvas...",
+    "previous": "Previous match",
+    "next": "Next match",
     "replace": "Replace",
     "replaceAll": "Replace all",
     "replacePlaceholder": "Replace with..."

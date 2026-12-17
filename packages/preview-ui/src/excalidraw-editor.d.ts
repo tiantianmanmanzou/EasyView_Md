@@ -12,6 +12,10 @@ declare module "@easyview/excalidraw-editor" {
 
   export interface ExcalidrawEditorRef {
     save(format?: ExcalidrawPersistFormat): Promise<Uint8Array>;
+    getZoomPercent(): number;
+    setZoomPercent(percent: number): void;
+    zoomByStep(direction: -1 | 1): void;
+    zoomToFit(): void;
   }
 
   export interface ExcalidrawEditorProps {
@@ -21,6 +25,9 @@ declare module "@easyview/excalidraw-editor" {
     langCode?: string;
     assetBaseUrl?: string;
     readOnly?: boolean;
+    toolbarExpanded?: boolean;
+    toolbarExtra?: ExcalidrawAny;
+    onZoomChange?: (percent: number) => void;
     onDirtyChange?: (dirty: boolean) => void;
     onLinkOpen?: (url: string) => void;
     onError?: (error: Error) => void;

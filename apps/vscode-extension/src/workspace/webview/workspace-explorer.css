@@ -542,7 +542,12 @@ body {
  * shared-width row is wider than the panel (absolute right:0 would sit off-screen).
  */
 .workspace-entry-actions {
-  --workspace-entry-actions-fill: var(--vscode-list-hoverBackground);
+  /* Distinct dark dock vs row hover/selection so action icons pop. */
+  --workspace-entry-actions-fill: color-mix(
+    in srgb,
+    var(--vscode-editorWidget-background, var(--vscode-editor-background, #1e1e1e)) 48%,
+    #000 52%
+  );
   position: sticky;
   right: 0;
   z-index: 2;
@@ -556,13 +561,17 @@ body {
   background: linear-gradient(
     to right,
     transparent 0,
-    var(--workspace-entry-actions-fill) 16px,
+    var(--workspace-entry-actions-fill) 14px,
     var(--workspace-entry-actions-fill) 100%
   );
 }
 
 .workspace-entry.selected .workspace-entry-actions {
-  --workspace-entry-actions-fill: var(--easyview-list-selection-background);
+  --workspace-entry-actions-fill: color-mix(
+    in srgb,
+    var(--easyview-list-selection-background) 28%,
+    #000 72%
+  );
 }
 
 .workspace-entry:hover .workspace-entry-actions {
@@ -579,7 +588,7 @@ body {
   margin: 0;
   padding: 0;
   flex: none;
-  opacity: .72;
+  opacity: .92;
   color: inherit;
   background: transparent !important;
   border-radius: 3px;

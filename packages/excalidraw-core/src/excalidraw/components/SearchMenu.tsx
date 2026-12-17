@@ -1,7 +1,6 @@
 import { Fragment, memo, useEffect, useRef, useState } from "react";
-import { collapseDownIcon, upIcon, searchIcon } from "./icons";
+import { searchIcon } from "./icons";
 import { TextField } from "./TextField";
-import { Button } from "./Button";
 import { useApp, useExcalidrawSetAppState } from "./App";
 import debounce from "lodash.debounce";
 import type { AppClassProperties } from "../types";
@@ -477,49 +476,93 @@ export const SearchMenu = () => {
     });
   }, [setAppState, stableState, app]);
 
-  const matchCount = `${searchMatches.items.length} ${
-    searchMatches.items.length === 1
-      ? t("search.singleResult")
-      : t("search.multipleResults")
-  }`;
+  const hasMatches = searchMatches.items.length > 0;
+  const statusText = hasMatches
+    ? focusIndex !== null && focusIndex > -1
+      ? `${focusIndex + 1} / ${searchMatches.items.length}`
+      : `${searchMatches.items.length}`
+    : searchQuery && searchedQueryRef.current
+      ? t("search.noMatch")
+      : "—";
 
+  const onSearchChange = (value: string) => {
+    setInputValue(value);
+    setIsSearching(true);
+    const nextQuery = value.trim() as SearchQuery;
+    handleSearch(nextQuery, app, (matchItems, index) => {
+      setSearchMatches({
+        nonce: randomInteger(),
+        items: matchItems,
+      });
+      setFocusIndex(index);
+      searchedQueryRef.current = nextQuery;
+      lastSceneNonceRef.current = app.scene.getSceneNonce();
+      setAppState({
+        searchMatches: matchItems.map((searchMatch) => ({
+          id: searchMatch.textElement.id,
+          focus: false,
+          matchedLines: searchMatch.matchedLines,
+        })),
+      });
+      setIsSearching(false);
+    });
+  };
+
+  // Layout mirrors Markdown / Word find-replace floating panel.
   return (
     <div className="layer-ui__search">
-      <div className="layer-ui__search-header">
+      <div className="layer-ui__search-row">
         <TextField
-          className={CLASSES.SEARCH_MENU_INPUT_WRAPPER}
+          className={clsx(
+            CLASSES.SEARCH_MENU_INPUT_WRAPPER,
+            "layer-ui__search-input",
+          )}
           value={inputValue}
           ref={searchInputRef}
           placeholder={t("search.placeholder")}
           icon={searchIcon}
-          onChange={(value) => {
-            setInputValue(value);
-            setIsSearching(true);
-            const searchQuery = value.trim() as SearchQuery;
-            handleSearch(searchQuery, app, (matchItems, index) => {
-              setSearchMatches({
-                nonce: randomInteger(),
-                items: matchItems,
-              });
-              setFocusIndex(index);
-              searchedQueryRef.current = searchQuery;
-              lastSceneNonceRef.current = app.scene.getSceneNonce();
-              setAppState({
-                searchMatches: matchItems.map((searchMatch) => ({
-                  id: searchMatch.textElement.id,
-                  focus: false,
-                  matchedLines: searchMatch.matchedLines,
-                })),
-              });
-
-              setIsSearching(false);
-            });
-          }}
+          onChange={onSearchChange}
           selectOnRender
         />
         <button
           type="button"
-          className="search-menu-close"
+          className="layer-ui__search-nav"
+          title={t("search.previous")}
+          aria-label={t("search.previous")}
+          disabled={!hasMatches}
+          onClick={() => goToPreviousItem()}
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          className="layer-ui__search-nav"
+          title={t("search.next")}
+          aria-label={t("search.next")}
+          disabled={!hasMatches}
+          onClick={() => goToNextItem()}
+        >
+          ↓
+        </button>
+        <span className="layer-ui__search-status" aria-live="polite">
+          {statusText}
+        </span>
+        <button
+          type="button"
+          className="layer-ui__search-toggle"
+          title={t("search.replace")}
+          aria-label={t("search.replace")}
+          aria-expanded={replaceVisible}
+          onClick={() => {
+            setReplaceVisible((visible) => !visible);
+            requestAnimationFrame(() => replaceInputRef.current?.focus());
+          }}
+        >
+          {replaceVisible ? "▼" : "▶"}
+        </button>
+        <button
+          type="button"
+          className="layer-ui__search-close"
           title={t("buttons.close")}
           aria-label={t("buttons.close")}
           onClick={() => setAppState({ openSidebar: null })}
@@ -528,81 +571,36 @@ export const SearchMenu = () => {
         </button>
       </div>
 
-      <div className="layer-ui__search-replace-toggle">
-        <Button
-          onSelect={() => {
-            setReplaceVisible((visible) => !visible);
-            requestAnimationFrame(() => replaceInputRef.current?.focus());
-          }}
-          className="search-replace-toggle"
-        >
-          {t("search.replace")}
-        </Button>
-      </div>
-
       {replaceVisible && (
-        <div className="layer-ui__search-replace">
+        <div className="layer-ui__search-row layer-ui__search-row--replace">
           <TextField
-            className={CLASSES.SEARCH_MENU_INPUT_WRAPPER}
+            className={clsx(
+              CLASSES.SEARCH_MENU_INPUT_WRAPPER,
+              "layer-ui__search-input",
+            )}
             value={replaceValue}
             ref={replaceInputRef}
             placeholder={t("search.replacePlaceholder")}
             onChange={setReplaceValue}
           />
-          <div className="search-replace-actions">
-            <Button
-              onSelect={() => replaceMatches(false)}
-              disabled={focusIndex === null || !searchQuery}
-            >
-              {t("search.replace")}
-            </Button>
-            <Button
-              onSelect={() => replaceMatches(true)}
-              disabled={!searchMatches.items.length || !searchQuery}
-            >
-              {t("search.replaceAll")}
-            </Button>
-          </div>
+          <button
+            type="button"
+            className="layer-ui__search-action"
+            disabled={focusIndex === null || !searchQuery}
+            onClick={() => replaceMatches(false)}
+          >
+            {t("search.replace")}
+          </button>
+          <button
+            type="button"
+            className="layer-ui__search-action"
+            disabled={!hasMatches || !searchQuery}
+            onClick={() => replaceMatches(true)}
+          >
+            {t("search.replaceAll")}
+          </button>
         </div>
       )}
-
-      <div className="layer-ui__search-count">
-        {searchMatches.items.length > 0 && (
-          <>
-            {focusIndex !== null && focusIndex > -1 ? (
-              <div>
-                {focusIndex + 1} / {matchCount}
-              </div>
-            ) : (
-              <div>{matchCount}</div>
-            )}
-            <div className="result-nav">
-              <Button
-                onSelect={() => {
-                  goToNextItem();
-                }}
-                className="result-nav-btn"
-              >
-                {collapseDownIcon}
-              </Button>
-              <Button
-                onSelect={() => {
-                  goToPreviousItem();
-                }}
-                className="result-nav-btn"
-              >
-                {upIcon}
-              </Button>
-            </div>
-          </>
-        )}
-
-        {searchMatches.items.length === 0 &&
-          searchQuery &&
-          searchedQueryRef.current && (
-            <div style={{ margin: "1rem auto" }}>{t("search.noMatch")}</div>
-          )}
-      </div>
 
       <MatchList
         matches={searchMatches}

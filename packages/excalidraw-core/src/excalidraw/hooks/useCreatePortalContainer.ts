@@ -20,13 +20,24 @@ export const useCreatePortalContainer = (opts?: {
       div.classList.add("excalidraw", ...(opts?.className?.split(/\s+/) || []));
       div.classList.toggle("excalidraw--mobile", device.editor.isMobile);
       div.classList.toggle("theme--dark", theme === THEME.DARK);
+      // Mirror EasyView light/gray/dark so modal surfaces match the host chrome.
+      const productTheme = excalidrawContainer
+        ?.closest("[data-product-theme]")
+        ?.getAttribute("data-product-theme");
+      if (productTheme) {
+        div.setAttribute("data-product-theme", productTheme);
+      } else {
+        div.removeAttribute("data-product-theme");
+      }
     }
-  }, [div, theme, device.editor.isMobile, opts?.className]);
+  }, [div, theme, device.editor.isMobile, opts?.className, excalidrawContainer]);
 
   useLayoutEffect(() => {
+    // Prefer the Excalidraw host (under EasyView theme tokens) over document.body
+    // so modal chrome inherits product accent / surface vars.
     const container = opts?.parentSelector
       ? excalidrawContainer?.querySelector(opts.parentSelector)
-      : document.body;
+      : excalidrawContainer ?? document.body;
 
     if (!container) {
       return;

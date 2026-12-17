@@ -312,6 +312,28 @@ function ensureFileHeaderCompactStyles(): void {
       opacity: 1;
       overflow: visible;
     }
+    /* Plugin: toolbar-only strip — no filename, groups centered like desktop. */
+    body.easyview-vscode-editor .file-header-bar.file-header-toolbar[role='toolbar'] {
+      justify-content: safe center !important;
+      width: 100%;
+      min-width: 0;
+      gap: 2px;
+      padding: 0 40px !important;
+    }
+    body.easyview-vscode-editor .file-header-toolbar > .file-header-group {
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+      gap: 2px;
+    }
+    body.easyview-vscode-editor .file-header-toolbar > :is(.file-header-group, .file-header-more) + :is(.file-header-group, .file-header-more) {
+      margin-left: 4px;
+      padding-left: 6px;
+      border-left: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, .35));
+    }
+    body.easyview-vscode-editor .file-header-toolbar > .file-header-more[hidden] {
+      display: none !important;
+    }
     body.easyview-vscode-editor:not(.easyview-toolbar-collapsed) #editor-body { height: auto !important; }
     body.easyview-vscode-editor.easyview-toolbar-collapsed .file-header-bar {
       height: 0 !important;

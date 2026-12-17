@@ -9,10 +9,12 @@ import {
   type ViewerProps,
 } from './shared';
 import {
+  DocumentChromeActions,
   DocumentRouteShell,
   useDocumentRouteTheme,
-  useToolbarPinned,
 } from './DocumentRouteChrome';
+import { ZoomControls } from './DocumentStatusBar';
+import { clampZoom } from '../spreadsheet/spreadsheetZoom';
 import { getLocale } from '@easyview/contracts/i18n';
 import { tPreview } from '../preview.i18n';
 import { usePreviewUnsaved } from './usePreviewUnsaved';
@@ -55,9 +57,9 @@ function ExcalidrawEditorViewer({
   const [dirty, setDirty] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null);
-  const { themeMode, themeDepth, cycleTheme, setThemeDepth, viewerVars } =
+  const [zoomPercent, setZoomPercent] = React.useState(100);
+  const { themeMode, themeDepth, cycleTheme, setThemeDepth, appearance, viewerVars } =
     useDocumentRouteTheme(descriptor.relativePath);
-  const { togglePinned } = useToolbarPinned();
   const format = formatFromFileName(descriptor.fileName);
 
   // Load editor + bytes in parallel
@@ -136,59 +138,108 @@ function ExcalidrawEditorViewer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [bytes, host, loading, save]);
 
+  // Dark uses Excalidraw THEME_FILTER (canvas invert); light/gray paint the depth color directly.
   const excalidrawTheme: 'light' | 'dark' = themeMode === 'dark' ? 'dark' : 'light';
   const assetBaseUrl = assets.excalidrawAssetBaseUrl ?? '';
+  const canvasBackgroundColor = themeMode === 'dark' ? '#ffffff' : appearance.background;
 
   if (error) return h(ViewerError, { error });
 
-  // GenAI original chrome: no EasyView top-right PNG/SVG/theme strip — export via
-  // Excalidraw's own menu; save still works via Mod+S / host requestHostSave.
+  // Left rail owns expand/collapse (props-panel style); chrome only keeps save + theme.
+  const toolbarExtra = React.useMemo(() => (
+    h(DocumentChromeActions, {
+      embedded: true,
+      themeMode,
+      themeDepth,
+      onCycleTheme: cycleTheme,
+      onDepthChange: setThemeDepth,
+      dirty,
+      saving,
+      saveDisabled: !bytes,
+      saveMessage,
+      onSave: () => {
+        if (host.requestHostSave) host.requestHostSave();
+        else void save().catch((reason) => {
+          setSaveMessage(reason instanceof Error && reason.message ? reason.message : tPreview('common.saveFailed'));
+        });
+      },
+    })
+  ), [bytes, cycleTheme, dirty, host, save, saveMessage, saving, setThemeDepth, themeDepth, themeMode]);
+
+  const zoom = React.useMemo(() => ({
+    percent: clampZoom(zoomPercent),
+    onPercent: (percent: number) => {
+      const next = clampZoom(percent);
+      setZoomPercent(next);
+      editorRef.current?.setZoomPercent(next);
+    },
+    onStep: (direction: -1 | 1) => {
+      editorRef.current?.zoomByStep(direction);
+      const next = editorRef.current?.getZoomPercent();
+      if (typeof next === 'number') setZoomPercent(next);
+    },
+    onReset: () => {
+      setZoomPercent(100);
+      editorRef.current?.setZoomPercent(100);
+    },
+    onFit: () => {
+      editorRef.current?.zoomToFit();
+      const next = editorRef.current?.getZoomPercent();
+      if (typeof next === 'number') setZoomPercent(next);
+    },
+  }), [zoomPercent]);
+
+  // Canvas menu + EasyView chrome in App-toolbar; zoom matches PDF/DOCX status-bar style.
   return h(DocumentRouteShell, {
     className: 'preview-excalidraw-editor',
     themeMode,
     themeDepth,
     style: viewerVars,
-    dirty,
-    saving,
-    saveDisabled: !bytes,
-    saveMessage,
-    onSave: () => {
-      if (host.requestHostSave) host.requestHostSave();
-      else void save().catch((reason) => {
-        setSaveMessage(reason instanceof Error && reason.message ? reason.message : tPreview('common.saveFailed'));
-      });
-    },
     onCycleTheme: cycleTheme,
     onDepthChange: setThemeDepth,
     embedChrome: true,
     pinnedOpen: true,
-    onTogglePinned: togglePinned,
   },
-    loading || !EditorComp || !bytes
-      ? loadingElement(tPreview('excalidraw.loadingEditor'))
-      : h(EditorComp as React.ComponentType<{
-          ref: React.Ref<ExcalidrawEditorRef>;
-          initialBytes: Uint8Array;
-          format: ExcalidrawPersistFormat;
-          fileName: string;
-          theme: 'light' | 'dark';
-          langCode: string;
-          assetBaseUrl: string;
-          readOnly?: boolean;
-          onDirtyChange?: (dirty: boolean) => void;
-          onError?: (error: Error) => void;
-        }>, {
-          ref: editorRef,
-          key: `excalidraw-${descriptor.sessionId}`,
-          initialBytes: bytes,
-          format,
-          fileName: descriptor.fileName,
-          theme: excalidrawTheme,
-          langCode: getLocale() === 'en' ? 'en' : 'zh-CN',
-          assetBaseUrl,
-          readOnly: false,
-          onDirtyChange: setDirty,
-          onError: (err: Error) => setError(err),
-        }),
+    h('div', { className: 'preview-excalidraw-mount' },
+      loading || !EditorComp || !bytes
+        ? loadingElement(tPreview('excalidraw.loadingEditor'))
+        : h(EditorComp as React.ComponentType<{
+            ref: React.Ref<ExcalidrawEditorRef>;
+            initialBytes: Uint8Array;
+            format: ExcalidrawPersistFormat;
+            fileName: string;
+            theme: 'light' | 'dark';
+            productTheme?: 'light' | 'gray' | 'dark';
+            canvasBackgroundColor?: string;
+            toolbarExtra?: React.ReactNode;
+            langCode: string;
+            assetBaseUrl: string;
+            readOnly?: boolean;
+            onZoomChange?: (percent: number) => void;
+            onDirtyChange?: (dirty: boolean) => void;
+            onError?: (error: Error) => void;
+          }>, {
+            ref: editorRef,
+            key: `excalidraw-${descriptor.sessionId}`,
+            initialBytes: bytes,
+            format,
+            fileName: descriptor.fileName,
+            theme: excalidrawTheme,
+            productTheme: themeMode,
+            canvasBackgroundColor,
+            toolbarExtra,
+            langCode: getLocale() === 'en' ? 'en' : 'zh-CN',
+            assetBaseUrl,
+            readOnly: false,
+            onZoomChange: setZoomPercent,
+            onDirtyChange: setDirty,
+            onError: (err: Error) => setError(err),
+          }),
+    ),
+    !loading && EditorComp && bytes
+      ? h('div', { className: 'preview-statusbar preview-document-statusbar' },
+          h(ZoomControls, zoom),
+        )
+      : null,
   );
 }

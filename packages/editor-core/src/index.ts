@@ -109,6 +109,12 @@ export interface EasyViewEditorOptions {
   initialMessage?: HostToEditorMessage;
   hostActions?: EasyViewEditorHostActions;
   uiMode?: 'standard' | 'desktop';
+  /**
+   * MD top bar without the filename (toolbar fills the strip, centered).
+   * Defaults to true when `uiMode === 'desktop'`. VS Code/Cursor plugin sets this
+   * so the tab title owns the name and the toolbar gets the full header row.
+   */
+  toolbarOnly?: boolean;
   outlinePosition?: 'left' | 'right';
   aiChatContainer?: HTMLElement | null;
   /**
@@ -171,7 +177,7 @@ export interface EasyViewEditorInstance {
 }
 
 /** Creates one editor instance for the current document/page. */
-export function createEasyViewEditor({ host, initialMessage, hostActions = {}, uiMode = 'standard', outlinePosition = 'left', aiChatContainer = null, aiChatOwnership = 'editor', root = document, appearance }: EasyViewEditorOptions): EasyViewEditorInstance {
+export function createEasyViewEditor({ host, initialMessage, hostActions = {}, uiMode = 'standard', toolbarOnly, outlinePosition = 'left', aiChatContainer = null, aiChatOwnership = 'editor', root = document, appearance }: EasyViewEditorOptions): EasyViewEditorInstance {
   const dom = createEditorDomContext(root);
 
   if (host.capabilities.sourceMode === 'native' && !hostActions.openSourceDocument) {
@@ -1636,7 +1642,7 @@ function initEditor() {
   // 2. Create UI components
   const tUI = performance.now();
   const fileHeader = createFileHeader({
-    toolbarOnly: uiMode === 'desktop',
+    toolbarOnly: toolbarOnly ?? uiMode === 'desktop',
     dom,
     appearance,
     capabilities: host.capabilities,

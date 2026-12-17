@@ -47,3 +47,31 @@ test('document status bar sits on the bottom edge and pages through PDF, PPTX an
     }
   } finally { await ws.dispose(); }
 });
+
+/** Opening AI chat narrows the center pane; the PDF status strip must stay flush (no bottom gap). */
+test('PDF status bar stays flush when AI chat opens', async () => {
+  test.setTimeout(120_000);
+  const ws = await launchPreviewWorkspace({}, 1400);
+  const { page } = ws;
+  const bar = page.locator('#file-preview-root .preview-statusbar');
+  const gap = () => page.evaluate(() => {
+    const root = document.querySelector('#file-preview-root')!.getBoundingClientRect();
+    const strip = document.querySelector('#file-preview-root .preview-statusbar')!.getBoundingClientRect();
+    return Math.round(root.bottom - strip.bottom);
+  });
+  try {
+    await ws.open('samples/中文/示例PDF文档.pdf');
+    await expect(bar).toBeVisible();
+    await expect.poll(gap).toBe(0);
+
+    await page.locator('#ai-chat-toggle').click();
+    await expect(page.locator('.ai-chat-panel:not(.hidden):not(.suspended)')).toBeVisible({ timeout: 20_000 });
+    await expect.poll(gap, { timeout: 10_000 }).toBe(0);
+
+    await page.locator('#ai-chat-toggle').click();
+    await expect(page.locator('.ai-chat-panel:not(.hidden):not(.suspended)')).toHaveCount(0);
+    await expect.poll(gap).toBe(0);
+  } finally {
+    await ws.dispose();
+  }
+});

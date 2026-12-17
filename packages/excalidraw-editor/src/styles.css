@@ -362,10 +362,10 @@
   width: 26px;
   height: 26px;
   padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.16);
+  border: 1px solid var(--default-border-color, rgba(0, 0, 0, 0.16));
   border-radius: 6px;
-  background: #ffffff;
-  color: #495057;
+  background: var(--island-bg-color, #ffffff);
+  color: var(--icon-fill-color, #495057);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -374,8 +374,8 @@
 }
 
 .component-panel-toggle:hover {
-  background: #f1f3f5;
-  color: #1c7ed6;
+  background: var(--button-hover-bg, #f1f3f5);
+  color: var(--color-primary, #1c7ed6);
 }
 
 .component-panel-toggle svg {
@@ -874,6 +874,17 @@
   scrollbar-color: rgba(73, 80, 87, 0.72) rgba(134, 142, 150, 0.2);
 }
 
+/*
+ * TipTap / text-box DOM overlays sit outside <canvas>, so they miss Excalidraw's
+ * THEME_FILTER. Mirror it in dark product theme (same values as constants.THEME_FILTER
+ * / native textarea.excalidraw-wysiwyg) so stroke + fill match view mode and a
+ * transparent shape does not pick up the stored white viewBackgroundColor.
+ */
+.excalidraw-wrapper[data-product-theme='dark'] .textbox-scroll-view,
+.excalidraw-wrapper[data-product-theme='dark'] .textbox-rich-editor {
+  filter: invert(93%) hue-rotate(180deg);
+}
+
 .textbox-rich-editor::-webkit-scrollbar {
   width: 8px;
 }
@@ -958,17 +969,17 @@
   margin: 0;
   padding: 0;
   border-radius: 50%;
-  border: 2px solid #6965db;
+  border: 2px solid var(--color-primary, var(--mdpre-accent, var(--vscode-focusBorder, #0969da)));
   background: #ffffff;
   box-sizing: border-box;
   transform: translate(-50%, -50%);
   pointer-events: auto;
   cursor: crosshair;
-  box-shadow: 0 0 0 1px rgba(105, 101, 219, 0.2);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary, #0969da) 20%, transparent);
 }
 
 .connection-ports__dot:hover {
-  background: #6965db;
+  background: var(--color-primary, var(--mdpre-accent, var(--vscode-focusBorder, #0969da)));
   transform: translate(-50%, -50%) scale(1.15);
 }
 
@@ -1070,26 +1081,47 @@
 
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar-container {
-  /* Same centering as GenAI/excalidraw; fixed is pane-local via wrapper transform. */
+  /* Left vertical rail: vertically centered; scroll when taller than the pane. */
   position: fixed !important;
-  left: 10px !important;
+  left: 8px !important;
   top: 50% !important;
   right: auto !important;
   bottom: auto !important;
   transform: translateY(-50%) !important;
   z-index: 30 !important;
-  width: max-content !important;
+  width: auto !important;
   max-width: none !important;
   height: auto !important;
-  max-height: calc(100% - 24px) !important;
+  max-height: calc(100% - 56px) !important;
   min-height: 0 !important;
-  overflow-x: visible;
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
   display: block !important;
 }
 
-/* Stack.Row on App-toolbar-container uses display:grid; force content sizing for the rail.
- * Do not set min-height:max-content — that defeats max-height and recenters off-screen. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar-container:hover {
+  scrollbar-color: var(--file-viewer-muted, var(--color-gray-40, #adb5bd)) transparent;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar-container::-webkit-scrollbar {
+  width: 4px;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar-container::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 2px;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar-container:hover::-webkit-scrollbar-thumb {
+  background: var(--file-viewer-muted, var(--color-gray-40, #adb5bd));
+}
+
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar-container.Stack,
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
@@ -1101,36 +1133,10 @@
   grid-auto-rows: unset !important;
   height: auto !important;
   min-height: 0 !important;
-  max-height: calc(100% - 24px) !important;
+  /* Keep the rail max-height so a tall tool stack scrolls instead of overflowing. */
+  max-height: calc(100% - 56px) !important;
 }
 
-
-.left-toolbar-toggle-host {
-  position: absolute;
-  z-index: 100;
-  display: flex;
-  pointer-events: auto;
-}
-
-.left-toolbar-toggle {
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: none;
-  border-radius: var(--border-radius-lg, 8px);
-  background: transparent;
-  color: var(--text-primary-color, #1b1b1f);
-  box-shadow: none;
-  cursor: pointer;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    color 120ms ease,
-    background-color 120ms ease,
-    box-shadow 120ms ease;
-}
 
 .excalidraw .native-toolbar-control {
   width: 2.25rem;
@@ -1138,68 +1144,33 @@
   flex: 0 0 2.25rem;
 }
 
-.left-toolbar-toggle__icon {
-  width: 20px;
-  height: 20px;
-}
-
-.left-toolbar-toggle:hover,
-.left-toolbar-toggle:focus-visible {
-  background: var(--button-hover-bg, rgba(0, 0, 0, 0.06));
-}
-
-.left-toolbar-toggle:active {
-  background: var(--button-hover-bg, rgba(0, 0, 0, 0.1));
-}
-
-.left-toolbar-toggle--collapse {
-  color: var(--text-primary-color, #1b1b1f);
-  background: transparent;
-  box-shadow: none;
-}
-
-.left-toolbar-toggle--expand {
-  color: var(--color-primary, #6965db);
-  background: transparent;
-  box-shadow: none;
-}
-
-.excalidraw-wrapper.layout-custom .layer-ui__main-menu {
-  position: relative;
-}
-
-/* Put the canvas menu at the upper-left edge in the desktop rail layout. */
+/* Former MainMenu items as icons at the top of the left rail. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
-  .layer-ui__main-menu {
-  position: fixed !important;
-  top: 10px !important;
-  left: 10px !important;
-  right: auto !important;
-  z-index: 60 !important;
+  .App-toolbar
+  .App-toolbar__menu-actions {
+  display: inline-flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 2px !important;
+  flex: 0 0 auto;
 }
 
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
-  .layer-ui__main-menu
-  .main-menu-trigger
-  + .dropdown-menu {
-  left: 0;
-  right: auto;
-  z-index: 60 !important;
+  .App-toolbar
+  .App-toolbar__menu-action.ToolIcon {
+  flex: 0 0 auto !important;
 }
 
-/* Keep the menu panel above the top-right button row and expand it leftward. */
-.excalidraw-wrapper.layout-custom
-  .layer-ui__wrapper__top-right
-  .layer-ui__main-menu
-  .main-menu-trigger
-  + .dropdown-menu {
-  right: 0;
-  left: auto;
-  z-index: 60 !important;
+/* Hamburger menu is expanded into icons; keep tunnel content off-screen. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .layer-ui__main-menu,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar__main-menu,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .main-menu-trigger {
+  display: none !important;
 }
 
-/* Must beat the Stack display:block rules above (5 classes) or the rail
- * stays visible while the edge-expand tab also shows — the hide bug. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail.left-toolbar-collapsed
   .App-toolbar-container,
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail.left-toolbar-collapsed
@@ -1213,38 +1184,7 @@
   pointer-events: none !important;
 }
 
-.left-toolbar-edge-expand {
-  /* Pane-local fixed (wrapper transform) — same as GenAI edge tab. */
-  position: fixed;
-  left: 0;
-  top: 50%;
-  z-index: 40;
-  display: inline-flex;
-  width: 14px;
-  height: 52px;
-  padding: 0;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--color-primary, #6965db);
-  border-left: 0;
-  border-radius: 0 8px 8px 0;
-  background: var(--island-bg-color, #ffffff);
-  color: var(--color-primary, #6965db);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
-  cursor: pointer;
-  transform: translateY(-50%);
-}
-
-.left-toolbar-edge-expand:hover {
-  background: var(--color-primary-light, #e3e2fe);
-}
-
-.left-toolbar-edge-expand svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* Tools Stack → Excalidraw's own vertical Stack mechanics (CSS grid row flow). */
+/* Left rail: stack Excalidraw tool icons in a single vertical column. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar
   > .Stack_horizontal,
@@ -1254,14 +1194,11 @@
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar
   .App-toolbar-content {
-  display: grid !important;
-  grid-template-columns: max-content !important;
-  grid-template-rows: none !important;
-  grid-auto-flow: row !important;
-  grid-auto-rows: min-content !important;
-  grid-auto-columns: unset !important;
-  justify-items: center !important;
-  align-content: start !important;
+  display: flex !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
   gap: 2px !important;
   width: max-content !important;
   max-width: none !important;
@@ -1283,16 +1220,12 @@
 
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar__divider {
-  width: 1.5rem !important;
+  width: 1.25rem !important;
   height: 1px !important;
-  margin: 0.3rem 0 !important;
+  margin: 0.35rem 0 !important;
   align-self: center !important;
-  justify-self: center !important;
 }
 
-/* Anchor the extra-tools menu to its trigger. The desktop rail is a
-   vertical CSS grid, so the original absolute menu was positioned below the
-   full toolbar and could fall outside the viewport. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar__extra-tools-menu {
   position: relative;
@@ -1303,73 +1236,155 @@
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar__extra-tools-dropdown {
   top: 0;
+  left: calc(100% + 0.35rem);
   right: auto;
-  left: calc(100% + 0.375rem);
   margin-top: 0;
   z-index: 100 !important;
 }
 
-/* HintViewer above toolbar can stay hidden to save vertical space. */
+/* Left rail collapse (bottom of island) — same language as props-panel-collapse. */
+.left-toolbar-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 100%;
+  min-width: 2.25rem;
+  height: 1.75rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  border: 1px solid var(--file-viewer-toolbar-border, var(--default-border-color, rgba(0, 0, 0, 0.12)));
+  border-bottom: none;
+  border-radius: 0 0 var(--border-radius-lg, 0.5rem) var(--border-radius-lg, 0.5rem);
+  background: var(--file-viewer-toolbar-bg, var(--color-surface-low, var(--island-bg-color, #ffffff)));
+  color: var(--file-viewer-button-color, var(--text-primary-color, #1b1b1f));
+  box-shadow: none;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.left-toolbar-collapse:hover {
+  background: var(--file-viewer-button-hover-bg, var(--button-hover-bg, rgba(0, 0, 0, 0.06)));
+}
+
+.left-toolbar-collapse svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Left rail expand tab — mirror of props-panel-expand on the opposite edge. */
+.left-toolbar-expand {
+  position: fixed;
+  left: 0;
+  top: 50%;
+  z-index: 50;
+  display: inline-flex;
+  width: 14px;
+  height: 52px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--file-viewer-toolbar-border, var(--color-primary, #6965db));
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  background: var(--file-viewer-toolbar-bg, var(--island-bg-color, #ffffff));
+  color: var(--file-viewer-button-color, var(--color-primary, #6965db));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+  transform: translateY(-50%);
+  pointer-events: auto;
+}
+
+.left-toolbar-expand:hover {
+  background: var(--file-viewer-button-hover-bg, var(--color-primary-light, #e3e2fe));
+}
+
+.left-toolbar-expand svg {
+  width: 16px;
+  height: 16px;
+}
+
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-toolbar
   .HintViewer {
   display: none !important;
 }
 
-/* Properties / selected-shape actions → right side.
-   Leave bottom clearance so zoom/undo stay in the lower-right corner. */
+/* Properties panel: flush to the right edge, vertically centered (mirror left rail).
+ * Use fixed (against the transformed wrapper) so we escape FixedSideContainer’s
+ * editor-container-padding inset — absolute right:0 was still inset ~1rem. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail .App-menu__left {
-  position: absolute !important;
+  position: fixed !important;
   left: auto !important;
-  right: 10px !important;
-  top: 72px !important;
+  right: 0 !important;
+  top: 50% !important;
   bottom: auto !important;
+  transform: translateY(-50%) !important;
   z-index: 28 !important;
   display: flex !important;
   flex-direction: column !important;
   width: 12.5rem !important;
-  height: calc(100% - 136px) !important;
-  max-height: calc(100% - 136px) !important;
+  height: auto !important;
+  max-height: calc(100% - 56px) !important;
   box-sizing: border-box;
-  /* Keep horizontal inset so labels/swatches aren't clipped by the Island edge. */
-  padding: 0.75rem 0.75rem 0 !important;
+  /* No right padding — vertical scrollbar sits on the border edge. */
+  padding: 0.75rem 0 0 0.75rem !important;
   overflow: hidden !important;
   pointer-events: auto !important;
+  /* Square the edge that kisses the pane boundary. */
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
 }
 
-/* Scroll property fields; keep footer collapse pinned to panel bottom. */
+/* Scroll property fields; keep footer collapse pinned to panel bottom.
+   Scrollbar only appears while the pointer is over the panel. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-menu__left
   > .panelColumn {
   flex: 1 1 auto;
   min-height: 0;
-  /* Left: room for color-picker outlines. Right: keep content clear of scrollbar. */
-  padding: 2px 10px 0.5rem 2px;
+  /* Left: color-picker outlines. Right: content inset; scrollbar overlays the edge. */
+  padding: 2px 6px 0.5rem 2px;
   box-sizing: border-box;
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: auto;
   scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu__left
+  > .panelColumn:hover {
   scrollbar-color: var(--color-gray-40, #adb5bd) transparent;
 }
 
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-menu__left
   > .panelColumn::-webkit-scrollbar {
-  width: 6px;
+  width: 4px;
 }
 
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-menu__left
   > .panelColumn::-webkit-scrollbar-track {
   background: transparent;
+  margin: 0;
 }
 
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .App-menu__left
   > .panelColumn::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 2px;
+  border: 0;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu__left
+  > .panelColumn:hover::-webkit-scrollbar-thumb {
   background: var(--color-gray-40, #adb5bd);
-  border-radius: 999px;
 }
 
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
@@ -1379,8 +1394,8 @@
   display: flex;
   flex-direction: column;
   margin-top: auto;
-  /* Bleed to Island bottom/side edges so collapse sits on the border. */
-  margin-right: -0.75rem;
+  /* Bleed to Island bottom/left; right already flush (no Island right pad). */
+  margin-right: 0;
   margin-left: -0.75rem;
   margin-bottom: 0;
 }
@@ -1468,7 +1483,7 @@
 }
 
 .props-panel-expand:hover {
-  background: var(--color-primary-light, #e3e2fe);
+  background: var(--file-viewer-button-hover-bg, var(--color-primary-light, #e3e2fe));
 }
 
 .props-panel-collapse svg,
@@ -1477,25 +1492,30 @@
   height: 16px;
 }
 
+/* Collapse tab: fixed to the wrapper’s right edge (same math as left-toolbar-expand). */
 .props-panel-expand {
-  position: absolute;
+  position: fixed;
   right: 0;
   top: 50%;
-  z-index: 40;
+  z-index: 50;
   display: inline-flex;
   width: 14px;
   height: 52px;
+  margin: 0;
   padding: 0;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--color-primary, #6965db);
+  border: 1px solid var(--file-viewer-toolbar-border, var(--color-primary, #0969da));
   border-right: 0;
   border-radius: 8px 0 0 8px;
-  background: var(--island-bg-color, #ffffff);
-  color: var(--color-primary, #6965db);
+  background: var(--file-viewer-toolbar-bg, var(--island-bg-color, #ffffff));
+  color: var(--file-viewer-button-color, var(--color-primary, #0969da));
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
   cursor: pointer;
   transform: translateY(-50%);
+  pointer-events: auto;
+  opacity: 1;
+  visibility: visible;
 }
 
 .props-panel-expand svg {
@@ -1503,9 +1523,16 @@
   height: 16px;
 }
 
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail.props-panel-collapsed
+  .props-panel-expand {
+  display: inline-flex !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
 /* Leave space so right-side table panels don't collide with props panel. */
 .excalidraw-wrapper.props-panel-expanded .table-side-panels {
-  margin-right: calc(12.5rem + 12px);
+  margin-right: 12.5rem;
 }
 
 .container-membership-info {
@@ -1653,7 +1680,10 @@
   font-size: 12px;
   cursor: pointer;
 }
-.textbox-rich-toolbar__button.is-active { background: #e7e5ff; border-color: #6c63ff; }
+.textbox-rich-toolbar__button.is-active {
+  background: var(--color-surface-primary-container, color-mix(in srgb, var(--color-primary, #0969da) 18%, transparent));
+  border-color: var(--color-primary, var(--mdpre-accent, var(--vscode-focusBorder, #0969da)));
+}
 .textbox-rich-toolbar__color {
   width: 16px;
   height: 16px;
@@ -1664,16 +1694,6 @@
 }
 .textbox-rich-editor-shell > .textbox-rich-editor { padding-top: 1px; }
 
-/* The left-top canvas menu must expand into the canvas, never back toward the
-   host sidebar. This override follows the legacy top-right positioning rule. */
-.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
-  .layer-ui__wrapper__top-right
-  .layer-ui__main-menu
-  .main-menu-trigger
-  + .dropdown-menu {
-  left: 0 !important;
-  right: auto !important;
-}
 
 /* Extra-tools content is positioned beside the vertical rail. It must not be
    clipped by the rail's scroll container when opened. */
@@ -1697,26 +1717,467 @@
   margin: 0 !important;
 }
 
-/* Zoom stays pinned to the lower-right canvas corner (native island size). */
+/* Zoom lives in the shared preview status bar (PDF/DOCX style); hide the island. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
-  .layer-ui__wrapper__footer-left {
-  position: fixed !important;
-  right: 0 !important;
-  bottom: 0 !important;
-  left: auto !important;
-  z-index: 30 !important;
-  margin: 0 !important;
+  .layer-ui__wrapper__footer-left,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .zoom-actions {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
-/* Undo/redo stay pinned to the absolute lower-left corner.
-   Never shift them when the left toolbar opens. */
+/* Undo/redo live in the top App-toolbar; hide the footer twin. */
 .excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
   .layer-ui__wrapper__footer-undo-redo {
-  position: fixed !important;
-  left: 0 !important;
-  right: auto !important;
-  bottom: 0 !important;
-  z-index: 30 !important;
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Undo/redo: same flat ToolIcon look as the shape tools above (no nested island). */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .undo-redo-buttons.App-toolbar__undo-redo,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .App-toolbar__undo-redo {
+  display: inline-flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 2px !important;
+  flex: 0 0 auto;
   margin: 0 !important;
-  pointer-events: var(--ui-pointerEvents, auto) !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .App-toolbar__undo-redo
+  .undo-button-container,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .App-toolbar__undo-redo
+  .redo-button-container {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .App-toolbar__undo-redo
+  button,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .App-toolbar__undo-redo
+  .ToolIcon__icon {
+  width: 2.25rem !important;
+  height: 2.25rem !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: var(--border-radius-lg, 0.5rem) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--file-viewer-button-color, var(--icon-fill-color, var(--text-primary-color))) !important;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .App-toolbar__undo-redo
+  button:hover,
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .App-toolbar__undo-redo
+  button:hover .ToolIcon__icon {
+  background: var(--file-viewer-button-hover-bg, var(--button-hover-bg)) !important;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-toolbar
+  .App-toolbar__undo-redo
+  svg {
+  width: 1.25rem !important;
+  height: 1.25rem !important;
+  color: inherit !important;
+}
+
+/*
+ * Product theme sync: every toolbar / island / shape-tool icon follows EasyView
+ * light / gray / dark. Canvas fill is set in App via viewBackgroundColor; dark
+ * mode still relies on Excalidraw THEME_FILTER for scene stroke inversion.
+ */
+.excalidraw-wrapper[data-product-theme='light'] .excalidraw {
+  --default-bg-color: #ffffff;
+  --island-bg-color: #ffffff;
+  --popup-bg-color: #ffffff;
+  --popup-secondary-bg-color: #f5f6f8;
+  --sidebar-bg-color: #ffffff;
+  --input-bg-color: #ffffff;
+  --input-hover-bg-color: #f5f6f8;
+  --input-border-color: #d0d7de;
+  --input-label-color: #656d76;
+  --button-hover-bg: rgba(0, 0, 0, 0.06);
+  --button-active-bg: rgba(0, 0, 0, 0.08);
+  --button-gray-1: #eaeef2;
+  --button-gray-2: #d0d7de;
+  --button-gray-3: #afb8c1;
+  --default-border-color: #e0e0e0;
+  --text-primary-color: #1f2328;
+  --icon-fill-color: #1f2328;
+  --color-on-surface: #1f2328;
+  --popup-text-color: #1f2328;
+  --keybinding-color: #8c959f;
+  --color-gray-40: #adb5bd;
+  --color-surface-lowest: #ffffff;
+  --color-surface-low: #f5f6f8;
+  --color-surface-mid: #eef0f3;
+  --color-surface-high: #e8ebf0;
+  --color-surface-primary-container: #e0dfff;
+  --color-on-primary-container: #030064;
+  --color-primary: #6965db;
+  --color-primary-light: #e3e2fe;
+  --color-border-outline: #767680;
+  --color-border-outline-variant: #c5c5d0;
+  --scrollbar-thumb: #c5c5d0;
+  --scrollbar-thumb-hover: #afb8c1;
+}
+
+.excalidraw-wrapper[data-product-theme='gray'] .excalidraw {
+  --default-bg-color: #b0b6c0;
+  --island-bg-color: #c8ced8;
+  --popup-bg-color: #c8ced8;
+  --popup-secondary-bg-color: #b0b6c0;
+  --sidebar-bg-color: #c8ced8;
+  --input-bg-color: #c8ced8;
+  --input-hover-bg-color: #b8bec8;
+  --input-border-color: #9aa3b0;
+  --input-label-color: #3a3f48;
+  --button-hover-bg: rgba(0, 0, 0, 0.08);
+  --button-active-bg: rgba(0, 0, 0, 0.12);
+  --button-gray-1: #b8bec8;
+  --button-gray-2: #9aa3b0;
+  --button-gray-3: #7a8492;
+  --default-border-color: #9aa3b0;
+  --text-primary-color: #050608;
+  --icon-fill-color: #050608;
+  --color-on-surface: #050608;
+  --popup-text-color: #050608;
+  --keybinding-color: #5a6270;
+  --color-gray-40: #6b7380;
+  --color-surface-lowest: #c8ced8;
+  --color-surface-low: #b0b6c0;
+  --color-surface-mid: #a4abb6;
+  --color-surface-high: #9aa3b0;
+  --color-surface-primary-container: #d5daf7;
+  --color-on-primary-container: #1a1f6b;
+  --color-primary: #4c5fd7;
+  --color-primary-darker: #3f50c2;
+  --color-primary-light: #d5daf7;
+  --color-primary-hover: #3f50c2;
+  --color-border-outline: #6b7380;
+  --color-border-outline-variant: #9aa3b0;
+  --scrollbar-thumb: #7a8492;
+  --scrollbar-thumb-hover: #6b7380;
+}
+
+.excalidraw-wrapper[data-product-theme='dark'] .excalidraw {
+  --default-bg-color: #1e1e1e;
+  --island-bg-color: #2d2d2d;
+  --popup-bg-color: #2d2d2d;
+  --popup-secondary-bg-color: #252526;
+  --sidebar-bg-color: #2d2d2d;
+  --input-bg-color: #1e1e1e;
+  --input-hover-bg-color: #2a2a2a;
+  --input-border-color: #3c3c3c;
+  --input-label-color: #a0a0a0;
+  --button-hover-bg: rgba(255, 255, 255, 0.08);
+  --button-active-bg: rgba(255, 255, 255, 0.12);
+  --button-gray-1: #3c3c3c;
+  --button-gray-2: #2d2d2d;
+  --button-gray-3: #252526;
+  --default-border-color: #3c3c3c;
+  --text-primary-color: #d4d4d4;
+  --icon-fill-color: #d4d4d4;
+  --color-on-surface: #d4d4d4;
+  --popup-text-color: #d4d4d4;
+  --keybinding-color: #8a8a8a;
+  --color-gray-40: #6e6e6e;
+  --color-surface-lowest: #1e1e1e;
+  --color-surface-low: #252526;
+  --color-surface-mid: #2d2d2d;
+  --color-surface-high: #3c3c3c;
+  --color-surface-primary-container: #3a3870;
+  --color-on-primary-container: #e0dfff;
+  --color-primary: #8b87f0;
+  --color-primary-darker: #9b97f5;
+  --color-primary-light: #3a3870;
+  --color-primary-hover: #9b97f5;
+  --color-border-outline: #6e6e6e;
+  --color-border-outline-variant: #3c3c3c;
+  --scrollbar-thumb: #4a4a4a;
+  --scrollbar-thumb-hover: #5a5a5a;
+}
+
+/* Toolbar / menu / footer / custom overlay chrome track product text/icon color. */
+/* Prefer EasyView global theme tokens (set on preview-excalidraw-editor via viewerVars). */
+.excalidraw-wrapper[data-product-theme] .excalidraw {
+  --island-bg-color: var(--file-viewer-toolbar-bg, var(--island-bg-color));
+  --popup-bg-color: var(--file-viewer-toolbar-bg, var(--popup-bg-color));
+  --default-border-color: var(--file-viewer-toolbar-border, var(--default-border-color));
+  --text-primary-color: var(--file-viewer-button-color, var(--text-primary-color));
+  --icon-fill-color: var(--file-viewer-button-color, var(--icon-fill-color));
+  --color-on-surface: var(--file-viewer-button-color, var(--color-on-surface));
+  --button-hover-bg: var(--file-viewer-button-hover-bg, var(--button-hover-bg));
+  --color-surface-low: var(--file-viewer-toolbar-bg, var(--color-surface-low));
+  --color-gray-40: var(--file-viewer-muted, var(--color-gray-40));
+
+  /* Active tools, props chips, and canvas selection follow EasyView accent. */
+  --easyview-excal-accent: var(--mdpre-accent, var(--vscode-focusBorder, #0969da));
+  --easyview-excal-accent-soft: var(
+    --mdpre-accent-soft,
+    color-mix(in srgb, var(--easyview-excal-accent) 18%, transparent)
+  );
+  --color-primary: var(--easyview-excal-accent);
+  --color-primary-darker: var(--easyview-excal-accent);
+  --color-primary-darkest: var(--easyview-excal-accent);
+  --color-primary-hover: var(--easyview-excal-accent);
+  --color-primary-light: var(--easyview-excal-accent-soft);
+  --color-primary-light-darker: color-mix(in srgb, var(--easyview-excal-accent) 28%, transparent);
+  --color-selection: var(--easyview-excal-accent);
+  --color-surface-primary-container: var(--easyview-excal-accent-soft);
+  --color-on-primary-container: var(--easyview-excal-accent);
+  --color-brand-hover: var(--easyview-excal-accent);
+  --color-brand-active: var(--easyview-excal-accent);
+  --button-selected-bg: var(--easyview-excal-accent-soft);
+  --button-selected-border: var(--easyview-excal-accent-soft);
+  --button-selected-hover-bg: color-mix(in srgb, var(--easyview-excal-accent) 26%, transparent);
+}
+
+.excalidraw-wrapper[data-product-theme] .App-toolbar .ToolIcon,
+.excalidraw-wrapper[data-product-theme] .App-toolbar .ToolIcon__icon,
+.excalidraw-wrapper[data-product-theme] .App-toolbar .ToolIcon__keybinding,
+.excalidraw-wrapper[data-product-theme] .dropdown-menu,
+.excalidraw-wrapper[data-product-theme] .main-menu-trigger,
+.excalidraw-wrapper[data-product-theme] .left-toolbar-collapse,
+.excalidraw-wrapper[data-product-theme] .left-toolbar-expand,
+.excalidraw-wrapper[data-product-theme] .props-panel-collapse,
+.excalidraw-wrapper[data-product-theme] .props-panel-expand,
+.excalidraw-wrapper[data-product-theme] .layer-ui__wrapper__footer,
+.excalidraw-wrapper[data-product-theme] .App-menu__left,
+.excalidraw-wrapper[data-product-theme] .panelColumn,
+.excalidraw-wrapper[data-product-theme] .component-panel-toggle,
+.excalidraw-wrapper[data-product-theme] .table-actions-bar,
+.excalidraw-wrapper[data-product-theme] .IconPicker,
+.excalidraw-wrapper[data-product-theme] .buttonList {
+  color: var(--file-viewer-button-color, var(--text-primary-color));
+}
+
+.excalidraw-wrapper[data-product-theme] .App-toolbar.Island,
+.excalidraw-wrapper[data-product-theme] .App-menu__left.Island,
+.excalidraw-wrapper[data-product-theme] .dropdown-menu,
+.excalidraw-wrapper[data-product-theme] .layer-ui__wrapper__footer .Island,
+.excalidraw-wrapper[data-product-theme] .table-actions-bar,
+.excalidraw-wrapper[data-product-theme] .table-header-panel,
+.excalidraw-wrapper[data-product-theme] .component-info-panel,
+.excalidraw-wrapper[data-product-theme] .component-group-name-panel,
+.excalidraw-wrapper[data-product-theme] .props-panel-expand,
+.excalidraw-wrapper[data-product-theme] .props-panel-collapse,
+.excalidraw-wrapper[data-product-theme] .left-toolbar-expand,
+.excalidraw-wrapper[data-product-theme] .left-toolbar-collapse {
+  background: var(--file-viewer-toolbar-bg, var(--island-bg-color)) !important;
+  color: var(--file-viewer-button-color, var(--text-primary-color));
+  border-color: var(--file-viewer-toolbar-border, var(--default-border-color));
+}
+
+.excalidraw-wrapper[data-product-theme] .left-toolbar-expand,
+.excalidraw-wrapper[data-product-theme] .props-panel-expand {
+  color: var(--file-viewer-button-color, var(--color-primary, #6965db));
+  border-color: var(--file-viewer-toolbar-border, var(--color-primary, #6965db));
+}
+
+.excalidraw-wrapper[data-product-theme] .App-toolbar .ToolIcon:hover,
+.excalidraw-wrapper[data-product-theme] .App-toolbar .ToolIcon:hover .ToolIcon__icon {
+  background: var(--file-viewer-button-hover-bg, var(--button-hover-bg)) !important;
+}
+
+/* Active / selected tool chips use EasyView accent (not Excalidraw lavender). */
+.excalidraw-wrapper[data-product-theme] .App-toolbar .active,
+.excalidraw-wrapper[data-product-theme] .ToolIcon__icon.active,
+.excalidraw-wrapper[data-product-theme] .App-toolbar .ToolIcon_type_radio:checked + .ToolIcon__icon,
+.excalidraw-wrapper[data-product-theme] .buttonList label.active,
+.excalidraw-wrapper[data-product-theme] .IconPicker__item.active {
+  background: var(--color-surface-primary-container) !important;
+  color: var(--color-on-primary-container) !important;
+  border-color: var(--button-selected-border, var(--color-surface-primary-container)) !important;
+}
+
+.excalidraw-wrapper[data-product-theme] .App-toolbar .ToolIcon_type_radio:checked + .ToolIcon__icon svg,
+.excalidraw-wrapper[data-product-theme] .buttonList label.active svg,
+.excalidraw-wrapper[data-product-theme] .IconPicker__item.active svg {
+  color: var(--color-on-primary-container) !important;
+}
+
+/* Props panel scrollbar: theme token color, still hover-only. */
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu__left
+  > .panelColumn:hover {
+  scrollbar-color: var(--color-gray-40, #adb5bd) transparent;
+}
+
+.excalidraw-wrapper.layout-custom.layout-custom--desktop-rail
+  .App-menu__left
+  > .panelColumn:hover::-webkit-scrollbar-thumb {
+  background: var(--color-gray-40, #adb5bd);
+}
+
+/* Search sidebar → Markdown-style floating find panel (top-right card). */
+.excalidraw-wrapper.layout-custom .default-sidebar:has(.layer-ui__search) {
+  top: 12px !important;
+  right: 16px !important;
+  bottom: auto !important;
+  left: auto !important;
+  width: max-content !important;
+  max-width: calc(100% - 32px) !important;
+  height: auto !important;
+  max-height: calc(100% - 24px) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border-radius: 12px !important;
+  border: 1px solid var(--file-viewer-toolbar-border, var(--vscode-editorWidget-border, #454545)) !important;
+  border-left: 1px solid var(--file-viewer-toolbar-border, var(--vscode-editorWidget-border, #454545)) !important;
+  background: var(--file-viewer-toolbar-bg, var(--vscode-editorWidget-background, var(--island-bg-color, #fff))) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28) !important;
+  z-index: 60 !important;
+}
+
+.excalidraw-wrapper.layout-custom .default-sidebar:has(.layer-ui__search) .sidebar__header,
+.excalidraw-wrapper.layout-custom .default-sidebar:has(.layer-ui__search) .sidebar-triggers {
+  display: none !important;
+}
+
+/*
+ * Dialogs portal under .excalidraw (.excalidraw-modal-container). Re-apply
+ * EasyView chrome / accent so Save / Export match the product (not lavender),
+ * and force an opaque panel surface per light / gray / dark.
+ */
+.excalidraw.excalidraw-modal-container {
+  --easyview-excal-accent: var(--mdpre-accent, var(--vscode-focusBorder, #0969da));
+  --easyview-excal-accent-soft: var(
+    --mdpre-accent-soft,
+    color-mix(in srgb, var(--easyview-excal-accent) 18%, transparent)
+  );
+  --easyview-modal-surface: var(
+    --file-viewer-toolbar-bg,
+    var(--easyview-preview-panel-bg, var(--vscode-editorWidget-background, #ffffff))
+  );
+  --color-primary: var(--easyview-excal-accent);
+  --color-primary-darker: var(--easyview-excal-accent);
+  --color-primary-darkest: var(--easyview-excal-accent);
+  --color-primary-hover: var(--easyview-excal-accent);
+  --color-primary-light: var(--easyview-excal-accent-soft);
+  --color-brand-hover: var(--easyview-excal-accent);
+  --color-brand-active: var(--easyview-excal-accent);
+  --color-promo: var(--easyview-excal-accent);
+  --island-bg-color: var(--easyview-modal-surface);
+  --popup-bg-color: var(--easyview-modal-surface);
+  --default-bg-color: var(--file-viewer-bg, var(--vscode-editor-background, #ffffff));
+  --dialog-border-color: var(--file-viewer-toolbar-border, var(--vscode-panel-border, #d0d7de));
+  --default-border-color: var(--dialog-border-color);
+  --text-primary-color: var(--file-viewer-button-color, var(--vscode-editor-foreground, #1f2328));
+  --icon-fill-color: var(--text-primary-color);
+  --color-on-surface: var(--text-primary-color);
+  --button-hover-bg: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.12)));
+  --color-surface-low: var(--easyview-modal-surface);
+  --color-surface-high: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground, #eef2f6));
+  --color-surface-lowest: var(--file-viewer-bg, var(--vscode-editor-background, #ffffff));
+  --color-gray-40: var(--file-viewer-muted, var(--vscode-descriptionForeground, #8c959f));
+  --input-bg-color: var(--file-viewer-input-bg, var(--vscode-input-background, #ffffff));
+  --input-border-color: var(--dialog-border-color);
+  --RadioGroup-background: var(--easyview-modal-surface);
+  --RadioGroup-border: var(--dialog-border-color);
+  --RadioGroup-choice-color-off: var(--text-primary-color);
+  --RadioGroup-choice-color-off-hover: var(--easyview-excal-accent);
+  --RadioGroup-choice-background-off: transparent;
+  --RadioGroup-choice-background-off-active: var(--button-hover-bg);
+  --RadioGroup-choice-color-on: #ffffff;
+  --RadioGroup-choice-background-on: var(--easyview-excal-accent);
+  --RadioGroup-choice-background-on-hover: var(--easyview-excal-accent);
+  --RadioGroup-choice-background-on-active: var(--easyview-excal-accent);
+  --ImageExportModal-preview-border: var(--dialog-border-color);
+}
+
+.excalidraw.excalidraw-modal-container[data-product-theme='light'],
+.excalidraw-wrapper[data-product-theme='light'] .excalidraw.excalidraw-modal-container {
+  --easyview-modal-surface: var(--file-viewer-toolbar-bg, var(--easyview-preview-panel-bg, #ffffff));
+}
+
+.excalidraw.excalidraw-modal-container[data-product-theme='gray'],
+.excalidraw-wrapper[data-product-theme='gray'] .excalidraw.excalidraw-modal-container {
+  --easyview-modal-surface: var(--file-viewer-toolbar-bg, var(--easyview-preview-panel-bg, #c8ced8));
+}
+
+.excalidraw.excalidraw-modal-container[data-product-theme='dark'],
+.excalidraw-wrapper[data-product-theme='dark'] .excalidraw.excalidraw-modal-container {
+  --easyview-modal-surface: var(--file-viewer-toolbar-bg, var(--easyview-preview-panel-bg, #2d2d2d));
+}
+
+.excalidraw.excalidraw-modal-container .Modal__background {
+  background-color: rgba(0, 0, 0, 0.45);
+}
+
+.excalidraw.excalidraw-modal-container .Modal__content,
+.excalidraw.excalidraw-modal-container .Modal__content .Island {
+  background: var(--easyview-modal-surface) !important;
+  background-color: var(--easyview-modal-surface) !important;
+  color: var(--text-primary-color);
+}
+
+.excalidraw.excalidraw-modal-container .Modal__content {
+  border-color: var(--dialog-border-color);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  opacity: 1;
+}
+
+.excalidraw.excalidraw-modal-container .Dialog__title,
+.excalidraw.excalidraw-modal-container .ImageExportModal h3,
+.excalidraw.excalidraw-modal-container .ExportDialog h2,
+.excalidraw.excalidraw-modal-container .Card h2 {
+  color: var(--text-primary-color);
+}
+
+.excalidraw.excalidraw-modal-container .Card-details {
+  color: var(--color-gray-40, var(--text-primary-color));
+}
+
+.excalidraw.excalidraw-modal-container .RadioGroup__choice:not(.active) {
+  opacity: 1;
+  color: var(--text-primary-color);
+  border: 0;
+}
+
+.excalidraw.excalidraw-modal-container .ImageExportModal__settings__setting__label {
+  color: var(--text-primary-color);
+}
+
+.excalidraw.excalidraw-modal-container .ExcButton--color-primary.ExcButton--variant-filled {
+  --back-color: var(--easyview-excal-accent);
+  --text-color: #ffffff;
+}
+
+.excalidraw.excalidraw-modal-container .Card {
+  --card-color: var(--easyview-excal-accent);
+  --card-color-darker: var(--easyview-excal-accent);
+  --card-color-darkest: var(--easyview-excal-accent);
 }

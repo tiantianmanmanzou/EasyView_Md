@@ -106,6 +106,8 @@ async function startEditor(): Promise<void> {
   editor = createEasyViewEditor({
     host: transport,
     initialMessage,
+    // Tab title already shows the name — give the header row to a centered toolbar.
+    toolbarOnly: true,
     hostActions: {
       openSourceDocument(request) {
         vscodeApi.postMessage({ type: 'vscode.openSourceDocument', request });

@@ -1004,7 +1004,11 @@ export function UniversalFilePreview({ descriptor, loadingLabel = tPreview('comm
     'data-preview-theme': themeMode,
     'data-preview-chrome': 'document',
     'data-two-page': spread ? 'on' : undefined,
-    style: viewerVars,
+    style: {
+      height: '100%',
+      minHeight: 0,
+      ...viewerVars,
+    } as React.CSSProperties,
   },
     h(Viewer as React.ComponentType<FileViewerProps & { ref?: React.Ref<FileViewerHandle | null> }>, {
       ref: viewerRef,

@@ -113,12 +113,27 @@ const InteractiveCanvas = (props: InteractiveCanvasProps) => {
       remotePointerButton.set(socketId, user.button);
     });
 
-    const selectionColor =
-      (props.containerRef?.current &&
-        getComputedStyle(props.containerRef.current).getPropertyValue(
-          "--color-selection",
-        )) ||
-      "#6965db";
+    // Resolve through a probe so nested var(--mdpre-accent / focusBorder) become
+    // a canvas-usable rgb()/hex (getPropertyValue alone may leave var() unresolved).
+    const selectionColor = (() => {
+      const el = props.containerRef?.current;
+      if (!el) {
+        return "#0969da";
+      }
+      const raw = getComputedStyle(el).getPropertyValue("--color-selection").trim();
+      if (!raw) {
+        return "#0969da";
+      }
+      if (!raw.includes("var(")) {
+        return raw;
+      }
+      const probe = document.createElement("span");
+      probe.style.color = raw;
+      el.appendChild(probe);
+      const resolved = getComputedStyle(probe).color;
+      probe.remove();
+      return resolved || "#0969da";
+    })();
 
     renderInteractiveScene(
       {

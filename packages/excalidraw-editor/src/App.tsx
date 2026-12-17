@@ -1,5 +1,5 @@
 // i18n-ignore-file — toolbar chrome labels stay in product Chinese until editor i18n lands.
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, type ReactNode } from "react";
 import {
   CaptureUpdateAction,
   Excalidraw,
@@ -58,73 +58,7 @@ function useTheme(initialThemeConfig: string) {
   return { theme, setThemeConfig };
 }
 
-function LeftToolbarToggle({
-  expanded,
-  onToggle,
-}: {
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const label = expanded
-    ? `收起左侧工具栏 (${LEFT_TOOLBAR_SHORTCUT})`
-    : `展开左侧工具栏 (${LEFT_TOOLBAR_SHORTCUT})`;
-  return (
-    <button
-      type="button"
-      className={[
-        "left-toolbar-toggle",
-        "native-toolbar-control",
-        expanded
-          ? "left-toolbar-toggle--collapse"
-          : "left-toolbar-toggle--expand",
-      ].join(" ")}
-      title={label}
-      aria-label={label}
-      aria-expanded={expanded}
-      onClick={onToggle}
-    >
-      <svg
-        className="left-toolbar-toggle__icon"
-        viewBox="0 0 24 24"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path
-          d={expanded ? "M14.5 5.5 8 12l6.5 6.5" : "m9.5 5.5 6.5 6.5-6.5 6.5"}
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </button>
-  );
-}
-
-function LeftToolbarExpandButton({ onExpand }: { onExpand: () => void }) {
-  const label = `向右展开左侧工具栏 (${LEFT_TOOLBAR_SHORTCUT})`;
-  return (
-    <button
-      type="button"
-      className="left-toolbar-edge-expand"
-      title={label}
-      aria-label={label}
-      onClick={onExpand}
-    >
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path
-          d="m9.5 5.5 6.5 6.5-6.5 6.5"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </button>
-  );
-}
-
-function PropsPanelChevron({ direction }: { direction: "left" | "right" }) {
+function PanelEdgeChevron({ direction }: { direction: "left" | "right" }) {
   return (
     <svg
       aria-hidden="true"
@@ -138,6 +72,46 @@ function PropsPanelChevron({ direction }: { direction: "left" | "right" }) {
       <path d={direction === "left" ? "M14.5 5.5 8 12l6.5 6.5" : "m9.5 5.5 6.5 6.5-6.5 6.5"} />
     </svg>
   );
+}
+
+/** Collapse control at the bottom of the left tool rail (mirrors props-panel-collapse). */
+function LeftToolbarCollapseButton({ onCollapse }: { onCollapse: () => void }) {
+  const label = `向左收起工具栏 (${LEFT_TOOLBAR_SHORTCUT})`;
+  return (
+    <button
+      type="button"
+      className="left-toolbar-collapse"
+      title={label}
+      aria-label={label}
+      aria-expanded={true}
+      data-testid="left-toolbar-collapse"
+      onClick={onCollapse}
+    >
+      <PanelEdgeChevron direction="left" />
+    </button>
+  );
+}
+
+/** Expand tab on the left edge when the tool rail is collapsed (mirrors props-panel-expand). */
+function LeftToolbarExpandButton({ onExpand }: { onExpand: () => void }) {
+  const label = `向右展开工具栏 (${LEFT_TOOLBAR_SHORTCUT})`;
+  return (
+    <button
+      type="button"
+      className="left-toolbar-expand"
+      title={label}
+      aria-label={label}
+      aria-expanded={false}
+      data-testid="left-toolbar-expand"
+      onClick={onExpand}
+    >
+      <PanelEdgeChevron direction="right" />
+    </button>
+  );
+}
+
+function PropsPanelChevron({ direction }: { direction: "left" | "right" }) {
+  return <PanelEdgeChevron direction={direction} />;
 }
 
 function PropsPanelCollapseButton({ onCollapse }: { onCollapse: () => void }) {
@@ -163,6 +137,7 @@ function PropsPanelExpandButton({ onExpand }: { onExpand: () => void }) {
       className="props-panel-expand"
       title={label}
       aria-label={label}
+      data-testid="props-panel-expand"
       onClick={onExpand}
     >
       <PropsPanelChevron direction="left" />
@@ -174,6 +149,12 @@ export default function App(props: {
   initialData?: ExcalidrawInitialDataState;
   name: string;
   theme: string;
+  productTheme?: "light" | "gray" | "dark";
+  canvasBackgroundColor?: string;
+  /** @deprecated Left rail expand is owned by the editor (props-panel style). Ignored. */
+  toolbarExpanded?: boolean;
+  /** Host chrome (save / theme) rendered at the end of the left tool rail. */
+  toolbarExtra?: ReactNode;
   langCode: string;
   viewModeEnabled: boolean;
   imageParams: {
@@ -230,12 +211,69 @@ export default function App(props: {
       return true;
     }
   });
+  const toolbarExpanded = leftToolbarExpanded;
   const pendingTextEditRef = useRef<{
     clientX: number;
     clientY: number;
     cellId: string;
   } | null>(null);
   const synthesizingDblClickRef = useRef(false);
+
+  // Canvas fill + default stroke/font for new shapes follow EasyView light/gray/dark.
+  // Dark UI uses Excalidraw THEME_FILTER (invert) on <canvas>: keep a light fill + near-black
+  // strokes so the filter yields a dark surface. Painting a dark fill under the filter would
+  // invert back to light (canvas looks wrong in dark mode).
+  // Only rewrite stroke/font when still on a product default (never clobber a custom pick).
+  useEffect(() => {
+    if (!excalidrawAPI) return;
+    const productTheme = props.productTheme ?? "light";
+    const strokeByTheme = {
+      light: "#1f2328",
+      gray: "#050608",
+      dark: "#1e1e1e",
+    } as const;
+    const themeDefaults = new Set<string>([
+      ...Object.values(strokeByTheme),
+      "#000000",
+      "#000",
+      "#ffffff",
+      "#fff",
+    ]);
+    const nextStroke = strokeByTheme[productTheme];
+    const appState = excalidrawAPI.getAppState();
+    // Dark → white (filter inverts). Light/gray → EasyView depth color.
+    const nextBg =
+      productTheme === "dark" ? "#ffffff" : props.canvasBackgroundColor;
+    const viewBackgroundColor =
+      nextBg && appState.viewBackgroundColor !== nextBg
+        ? nextBg
+        : appState.viewBackgroundColor;
+    const currentItemStrokeColor =
+      themeDefaults.has(appState.currentItemStrokeColor) &&
+      appState.currentItemStrokeColor !== nextStroke
+        ? nextStroke
+        : appState.currentItemStrokeColor;
+    const currentItemFontColor =
+      themeDefaults.has(appState.currentItemFontColor) &&
+      appState.currentItemFontColor !== nextStroke
+        ? nextStroke
+        : appState.currentItemFontColor;
+    if (
+      viewBackgroundColor === appState.viewBackgroundColor &&
+      currentItemStrokeColor === appState.currentItemStrokeColor &&
+      currentItemFontColor === appState.currentItemFontColor
+    ) {
+      return;
+    }
+    excalidrawAPI.updateScene({
+      appState: {
+        viewBackgroundColor,
+        currentItemStrokeColor,
+        currentItemFontColor,
+      },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  }, [excalidrawAPI, props.canvasBackgroundColor, props.productTheme]);
 
   useEffect(() => {
     if (!props.dirty) {
@@ -470,6 +508,9 @@ export default function App(props: {
     persistPropsPanelPref(true);
   };
 
+  const collapseLeftToolbar = () => setLeftToolbarExpanded(false);
+  const expandLeftToolbar = () => setLeftToolbarExpanded(true);
+
   const toggleLeftToolbar = () => {
     setLeftToolbarExpanded((expanded) => !expanded);
   };
@@ -584,9 +625,7 @@ export default function App(props: {
     }
   }, [leftToolbarExpanded]);
 
-  // Prefer Excalidraw's Stack_vertical class over fighting horizontal grid with flex.
-  // Only apply the custom left rail while Excalidraw is in desktop UI; on the mobile
-  // breakpoint MobileMenu owns the toolbar/footer and our rail CSS would break it.
+  // Keep desktop custom chrome; tools stack vertically on the left rail.
   useEffect(() => {
     let scheduled = false;
 
@@ -597,34 +636,17 @@ export default function App(props: {
       const isMobileEditor = !!root.querySelector(".excalidraw--mobile");
       root.classList.toggle("layout-custom--desktop-rail", !isMobileEditor);
 
-      // Do not tag .App-toolbar-container itself with Stack_* — that collapses its
-      // grid height to 0 while the Island still paints. Only flip inner stacks.
       const stacks = root.querySelectorAll<HTMLElement>(
         ".App-toolbar > .Stack_horizontal, .App-toolbar > .Stack_vertical"
       );
-
-      if (isMobileEditor) {
-        // Restore native horizontal stacks for MobileMenu top/bottom bars.
-        stacks.forEach((el) => {
-          if (el.closest(".dropdown-menu")) return;
-          el.classList.remove("Stack_vertical");
-          el.classList.add("Stack_horizontal");
-          el.style.removeProperty("flex-direction");
-          el.style.removeProperty("align-items");
-          el.style.removeProperty("width");
-        });
-        return;
-      }
-
       stacks.forEach((el) => {
         if (el.closest(".dropdown-menu")) return;
-        el.classList.add("Stack_vertical");
         el.classList.remove("Stack_horizontal");
-        el.style.removeProperty("flex-direction");
-        el.style.removeProperty("align-items");
+        el.classList.add("Stack_vertical");
+        el.style.setProperty("flex-direction", "column");
+        el.style.setProperty("align-items", "center");
         el.style.removeProperty("width");
       });
-
     };
 
     const scheduleApply = () => {
@@ -649,31 +671,49 @@ export default function App(props: {
     return () => observer.disconnect();
   }, [excalidrawAPI]);
 
+  const productTheme = props.productTheme ?? "light";
+  const defaultStrokeByTheme = {
+    light: "#1f2328",
+    gray: "#050608",
+    dark: "#1e1e1e",
+  } as const;
+  const productDefaultStroke = defaultStrokeByTheme[productTheme];
+  // See theme-sync effect: dark fill must stay white under THEME_FILTER.
+  const initialCanvasBackground =
+    productTheme === "dark" ? "#ffffff" : props.canvasBackgroundColor;
+  const initialAppState = {
+    ...(props.initialData?.appState ?? {}),
+    currentItemStrokeColor: productDefaultStroke,
+    currentItemFontColor: productDefaultStroke,
+    ...(initialCanvasBackground
+      ? { viewBackgroundColor: initialCanvasBackground }
+      : {}),
+  };
+
   return (
     <div
       ref={wrapperRef}
+      data-product-theme={productTheme}
       className={[
         "excalidraw-wrapper",
         "layout-custom",
-        // Default on: host forces desktop UI so the left rail stays valid at all widths.
         "layout-custom--desktop-rail",
+        "layout-custom--left-toolbar",
         propsPanelExpanded ? "props-panel-expanded" : "props-panel-collapsed",
-        leftToolbarExpanded
-          ? "left-toolbar-expanded"
-          : "left-toolbar-collapsed",
+        toolbarExpanded ? "left-toolbar-expanded" : "left-toolbar-collapsed",
       ].join(" ")}
     >
       <Excalidraw
         excalidrawAPI={(api) => setExcalidrawAPI(api)}
         customTools={CUSTOM_TOOLS}
-        renderToolbarControls={() =>
-          leftToolbarExpanded ? (
-            <LeftToolbarToggle
-              expanded
-              onToggle={() => setLeftToolbarExpanded(false)}
-            />
-          ) : null
-        }
+        renderToolbarControls={() => (
+          <>
+            {props.toolbarExtra}
+            {toolbarExpanded ? (
+              <LeftToolbarCollapseButton onCollapse={collapseLeftToolbar} />
+            ) : null}
+          </>
+        )}
         renderSidePanelFooter={() =>
           propsPanelExpanded ? (
             <div className="props-panel-footer">
@@ -687,6 +727,7 @@ export default function App(props: {
             loadScene: false,
             saveToActiveFile: false,
             toggleTheme: false,
+            changeViewBackgroundColor: false,
           },
           // Local packages support this; published npm types do not.
           ...({ forceDesktopUI: true } as Record<string, unknown>),
@@ -697,6 +738,7 @@ export default function App(props: {
         viewModeEnabled={props.viewModeEnabled}
         initialData={{
           ...props.initialData,
+          appState: initialAppState,
           scrollToContent:
             props.initialData?.scrollToContent ?? true,
         }}
@@ -706,7 +748,16 @@ export default function App(props: {
         onChange={(elements, appState, files) =>
           props.onChange(
             elements,
-            { ...appState, ...imageParams, exportEmbedScene: true },
+            {
+              ...appState,
+              ...imageParams,
+              exportEmbedScene: true,
+              ...(productTheme === "dark"
+                ? { viewBackgroundColor: "#ffffff" }
+                : props.canvasBackgroundColor
+                  ? { viewBackgroundColor: props.canvasBackgroundColor }
+                  : {}),
+            },
             files
           )
         }
@@ -718,10 +769,8 @@ export default function App(props: {
           }
         }}
       />
-      {!leftToolbarExpanded && (
-        <LeftToolbarExpandButton
-          onExpand={() => setLeftToolbarExpanded(true)}
-        />
+      {!toolbarExpanded && (
+        <LeftToolbarExpandButton onExpand={expandLeftToolbar} />
       )}
       {!propsPanelExpanded && hasCanvasSelection && (
         <PropsPanelExpandButton onExpand={expandPropsPanel} />

@@ -16,7 +16,7 @@ import type {
   AppClassProperties,
 } from "../types";
 import { isShallowEqual } from "../utils";
-import { SelectedShapeActions, ShapesSwitcher } from "./Actions";
+import { SelectedShapeActions, ShapesSwitcher, UndoRedoActions } from "./Actions";
 import { ErrorDialog } from "./ErrorDialog";
 import { ImageExportDialog } from "./ImageExportDialog";
 import { FixedSideContainer } from "./FixedSideContainer";
@@ -35,9 +35,9 @@ import { trackEvent } from "../analytics";
 import { useDevice } from "./App";
 import Footer from "./footer/Footer";
 import { isSidebarDockedAtom } from "./Sidebar/Sidebar";
-import { useAtom, useAtomValue } from "../editor-jotai";
+import { useAtom, useAtomValue, useSetAtom } from "../editor-jotai";
 import MainMenu from "./main-menu/MainMenu";
-import { ActiveConfirmDialog } from "./ActiveConfirmDialog";
+import { ActiveConfirmDialog, activeConfirmDialogAtom } from "./ActiveConfirmDialog";
 import { OverwriteConfirmDialog } from "./OverwriteConfirm/OverwriteConfirm";
 import { HandButton } from "./HandButton";
 import { isHandToolActive } from "../appState";
@@ -51,8 +51,22 @@ import Scene from "../scene/Scene";
 import { LaserPointerButton } from "./LaserPointerButton";
 import { TTDDialog } from "./TTDDialog/TTDDialog";
 import { Stats } from "./Stats";
-import { actionToggleStats } from "../actions";
+import {
+  actionClearCanvas,
+  actionShortcuts,
+  actionToggleSearchMenu,
+  actionToggleStats,
+} from "../actions";
+import { getShortcutFromShortcutName } from "../actions/shortcuts";
 import ElementLinkDialog from "./ElementLinkDialog";
+import { ToolButton } from "./ToolButton";
+import {
+  ExportIcon,
+  ExportImageIcon,
+  HelpIcon,
+  searchIcon,
+  TrashIcon,
+} from "./icons";
 
 import "./LayerUI.scss";
 import "./Toolbar.scss";
@@ -109,6 +123,82 @@ const DefaultOverwriteConfirmDialog = () => {
       <OverwriteConfirmDialog.Actions.SaveToDisk />
       <OverwriteConfirmDialog.Actions.ExportToImage />
     </OverwriteConfirmDialog>
+  );
+};
+
+/** Former MainMenu items as icon buttons in the top tool strip. */
+const ToolbarMenuActions = ({
+  actionManager,
+  setAppState,
+  UIOptions,
+}: {
+  actionManager: ActionManager;
+  setAppState: React.Component<any, AppState>["setState"];
+  UIOptions: AppProps["UIOptions"];
+}) => {
+  const setActiveConfirmDialog = useSetAtom(activeConfirmDialogAtom);
+  const exportLabel = t("buttons.export");
+  const imageLabel = t("buttons.exportImage");
+  const searchLabel = t("search.title");
+  const helpLabel = t("helpDialog.title");
+  const clearLabel = t("buttons.clearReset");
+  const imageShortcut = getShortcutFromShortcutName("imageExport");
+  const searchShortcut = getShortcutFromShortcutName("searchMenu");
+
+  return (
+    <div className="App-toolbar__menu-actions">
+      {UIOptions.canvasActions.export ? (
+        <ToolButton
+          type="button"
+          className="App-toolbar__menu-action"
+          icon={ExportIcon}
+          title={exportLabel}
+          aria-label={exportLabel}
+          data-testid="toolbar-json-export"
+          onClick={() => setAppState({ openDialog: { name: "jsonExport" } })}
+        />
+      ) : null}
+      {UIOptions.canvasActions.saveAsImage !== false ? (
+        <ToolButton
+          type="button"
+          className="App-toolbar__menu-action"
+          icon={ExportImageIcon}
+          title={`${imageLabel} — ${imageShortcut}`}
+          aria-label={imageLabel}
+          data-testid="toolbar-image-export"
+          onClick={() => setAppState({ openDialog: { name: "imageExport" } })}
+        />
+      ) : null}
+      <ToolButton
+        type="button"
+        className="App-toolbar__menu-action"
+        icon={searchIcon}
+        title={`${searchLabel} — ${searchShortcut}`}
+        aria-label={searchLabel}
+        data-testid="toolbar-search-menu"
+        onClick={() => actionManager.executeAction(actionToggleSearchMenu)}
+      />
+      <ToolButton
+        type="button"
+        className="App-toolbar__menu-action"
+        icon={HelpIcon}
+        title={`${helpLabel} — ?`}
+        aria-label={helpLabel}
+        data-testid="toolbar-help"
+        onClick={() => actionManager.executeAction(actionShortcuts)}
+      />
+      {actionManager.isActionEnabled(actionClearCanvas) ? (
+        <ToolButton
+          type="button"
+          className="App-toolbar__menu-action"
+          icon={TrashIcon}
+          title={clearLabel}
+          aria-label={clearLabel}
+          data-testid="toolbar-clear-canvas"
+          onClick={() => setActiveConfirmDialog("clearCanvas")}
+        />
+      ) : null}
+    </div>
   );
 };
 
@@ -261,6 +351,13 @@ const LayerUI = ({
                           />
                           {heading}
                           <Stack.Row gap={1}>
+                            {/* Former hamburger items: save / export / search / help / reset as icons. */}
+                            <ToolbarMenuActions
+                              actionManager={actionManager}
+                              setAppState={setAppState}
+                              UIOptions={UIOptions}
+                            />
+                            <div className="App-toolbar__divider" />
                             <PenModeButton
                               zenModeEnabled={appState.zenModeEnabled}
                               checked={appState.penMode}
@@ -283,6 +380,15 @@ const LayerUI = ({
                               app={app}
                               onLockToggle={onLockToggle}
                             />
+                            {!appState.viewModeEnabled && (
+                              <>
+                                <div className="App-toolbar__divider" />
+                                <UndoRedoActions
+                                  renderAction={actionManager.renderAction}
+                                  className="App-toolbar__undo-redo"
+                                />
+                              </>
+                            )}
                             {app.props.renderToolbarControls?.(appState)}
                           </Stack.Row>
                         </Island>
@@ -326,9 +432,6 @@ const LayerUI = ({
                 userToFollow={appState.userToFollow?.socketId || null}
               />
             )}
-            <div className="layer-ui__main-menu">
-              <tunnels.MainMenuTunnel.Out />
-            </div>
             {!appState.viewModeEnabled &&
               appState.openDialog?.name !== "elementLinkSelector" &&
               // hide button when sidebar docked

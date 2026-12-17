@@ -12,13 +12,36 @@ const h = React.createElement;
 const DEPTH_CLOSE_DELAY_MS = 280;
 const DEPTH_PANEL_GAP_PX = 6;
 
-function panelPositionStyle(wrap: HTMLElement): React.CSSProperties {
+/** Open beside a vertical tool rail; otherwise drop below a horizontal toolbar. */
+function isVerticalToolbarHost(wrap: HTMLElement): boolean {
+  return Boolean(
+    wrap.closest('.layout-custom--left-toolbar .App-toolbar')
+      || wrap.closest('.App-toolbar .Stack_vertical'),
+  );
+}
+
+function panelPositionStyle(wrap: HTMLElement): { style: React.CSSProperties; side: boolean } {
   const rect = wrap.getBoundingClientRect();
+  const side = isVerticalToolbarHost(wrap);
+  if (side) {
+    return {
+      side: true,
+      style: {
+        position: 'fixed',
+        top: rect.top + rect.height / 2,
+        left: rect.right + DEPTH_PANEL_GAP_PX,
+        transform: 'translateY(-50%)',
+      },
+    };
+  }
   return {
-    position: 'fixed',
-    top: rect.bottom + DEPTH_PANEL_GAP_PX,
-    left: rect.left + rect.width / 2,
-    transform: 'translateX(-50%)',
+    side: false,
+    style: {
+      position: 'fixed',
+      top: rect.bottom + DEPTH_PANEL_GAP_PX,
+      left: rect.left + rect.width / 2,
+      transform: 'translateX(-50%)',
+    },
   };
 }
 
@@ -40,6 +63,7 @@ export function ThemeDepthControl(props: {
   const [open, setOpen] = React.useState(false);
   const [dragging, setDragging] = React.useState(false);
   const [panelStyle, setPanelStyle] = React.useState<React.CSSProperties | null>(null);
+  const [panelSide, setPanelSide] = React.useState(false);
   const closeTimerRef = React.useRef<number | null>(null);
   const suppressClickRef = React.useRef(false);
   const depthRef = React.useRef(props.depth);
@@ -56,7 +80,9 @@ export function ThemeDepthControl(props: {
   const updatePanelPosition = React.useCallback(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
-    setPanelStyle(panelPositionStyle(wrap));
+    const next = panelPositionStyle(wrap);
+    setPanelStyle(next.style);
+    setPanelSide(next.side);
   }, []);
 
   const openPanel = React.useCallback(() => {
@@ -91,12 +117,12 @@ export function ThemeDepthControl(props: {
     };
   }, [panelVisible, updatePanelPosition, props.depth]);
 
-  const depthFromClientY = React.useCallback((clientY: number): number => {
+  const depthFromClientX = React.useCallback((clientX: number): number => {
     const track = trackRef.current;
     if (!track) return depthRef.current;
     const rect = track.getBoundingClientRect();
-    if (rect.height <= 0) return depthRef.current;
-    return clampThemeDepth((clientY - rect.top) / rect.height);
+    if (rect.width <= 0) return depthRef.current;
+    return clampThemeDepth((clientX - rect.left) / rect.width);
   }, []);
 
   const isPointerOverControl = React.useCallback(() => {
@@ -105,12 +131,12 @@ export function ThemeDepthControl(props: {
     return Boolean(wrap?.matches(':hover') || panel?.matches(':hover'));
   }, []);
 
-  const beginDrag = React.useCallback((clientY: number, pointerId: number, target: Element) => {
+  const beginDrag = React.useCallback((clientX: number, pointerId: number, target: Element) => {
     openPanel();
     setDragging(true);
-    onDepthChangeRef.current(depthFromClientY(clientY));
+    onDepthChangeRef.current(depthFromClientX(clientX));
     const onMove = (event: PointerEvent) => {
-      onDepthChangeRef.current(depthFromClientY(event.clientY));
+      onDepthChangeRef.current(depthFromClientX(event.clientX));
     };
     const onUp = () => {
       setDragging(false);
@@ -128,7 +154,7 @@ export function ThemeDepthControl(props: {
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
-  }, [depthFromClientY, isPointerOverControl, openPanel, scheduleClose]);
+  }, [depthFromClientX, isPointerOverControl, openPanel, scheduleClose]);
 
   const onWheel = React.useCallback((event: React.WheelEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -150,7 +176,12 @@ export function ThemeDepthControl(props: {
     ? createPortal(
       h('div', {
         ref: panelRef,
-        className: 'preview-theme-depth preview-theme-depth--portal',
+        className: [
+          'preview-theme-depth',
+          'preview-theme-depth--portal',
+          'preview-theme-depth--horizontal',
+          panelSide ? 'preview-theme-depth--side' : 'preview-theme-depth--below',
+        ].join(' '),
         style: panelStyle ?? undefined,
         title: tPreview('theme.depth'),
         onPointerEnter: openPanel,
@@ -159,7 +190,7 @@ export function ThemeDepthControl(props: {
         onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => {
           event.preventDefault();
           event.stopPropagation();
-          beginDrag(event.clientY, event.pointerId, event.currentTarget);
+          beginDrag(event.clientX, event.pointerId, event.currentTarget);
         },
       },
         h('div', {
@@ -168,7 +199,7 @@ export function ThemeDepthControl(props: {
         },
           h('div', {
             className: 'preview-theme-depth-thumb',
-            style: { top: `${props.depth * 100}%` },
+            style: { left: `${props.depth * 100}%` },
           }),
         ),
       ),

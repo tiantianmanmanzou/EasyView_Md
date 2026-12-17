@@ -21,20 +21,67 @@ export type { ExcalidrawPersistFormat };
 export interface ExcalidrawEditorRef {
   /** Serialize the current scene; JSON includes excalidrawEditorViewport. */
   save(format?: ExcalidrawPersistFormat): Promise<Uint8Array>;
+  /** Current canvas zoom as percent (100 = 1:1). */
+  getZoomPercent(): number;
+  /** Set canvas zoom (percent), keeping the viewport center fixed. */
+  setZoomPercent(percent: number): void;
+  /** Step zoom by Excalidraw's native ±10% increment. */
+  zoomByStep(direction: -1 | 1): void;
+  /** Fit all content in the viewport. */
+  zoomToFit(): void;
 }
 
 export interface ExcalidrawEditorProps {
   initialBytes: Uint8Array;
   format: ExcalidrawPersistFormat;
   fileName: string;
+  /** Excalidraw UI chrome theme (maps product gray → light). */
   theme: "light" | "dark";
+  /** Product theme: drives canvas background + toolbar/icon colors. */
+  productTheme?: "light" | "gray" | "dark";
+  /** Canvas fill from EasyView theme depth (replaces Excalidraw background swatches). */
+  canvasBackgroundColor?: string;
   langCode: string;
   assetBaseUrl: string;
   readOnly?: boolean;
+  /** Host owns show/hide with the MD-style top chrome. */
+  toolbarExpanded?: boolean;
+  /** Host chrome (save / theme / collapse) at the right end of the tool strip. */
+  toolbarExtra?: React.ReactNode;
+  /** Fired when canvas zoom changes (percent). */
+  onZoomChange?: (percent: number) => void;
   /** Only when element hash or BinaryFiles change — not pan/zoom. */
   onDirtyChange?: (dirty: boolean) => void;
   onLinkOpen?: (url: string) => void;
   onError?: (error: Error) => void;
+}
+
+const ZOOM_STEP = 0.1;
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 30;
+
+function clampZoomValue(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
+}
+
+/** Keep viewport center fixed while changing zoom (Excalidraw getStateForZoom). */
+function zoomAppState(
+  appState: AppState,
+  nextZoom: number,
+): Pick<AppState, "scrollX" | "scrollY" | "zoom"> {
+  const viewportX = appState.width / 2 + appState.offsetLeft;
+  const viewportY = appState.height / 2 + appState.offsetTop;
+  const appLayerX = viewportX - appState.offsetLeft;
+  const appLayerY = viewportY - appState.offsetTop;
+  const currentZoom = appState.zoom.value;
+  const baseScrollX = appState.scrollX + (appLayerX - appLayerX / currentZoom);
+  const baseScrollY = appState.scrollY + (appLayerY - appLayerY / currentZoom);
+  return {
+    scrollX: baseScrollX - (appLayerX - appLayerX / nextZoom),
+    scrollY: baseScrollY - (appLayerY - appLayerY / nextZoom),
+    zoom: { value: nextZoom as AppState["zoom"]["value"] },
+  };
 }
 
 const MIME_BY_FORMAT: Record<ExcalidrawPersistFormat, string> = {
@@ -68,9 +115,14 @@ export const ExcalidrawEditor = React.forwardRef<
     format,
     fileName,
     theme,
+    productTheme = "light",
+    canvasBackgroundColor,
     langCode,
     assetBaseUrl,
     readOnly = false,
+    toolbarExpanded = true,
+    toolbarExtra,
+    onZoomChange,
     onDirtyChange,
     onLinkOpen,
     onError,
@@ -78,6 +130,7 @@ export const ExcalidrawEditor = React.forwardRef<
   ref,
 ) {
   const apiRef = React.useRef<ExcalidrawImperativeAPI | null>(null);
+  const zoomPercentRef = React.useRef(100);
   const [initialData, setInitialData] =
     React.useState<ExcalidrawInitialDataState | null>(null);
   const [loadError, setLoadError] = React.useState<Error | null>(null);
@@ -129,6 +182,19 @@ export const ExcalidrawEditor = React.forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialBytes, format]);
 
+  const applyZoom = React.useCallback((nextZoom: number) => {
+    const api = apiRef.current;
+    if (!api) return;
+    const appState = api.getAppState();
+    const zoom = clampZoomValue(nextZoom);
+    api.updateScene({
+      appState: {
+        ...zoomAppState(appState, zoom),
+        userToFollow: null,
+      },
+    });
+  }, []);
+
   React.useImperativeHandle(ref, () => ({
     async save(saveFormat?: ExcalidrawPersistFormat) {
       const api = apiRef.current;
@@ -146,10 +212,39 @@ export const ExcalidrawEditor = React.forwardRef<
           return serializeToJson(elements, appState, files);
       }
     },
-  }));
+    getZoomPercent() {
+      const api = apiRef.current;
+      if (!api) return zoomPercentRef.current;
+      return Math.round(api.getAppState().zoom.value * 100);
+    },
+    setZoomPercent(percent: number) {
+      applyZoom(percent / 100);
+    },
+    zoomByStep(direction: -1 | 1) {
+      const api = apiRef.current;
+      if (!api) return;
+      applyZoom(api.getAppState().zoom.value + direction * ZOOM_STEP);
+    },
+    zoomToFit() {
+      const api = apiRef.current;
+      if (!api) return;
+      api.scrollToContent(api.getSceneElements(), {
+        fitToContent: true,
+        animate: false,
+      });
+    },
+  }), [applyZoom, format]);
 
   const handleChange = React.useCallback(
-    (elements: readonly unknown[], _appState: Partial<AppState>, files?: BinaryFiles) => {
+    (elements: readonly unknown[], appState: Partial<AppState>, files?: BinaryFiles) => {
+      const zoomValue = appState.zoom?.value;
+      if (typeof zoomValue === "number") {
+        const percent = Math.round(zoomValue * 100);
+        if (percent !== zoomPercentRef.current) {
+          zoomPercentRef.current = percent;
+          onZoomChange?.(percent);
+        }
+      }
       const nextFiles = files ?? {};
       const nextHash = hashElementsVersion(elements as never);
       const nextFilesSig = filesSignature(nextFiles);
@@ -171,7 +266,7 @@ export const ExcalidrawEditor = React.forwardRef<
         onDirtyChange?.(nowDirty);
       }
     },
-    [onDirtyChange],
+    [onDirtyChange, onZoomChange],
   );
 
   if (loadError) {
@@ -186,6 +281,10 @@ export const ExcalidrawEditor = React.forwardRef<
       initialData={initialData}
       name={fileName}
       theme={theme}
+      productTheme={productTheme}
+      canvasBackgroundColor={canvasBackgroundColor}
+      toolbarExpanded={toolbarExpanded}
+      toolbarExtra={toolbarExtra}
       langCode={langCode}
       viewModeEnabled={readOnly}
       imageParams={DEFAULT_IMAGE_PARAMS}

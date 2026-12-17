@@ -1,89 +1,144 @@
 @import "open-color/open-color";
 
+/* Markdown / Word find-replace floating panel layout. */
 .excalidraw {
   .layer-ui__search {
-    flex: 1 0 auto;
     display: flex;
     flex-direction: column;
-    padding: 8px 0 0 0;
+    gap: 8px;
+    padding: 10px 12px;
+    box-sizing: border-box;
   }
 
-  .layer-ui__search-header {
+  .layer-ui__search-row {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    padding: 0 0.75rem;
-    .ExcTextField {
-      flex: 1 0 auto;
-    }
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
 
-    .search-menu-close {
-      width: 2rem;
-      height: 2rem;
-      margin-left: 0.5rem;
-      padding: 0;
-      border: 0;
-      border-radius: var(--border-radius-md);
-      background: transparent;
-      color: var(--text-primary-color);
-      cursor: pointer;
-      font-size: 1.5rem;
-      line-height: 1;
-    }
+  .layer-ui__search-input.ExcTextField,
+  .layer-ui__search-input {
+    flex: 0 0 220px;
+    width: 220px;
+    min-width: 220px;
+    max-width: 220px;
 
-    .search-menu-close:hover {
-      background-color: var(--button-hover-bg);
+    svg {
+      left: 8px;
+      width: 14px;
+      height: 14px;
+      color: var(--file-viewer-muted, var(--color-gray-40));
     }
 
     .ExcTextField__input {
-      background-color: #f5f5f9;
+      height: 28px;
+      padding: 0 8px 0 28px;
+      border-radius: 8px;
+      border: 1px solid var(--file-viewer-toolbar-border, var(--ExcTextField--border, rgba(128, 128, 128, 0.35)));
+      background: var(--file-viewer-input-bg, var(--ExcTextField--background, #f5f5f9));
+      box-shadow: none;
+
       @at-root .excalidraw.theme--dark#{&} {
-        background-color: #31303b;
+        background: var(--file-viewer-input-bg, #31303b);
       }
 
-      border-radius: var(--border-radius-md);
-      border: 0;
+      &:hover,
+      &:focus-within,
+      &:active {
+        border-color: var(--mdpre-accent, var(--vscode-focusBorder, var(--color-primary, #0969da)));
+      }
+
+      input {
+        height: 26px;
+        font-size: 13px;
+        line-height: 26px;
+        color: var(--file-viewer-button-color, var(--text-primary-color));
+        background: transparent;
+      }
 
       input::placeholder {
-        font-size: 0.9rem;
+        font-size: 13px;
+        color: var(--file-viewer-muted, var(--ExcTextField--placeholder, #6c6c6c));
       }
     }
   }
 
-  .layer-ui__search-count {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px 8px 0 8px;
-    margin: 0 0.75rem 0.25rem 0.75rem;
-    font-size: 0.8em;
-
-    .result-nav {
-      display: flex;
-
-      .result-nav-btn {
-        width: 36px;
-        height: 36px;
-        --button-border: transparent;
-
-        &:active {
-          background-color: var(--color-surface-high);
-        }
-
-        &:first-child {
-          margin-right: 4px;
-        }
-      }
+  .layer-ui__search-row--replace .layer-ui__search-input.ExcTextField,
+  .layer-ui__search-row--replace .layer-ui__search-input {
+    svg {
+      display: none;
     }
+
+    .ExcTextField__input {
+      padding-left: 8px;
+    }
+  }
+
+  .layer-ui__search-nav,
+  .layer-ui__search-toggle,
+  .layer-ui__search-close,
+  .layer-ui__search-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--file-viewer-button-color, var(--text-primary-color));
+    font: inherit;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    box-sizing: border-box;
+    flex-shrink: 0;
+
+    &:hover:not(:disabled) {
+      background: var(--file-viewer-button-hover-bg, var(--button-hover-bg));
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+  }
+
+  .layer-ui__search-nav,
+  .layer-ui__search-toggle,
+  .layer-ui__search-close {
+    width: 28px;
+    height: 28px;
+  }
+
+  .layer-ui__search-close {
+    font-size: 18px;
+  }
+
+  .layer-ui__search-status {
+    min-width: 3.5rem;
+    font-size: 12px;
+    color: var(--file-viewer-muted, var(--color-gray-40));
+    white-space: nowrap;
+    text-align: center;
+    user-select: none;
+  }
+
+  .layer-ui__search-action {
+    height: 28px;
+    min-width: 52px;
+    padding: 0 10px;
+    border-color: var(--file-viewer-toolbar-border, var(--default-border-color, rgba(128, 128, 128, 0.35)));
   }
 
   .layer-ui__search-result-container {
     overflow-y: auto;
-    flex: 1 1 0;
+    flex: 0 1 auto;
     display: flex;
     flex-direction: column;
-
     gap: 0.125rem;
+    max-height: min(40vh, 280px);
   }
 
   .layer-ui__result-item {
@@ -91,19 +146,11 @@
     align-items: center;
     min-height: 2rem;
     flex: 0 0 auto;
-    padding: 0.25rem 0.75rem;
+    padding: 0.25rem 0.5rem;
     cursor: pointer;
     border: 1px solid transparent;
     outline: none;
-
-    margin: 0 0.75rem;
-    border-radius: var(--border-radius-md);
-
-    .text-icon {
-      width: 1rem;
-      height: 1rem;
-      margin-right: 0.75rem;
-    }
+    border-radius: 6px;
 
     .preview-text {
       flex: 1;
@@ -112,52 +159,19 @@
       overflow: hidden;
       text-overflow: ellipsis;
       word-break: break-all;
+      font-size: 13px;
     }
 
     &:hover {
-      background-color: var(--color-surface-high);
+      background-color: var(--file-viewer-button-hover-bg, var(--color-surface-high));
     }
+
     &:active {
-      border-color: var(--color-primary);
+      border-color: var(--mdpre-accent, var(--color-primary));
     }
 
     &.active {
-      background-color: var(--color-surface-high);
-    }
-  }
-}
-
-.excalidraw {
-  .layer-ui__search-replace-toggle {
-    display: flex;
-    justify-content: flex-end;
-    padding: 0.25rem 0.75rem 0;
-
-    .search-replace-toggle {
-      min-height: 1.75rem;
-      padding: 0.25rem 0.5rem;
-      font-size: 0.8rem;
-    }
-  }
-
-  .layer-ui__search-replace {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    padding: 0.25rem 0.75rem 0;
-
-    .ExcTextField {
-      flex: 1 1 100%;
-    }
-
-    .ExcTextField__input {
-      border-radius: var(--border-radius-md);
-    }
-
-    .search-replace-actions {
-      display: flex;
-      gap: 0.5rem;
-      margin-left: auto;
+      background-color: var(--file-viewer-button-hover-bg, var(--color-surface-high));
     }
   }
 }

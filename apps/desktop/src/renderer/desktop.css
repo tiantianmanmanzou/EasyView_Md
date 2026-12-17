@@ -83,7 +83,10 @@ body { font-family: var(--easyview-document-font-family); }
 /* Form controls default to the system font; let the app font reach them unless a rule sets one. */
 :where(button, input, select, textarea) { font-family: inherit; }
 
-#desktop-root { position: relative; height: 100%; display: flex; flex-direction: column; --desktop-chrome-height: 29px; }
+/* body is a flex column (webview.css). Keep the shell fixed at viewport height:
+ * any stray in-flow child appended to body (pdf.js text-measure canvas, portals)
+ * must not shrink the whole workbench and leave a blank band below it. */
+#desktop-root { position: relative; height: 100%; flex: 0 0 100%; min-height: 0; display: flex; flex-direction: column; --desktop-chrome-height: 29px; }
 /* One continuous bottom edge across tabs, side panels and window controls. */
 #desktop-root::after { content: ''; position: absolute; inset: 0 0 auto; z-index: 81; box-sizing: border-box; height: var(--desktop-chrome-height); border-bottom: 1px solid var(--vscode-panel-border); pointer-events: none; }
 /* Title overlays sit above the side-panel drag strips; keep the strip itself
@@ -290,7 +293,22 @@ body.desktop-split-resizing[data-split-resize="horizontal"],
 body.desktop-split-resizing[data-split-resize="horizontal"] * { cursor: col-resize !important; }
 body.desktop-split-resizing[data-split-resize="vertical"],
 body.desktop-split-resizing[data-split-resize="vertical"] * { cursor: row-resize !important; }
-#desktop-ai-chat-host { min-width: 0; min-height: 0; height: 100%; flex: 0 0 auto; display: flex; overflow: hidden; }
+#desktop-ai-chat-host {
+  min-width: 0;
+  min-height: 0;
+  align-self: stretch;
+  height: auto;
+  max-height: 100%;
+  flex: 0 0 auto;
+  display: flex;
+  overflow: hidden;
+}
+#desktop-ai-chat-host > .ai-chat-panel {
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  box-sizing: border-box;
+}
 #desktop-editor-mount, .desktop-editor-mount, #editor-body, #file-preview-root, .desktop-preview-root {
   min-width: 0;
   min-height: 0;
@@ -838,7 +856,12 @@ body.tab-tear-off .dock-ghost-tab { outline: 1px solid color-mix(in srgb, var(--
  * shared-width row is wider than the panel (absolute right:0 would sit off-screen).
  */
 .workspace-entry-actions {
-  --workspace-entry-actions-fill: var(--vscode-list-hoverBackground);
+  /* Distinct dark dock vs row hover/selection so action icons pop. */
+  --workspace-entry-actions-fill: color-mix(
+    in srgb,
+    var(--vscode-editorWidget-background, var(--vscode-editor-background, #1e1e1e)) 48%,
+    #000 52%
+  );
   position: sticky;
   right: 0;
   z-index: 2;
@@ -852,12 +875,16 @@ body.tab-tear-off .dock-ghost-tab { outline: 1px solid color-mix(in srgb, var(--
   background: linear-gradient(
     to right,
     transparent 0,
-    var(--workspace-entry-actions-fill) 16px,
+    var(--workspace-entry-actions-fill) 14px,
     var(--workspace-entry-actions-fill) 100%
   );
 }
 .workspace-entry.selected .workspace-entry-actions {
-  --workspace-entry-actions-fill: var(--easyview-list-selection-background);
+  --workspace-entry-actions-fill: color-mix(
+    in srgb,
+    var(--easyview-list-selection-background) 28%,
+    #000 72%
+  );
 }
 .workspace-entry:hover .workspace-entry-actions { display: flex; }
 .workspace-entry-action,
@@ -870,7 +897,7 @@ body.tab-tear-off .dock-ghost-tab { outline: 1px solid color-mix(in srgb, var(--
   margin: 0;
   padding: 0;
   flex: none;
-  opacity: .72;
+  opacity: .92;
   color: inherit;
   background: transparent !important;
   border-radius: 3px;

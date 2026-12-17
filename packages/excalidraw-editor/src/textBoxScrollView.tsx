@@ -991,7 +991,7 @@ export function TextBoxScrollView({
           container.backgroundColor &&
           container.backgroundColor !== "transparent"
             ? container.backgroundColor
-            : appState.viewBackgroundColor;
+            : "transparent";
 
         next.push({
           containerId: container.id,

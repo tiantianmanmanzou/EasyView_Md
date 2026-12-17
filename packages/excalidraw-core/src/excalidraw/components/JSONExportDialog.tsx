@@ -44,7 +44,7 @@ const JSONExportModal = ({
     <div className="ExportDialog ExportDialog--json">
       <div className="ExportDialog-cards">
         {exportOpts.saveFileToDisk && (
-          <Card color="lime">
+          <Card color="primary">
             <div className="Card-icon">{exportToFileIcon}</div>
             <h2>{t("exportDialog.disk_title")}</h2>
             <div className="Card-details">

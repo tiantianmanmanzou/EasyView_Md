@@ -52,7 +52,7 @@ test('new files and folders start in name editing, then end selected on Enter or
     await input.fill('计划.md');
     await page.keyboard.press('Enter');
     await expect(entry('docs/计划.md')).toHaveClass(/selected/);
-    await expect(entry('docs/计划.md')).toHaveClass(/active/);
+    await expect(page.locator('.desktop-tab.active')).toContainText('计划.md');
 
     // Wide names make the tree horizontally scrollable; create focus must not shove it sideways.
     await writeFile(join(workspace, 'docs', '很长很长的目录项名称用来撑开横向滚动条.md'), '# wide\n', 'utf8');

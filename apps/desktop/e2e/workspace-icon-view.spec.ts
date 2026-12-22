@@ -63,7 +63,7 @@ test('explorer can switch between list and icon views and browse folders as icon
     await expect(tiles).toHaveCount(2);
     await expect(page.locator('.workspace-icon-back')).toBeDisabled();
     await expect(page.locator('.workspace-icon-path')).toHaveText('icon-workspace');
-    await expect(page.locator('.workspace-icon-tile[data-relative-path="notes.md"]')).toHaveClass(/active/);
+    await expect(page.locator('.workspace-icon-tile[data-relative-path="notes.md"]')).toHaveClass(/selected/);
 
     await page.locator('.workspace-icon-tile[data-relative-path="docs"]').dblclick();
     await expect(page.locator('.workspace-icon-path')).toHaveText('docs');

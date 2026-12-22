@@ -753,6 +753,8 @@ export function createWindow(context: DesktopWindowContext = getWindowContext())
     void Promise.all([...documentSessions.values()].map((session) => stopWatcher(session)));
     getTerminalService()?.disposeAll();
     setTerminalService(undefined);
+    context.desktopTerminalService?.disposeAll();
+    context.desktopTerminalService = undefined;
     disposeBrowserViews();
     previewSessions.closeAll();
     setActiveTerminalSessionId(undefined);

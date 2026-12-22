@@ -16,6 +16,7 @@ import { getExternalDiagramType, isMermaid, isPlantUml } from '../../../editor/l
 import { pluginKey as mermaidPluginKey } from '../mermaid/MermaidPlugin';
 import { pluginKey as plantumlPluginKey } from '../plantuml/PlantUmlPlugin';
 import { pluginKey as externalDiagramPluginKey } from '../external-diagram/ExternalDiagramPlugin';
+import { changedRangesMatchNode } from '../../../editor/lib/NodeFinder';
 import { createLineNumbersDecorations, createToolbarDecoration, createMermaidContainerDecoration } from './CodeBlockToolbar';
 
 export const codeBlockDecorationsKey = new PluginKey('codeBlockDecorations');
@@ -86,9 +87,12 @@ export function codeBlockDecorationsPlugin() {
         const plantumlStateChanged = !!plantumlMeta;
         const externalDiagramStateChanged = !!externalDiagramMeta;
 
-        // Recreate decorations only on document change or Mermaid state change.
-        // Selection changes are handled via CSS :focus-within and the view plugin below.
-        if (tr.docChanged || mermaidStateChanged || plantumlStateChanged || externalDiagramStateChanged) {
+        // Recreate decorations only when a code block (or diagram state) actually changed.
+        // Typing in paragraphs or table cells just maps existing widget positions.
+        const shouldRebuildForDoc =
+          tr.docChanged &&
+          changedRangesMatchNode(tr, oldState.doc, newState.doc, (node) => node.type.name === 'code_block');
+        if (shouldRebuildForDoc || mermaidStateChanged || plantumlStateChanged || externalDiagramStateChanged) {
           const baseMermaidState = mermaidPluginKey.getState(oldState);
           let effectiveMermaidState = baseMermaidState;
           if (baseMermaidState) {

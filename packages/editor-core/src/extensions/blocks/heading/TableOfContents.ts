@@ -112,6 +112,7 @@ export class TableOfContents {
   private filterText = '';
   private isVisible = false;
   private activeIndex = -1;
+  private activeClassAppliedPos: number | null = null;
   private scrollAreaEl: HTMLElement | null = null;
   private scrollHandler: (() => void) | null = null;
   private throttleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -381,7 +382,7 @@ export class TableOfContents {
   }
 
   private ensureStyles(): void {
-    if (this.dom.getById('easyview-toc-tree-styles')) return;
+    if (this.dom.document.getElementById('easyview-toc-tree-styles')) return;
     const style = this.dom.document.createElement('style');
     style.id = 'easyview-toc-tree-styles';
     style.textContent = `
@@ -951,11 +952,21 @@ export class TableOfContents {
       button.textContent = heading.text || tHeading('toc.emptyHeading');
       button.title = heading.text;
       button.addEventListener('click', () => {
-        this.navigateToHeading(heading);
-        this.highlightMiniMap();
+        const livePos = Number(button.dataset.pos);
+        const liveHeading = this.headings.find((h) => h.pos === livePos) ?? heading;
+        this.navigateToHeading(liveHeading);
+        if (this.view?.dom.closest('.inlinemd-booting')) {
+      requestAnimationFrame(() => this.highlightMiniMap());
+      return;
+    }
+    this.highlightMiniMap();
       });
       item.appendChild(button);
       this.miniMapList.appendChild(item);
+    }
+    if (this.view?.dom.closest('.inlinemd-booting')) {
+      requestAnimationFrame(() => this.highlightMiniMap());
+      return;
     }
     this.highlightMiniMap();
   }
@@ -983,11 +994,21 @@ export class TableOfContents {
   private updateMiniMap(transaction?: { docChanged?: boolean; selectionSet?: boolean }): void {
     if (transaction?.docChanged || !transaction) {
       const newHeadings = this.extractHeadings(this.view.state.doc);
-      if (this.headingsChanged(this.headings, newHeadings) || (this.miniMap?.hidden && newHeadings.length > 0)) {
+      if (this.headingsStructureChanged(this.headings, newHeadings) || (this.miniMap?.hidden && newHeadings.length > 0)) {
         this.headings = newHeadings;
         this.renderMiniMap();
         return;
       }
+      if (this.headingsPositionsChanged(this.headings, newHeadings)) {
+        const shiftMap = this.buildHeadingPosShiftMap(this.headings, newHeadings);
+        this.headings = newHeadings;
+        this.remapHeadingPositionsInState(shiftMap);
+        this.remapMiniMapDomPositions(shiftMap);
+      }
+    }
+    if (this.view?.dom.closest('.inlinemd-booting')) {
+      requestAnimationFrame(() => this.highlightMiniMap());
+      return;
     }
     this.highlightMiniMap();
   }
@@ -1023,6 +1044,7 @@ export class TableOfContents {
   private renderList(): void {
     if (!this.tocList) return;
     this.hideContextMenu();
+    this.activeClassAppliedPos = null;
 
     this.tocList.innerHTML = '';
     if (this.tableMode) {
@@ -1102,7 +1124,12 @@ export class TableOfContents {
       item.setAttribute('data-level', String(heading.level - adjustment));
       item.setAttribute('data-pos', String(heading.pos));
       item.title = heading.text;
-      item.addEventListener('contextmenu', (event) => this.showHeadingContextMenu(event, heading.pos));
+      const getHeadingPos = (): number => {
+        const raw = item.getAttribute('data-pos');
+        const parsed = raw !== null ? Number(raw) : NaN;
+        return Number.isFinite(parsed) ? parsed : heading.pos;
+      };
+      item.addEventListener('contextmenu', (event) => this.showHeadingContextMenu(event, getHeadingPos()));
 
       const toggleBtn = this.dom.document.createElement('button');
       toggleBtn.className = 'toc-item-toggle';
@@ -1122,7 +1149,7 @@ export class TableOfContents {
         toggleBtn.addEventListener('click', (event) => {
           event.preventDefault();
           event.stopPropagation();
-          this.toggleHeadingCollapse(heading.pos, hasChildrenBeyondMax);
+          this.toggleHeadingCollapse(getHeadingPos(), hasChildrenBeyondMax);
         });
       }
 
@@ -1155,11 +1182,12 @@ export class TableOfContents {
           event.preventDefault();
           return;
         }
-        this.draggedHeadingPos = heading.pos;
+        const livePos = getHeadingPos();
+        this.draggedHeadingPos = livePos;
         item.classList.add('dragging');
         if (event.dataTransfer) {
           event.dataTransfer.effectAllowed = 'move';
-          event.dataTransfer.setData('text/plain', String(heading.pos));
+          event.dataTransfer.setData('text/plain', String(livePos));
         }
       });
       dragBtn.addEventListener('dragend', () => {
@@ -1176,7 +1204,7 @@ export class TableOfContents {
         event.preventDefault();
         event.stopPropagation();
         if (actionsDisabled) return;
-        this.deleteHeadingSection(heading.pos);
+        this.deleteHeadingSection(getHeadingPos());
       });
 
       actions.appendChild(levelTag);
@@ -1189,23 +1217,26 @@ export class TableOfContents {
 
       item.addEventListener('click', (e) => {
         e.preventDefault();
+        const livePos = getHeadingPos();
         // Clicking a visible heading must also be able to expand its hidden
         // descendants when any H-level mode limits the rendered depth. Keep this
         // behavior consistent with the table-mode tree, while preserving the
         // existing click-to-navigate behavior.
         if (hasChildren) {
-          this.toggleHeadingCollapse(heading.pos, hasChildrenBeyondMax);
+          this.toggleHeadingCollapse(livePos, hasChildrenBeyondMax);
         }
-        this.navigateToHeading(heading);
+        const liveHeading = this.headings.find((h) => h.pos === livePos) ?? { ...heading, pos: livePos };
+        this.navigateToHeading(liveHeading);
       });
 
       if (!actionsDisabled) {
         item.addEventListener('dragover', (event) => {
-          if (this.draggedHeadingPos === null || this.draggedHeadingPos === heading.pos) return;
+          const livePos = getHeadingPos();
+          if (this.draggedHeadingPos === null || this.draggedHeadingPos === livePos) return;
           event.preventDefault();
           const rect = item.getBoundingClientRect();
           const placement: TocDropPlacement = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-          this.setDropIndicator(heading.pos, placement);
+          this.setDropIndicator(livePos, placement);
           if (event.dataTransfer) {
             event.dataTransfer.dropEffect = 'move';
           }
@@ -1214,7 +1245,7 @@ export class TableOfContents {
         item.addEventListener('dragleave', (event) => {
           const related = event.relatedTarget as Node | null;
           if (related && item.contains(related)) return;
-          if (this.dragOverHeadingPos === heading.pos) {
+          if (this.dragOverHeadingPos === getHeadingPos()) {
             this.clearDropIndicators();
           }
         });
@@ -1222,11 +1253,12 @@ export class TableOfContents {
         item.addEventListener('drop', (event) => {
           event.preventDefault();
           event.stopPropagation();
+          const livePos = getHeadingPos();
           const sourcePos = this.draggedHeadingPos;
           const placement = this.dragPlacement;
           this.clearDropIndicators();
-          if (sourcePos === null || placement === null || sourcePos === heading.pos) return;
-          this.moveHeadingSection(sourcePos, heading.pos, placement);
+          if (sourcePos === null || placement === null || sourcePos === livePos) return;
+          this.moveHeadingSection(sourcePos, livePos, placement);
         });
       }
 
@@ -1595,7 +1627,7 @@ export class TableOfContents {
     if (!this.scrollAreaEl) return null;
 
     const scrollEl = this.scrollAreaEl!;
-    const remainingScroll = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+    const scrollAreaRect = scrollEl.getBoundingClientRect();
 
     // Determine active heading from ALL headings (not filtered)
     let activePos = -1;
@@ -1614,7 +1646,6 @@ export class TableOfContents {
         if (!el) continue;
 
         const bounding = el.getBoundingClientRect();
-        const scrollAreaRect = scrollEl.getBoundingClientRect();
         const relativeTop = bounding.top - scrollAreaRect.top;
 
         // Track the last heading visible within the viewport
@@ -1632,8 +1663,11 @@ export class TableOfContents {
     }
 
     // When near the bottom (can't scroll a full viewport further), use last visible heading
-    if (remainingScroll < scrollEl.clientHeight * 0.5 && lastVisiblePos !== -1) {
-      activePos = lastVisiblePos;
+    if (lastVisiblePos !== -1 && scrollEl.scrollTop > 0) {
+      const remainingScroll = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+      if (remainingScroll < scrollEl.clientHeight * 0.5) {
+        activePos = lastVisiblePos;
+      }
     }
     return activePos;
   }
@@ -1840,6 +1874,8 @@ export class TableOfContents {
 
   private applyActiveClass(activePos: number, options?: { smooth?: boolean }): void {
     if (!this.tocList) return;
+    if (activePos === this.activeClassAppliedPos && !options?.smooth) return;
+    this.activeClassAppliedPos = activePos;
 
     // Update active class on TOC items (match by data-pos)
     const items = this.tocList.querySelectorAll('.toc-item');
@@ -1891,9 +1927,7 @@ export class TableOfContents {
     const activePos = this.findActiveHeadingPosBySelectionPos(this.view.state.selection.from);
     if (activePos < 0) return false;
     this.markSelectionActiveDriving();
-    if (!forceApply && activePos === this.activeIndex) {
-      // After renderList the DOM was rebuilt without `.active` — re-apply.
-      this.applyActiveClass(activePos);
+    if (!forceApply && activePos === this.activeIndex && this.activeClassAppliedPos === activePos) {
       return true;
     }
     this.activeIndex = activePos;
@@ -2005,16 +2039,77 @@ export class TableOfContents {
 
   // ─── Comparison ──────────────────────────────────────────────────────
 
-  private headingsChanged(a: HeadingEntry[], b: HeadingEntry[]): boolean {
+  private headingsStructureChanged(a: HeadingEntry[], b: HeadingEntry[]): boolean {
     if (a.length !== b.length) return true;
     for (let i = 0; i < a.length; i++) {
-      if (a[i].level !== b[i].level ||
-          a[i].text !== b[i].text ||
-          a[i].pos !== b[i].pos) {
+      if (a[i].level !== b[i].level || a[i].text !== b[i].text) {
         return true;
       }
     }
     return false;
+  }
+
+  private headingsPositionsChanged(a: HeadingEntry[], b: HeadingEntry[]): boolean {
+    if (a.length !== b.length) return true;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i].pos !== b[i].pos) return true;
+    }
+    return false;
+  }
+
+  private buildHeadingPosShiftMap(oldHeadings: HeadingEntry[], newHeadings: HeadingEntry[]): Map<number, number> {
+    const map = new Map<number, number>();
+    for (let i = 0; i < oldHeadings.length; i++) {
+      map.set(oldHeadings[i].pos, newHeadings[i].pos);
+    }
+    return map;
+  }
+
+  private remapHeadingPositionsInState(shiftMap: Map<number, number>): void {
+    this.rebuildHeadingKeyMap();
+    const nextVisible = new Set<number>();
+    this.visibleHeadingPosSet.forEach((oldPos) => {
+      nextVisible.add(shiftMap.get(oldPos) ?? oldPos);
+    });
+    this.visibleHeadingPosSet = nextVisible;
+    if (this.activeClassAppliedPos !== null && this.activeClassAppliedPos >= 0) {
+      this.activeClassAppliedPos = shiftMap.get(this.activeClassAppliedPos) ?? this.activeClassAppliedPos;
+    }
+    if (this.miniMapActivePos >= 0) {
+      this.miniMapActivePos = shiftMap.get(this.miniMapActivePos) ?? this.miniMapActivePos;
+    }
+  }
+
+  private remapListDomPositions(shiftMap: Map<number, number>): void {
+    if (!this.tocList) return;
+    this.tocList.querySelectorAll<HTMLElement>('.toc-item[data-pos]').forEach((item) => {
+      const oldPos = Number(item.getAttribute('data-pos'));
+      const newPos = shiftMap.get(oldPos);
+      if (newPos !== undefined && newPos !== oldPos) {
+        item.setAttribute('data-pos', String(newPos));
+      }
+    });
+  }
+
+  private remapMiniMapDomPositions(shiftMap: Map<number, number>): void {
+    if (this.miniMapList) {
+      this.miniMapList.querySelectorAll<HTMLElement>('.outline-minimap-item[data-pos]').forEach((item) => {
+        const oldPos = Number(item.dataset.pos);
+        const newPos = shiftMap.get(oldPos);
+        if (newPos !== undefined && newPos !== oldPos) {
+          item.dataset.pos = String(newPos);
+        }
+      });
+    }
+    if (this.miniMapRail) {
+      this.miniMapRail.querySelectorAll<HTMLElement>('.outline-minimap-dash[data-pos]').forEach((dash) => {
+        const oldPos = Number(dash.dataset.pos);
+        const newPos = shiftMap.get(oldPos);
+        if (newPos !== undefined && newPos !== oldPos) {
+          dash.dataset.pos = String(newPos);
+        }
+      });
+    }
   }
 
   // ─── Public API ──────────────────────────────────────────────────────
@@ -2048,9 +2143,18 @@ export class TableOfContents {
     let headingsDirty = false;
     if (shouldScan) {
       const newHeadings = this.extractHeadings(view.state.doc);
-      if (this.headingsChanged(this.headings, newHeadings)) {
+      if (this.headingsStructureChanged(this.headings, newHeadings)) {
         this.headings = newHeadings;
         headingsDirty = true;
+      } else if (this.headingsPositionsChanged(this.headings, newHeadings)) {
+        // Heading text/levels are unchanged (only document offsets shifted from edits elsewhere):
+        // update cached/DOM data-pos in place without rebuilding every TOC list item.
+        const shiftMap = this.buildHeadingPosShiftMap(this.headings, newHeadings);
+        this.headings = newHeadings;
+        this.remapHeadingPositionsInState(shiftMap);
+        if (!this.tableMode) {
+          this.remapListDomPositions(shiftMap);
+        }
       }
     }
 
@@ -2153,6 +2257,10 @@ export class TableOfContents {
     scrollEl.addEventListener('scroll', this.sourceScrollHandler, { passive: true });
     if (this.isVisible) this.renderList();
     this.highlightActiveHeading();
+    if (this.view?.dom.closest('.inlinemd-booting')) {
+      requestAnimationFrame(() => this.highlightMiniMap());
+      return;
+    }
     this.highlightMiniMap();
   }
 
@@ -2164,6 +2272,10 @@ export class TableOfContents {
     this.sourceScrollHandler = null;
     this.sourceGetActivePos = null;
     if (this.isVisible) this.renderList();
+    if (this.view?.dom.closest('.inlinemd-booting')) {
+      requestAnimationFrame(() => this.highlightMiniMap());
+      return;
+    }
     this.highlightMiniMap();
   }
 

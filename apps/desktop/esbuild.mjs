@@ -46,6 +46,7 @@ const rendererBuildPromise = build({
   bundle: true,
   entryPoints: {
     renderer: path.join(appDir, 'src/renderer/renderer.ts'),
+    'mermaid-host': path.join(appDir, 'src/renderer/mermaid-host.ts'),
     'workers/doc-worker': path.join(appDir, 'src/renderer/preview/workers/doc-worker.ts'),
   },
   outdir: rendererDir,
@@ -143,6 +144,7 @@ await mkdir(path.join(distDir, 'main/application/browser'), { recursive: true })
 await mkdir(path.join(distDir, 'browser'), { recursive: true });
 await Promise.all([
   cp(path.join(appDir, 'src/renderer/index.html'), path.join(rendererDir, 'index.html')),
+  cp(path.join(appDir, 'src/renderer/mermaid-host.html'), path.join(rendererDir, 'mermaid-host.html')),
   cp(path.join(appDir, 'src/renderer/desktop.css'), path.join(rendererDir, 'desktop.css')),
   writeHeicHostHtml(),
   cp(path.join(workspaceDir, 'packages/editor-core/src/webview.css'), path.join(rendererDir, 'webview.css')),

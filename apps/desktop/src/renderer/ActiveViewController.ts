@@ -351,7 +351,7 @@ export class ActiveViewController {
   }
 
   private async showPaneTab(pane: GroupPane, tab: DesktopTab | null, request: number): Promise<void> {
-    pane.toolbarToggle.hidden = !tab || tab.kind === 'history' || tab.kind === 'browser';
+    pane.toolbarToggle.hidden = !tab || tab.kind === 'history' || tab.kind === 'browser' || isExcalidrawTab(tab);
     const history = this.historyViews.get(pane.groupId);
     if (history && history.tabId !== tab?.id) { history.view.dispose(); this.historyViews.delete(pane.groupId); }
     // Capture before clearing so a cancelled dirty-preview close can restore the prior tab.
@@ -495,6 +495,15 @@ function applySplitRatio(first: HTMLElement, second: HTMLElement, ratio: number)
   const clamped = Math.max(0.05, Math.min(0.95, ratio));
   first.style.flex = `${clamped} 1 0%`;
   second.style.flex = `${1 - clamped} 1 0%`;
+}
+
+function isExcalidrawTab(tab: DesktopTab | null): boolean {
+  if (!tab || tab.kind !== 'preview') return false;
+  const lower = tab.fileName.toLowerCase();
+  return lower.endsWith('.excalidraw')
+    || lower.endsWith('.excalidraw.json')
+    || lower.endsWith('.excalidraw.svg')
+    || lower.endsWith('.excalidraw.png');
 }
 
 function previewKey(tabId: string, relativePath: string): string {

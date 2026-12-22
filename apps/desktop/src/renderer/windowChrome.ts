@@ -28,9 +28,35 @@ export function installWindowChrome({ workbench, leading, trailing }: WindowChro
     }
   };
   const schedule = (): void => { if (!frame) frame = requestAnimationFrame(layout); };
+  const isWorkbenchChromeContainer = (node: Node | null): boolean => {
+    if (!(node instanceof Element)) return false;
+    return node === workbench ||
+      node.classList.contains('desktop-tab-bar') ||
+      node.classList.contains('desktop-editor-group') ||
+      node.classList.contains('desktop-group-content') ||
+      node.id === 'desktop-split-root' ||
+      node.id === 'desktop-main-row' ||
+      node.id === 'desktop-center-pane';
+  };
+  const handleMutations = (records: MutationRecord[]): void => {
+    for (const record of records) {
+      if (isWorkbenchChromeContainer(record.target)) {
+        schedule();
+        return;
+      }
+      if (record.type === 'childList') {
+        for (const added of record.addedNodes) {
+          if (isWorkbenchChromeContainer(added)) { schedule(); return; }
+        }
+        for (const removed of record.removedNodes) {
+          if (isWorkbenchChromeContainer(removed)) { schedule(); return; }
+        }
+      }
+    }
+  };
   const resize = new ResizeObserver(schedule);
   for (const node of [workbench, leading, trailing]) resize.observe(node);
-  const mutations = new MutationObserver(schedule);
+  const mutations = new MutationObserver(handleMutations);
   mutations.observe(workbench, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
   window.addEventListener('resize', schedule);
   schedule();

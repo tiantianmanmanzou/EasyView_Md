@@ -6,7 +6,7 @@
  */
 
 import type { Node, ResolvedPos } from "prosemirror-model";
-import type { Selection } from "prosemirror-state";
+import type { Selection, Transaction } from "prosemirror-state";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -110,3 +110,70 @@ export const findParentNodeClosestToPos = (
 
   return undefined;
 };
+
+export interface ChangedDocRange {
+  oldFrom: number;
+  oldTo: number;
+  newFrom: number;
+  newTo: number;
+}
+
+/**
+ * Returns document-level old/new ranges touched by `tr.mapping`.
+ * Returns `null` if any step has an empty StepMap (e.g. AttrStep).
+ */
+export function getChangedRanges(tr: Transaction): ChangedDocRange[] | null {
+  const ranges: ChangedDocRange[] = [];
+  const maps = tr.mapping.maps;
+  for (let i = 0; i < maps.length; i++) {
+    let sawRange = false;
+    const beforeMap = tr.mapping.slice(0, i).invert();
+    const afterMap = tr.mapping.slice(i + 1);
+    maps[i].forEach((oldStart, oldEnd, newStart, newEnd) => {
+      sawRange = true;
+      ranges.push({
+        oldFrom: beforeMap.map(oldStart, -1),
+        oldTo: beforeMap.map(oldEnd, 1),
+        newFrom: afterMap.map(newStart, -1),
+        newTo: afterMap.map(newEnd, 1),
+      });
+    });
+    if (!sawRange) return null;
+  }
+  return ranges;
+}
+
+function rangeTouchesPredicate(doc: Node, from: number, to: number, predicate: Predicate): boolean {
+  const clampedFrom = Math.max(0, Math.min(from, doc.content.size));
+  const clampedTo = Math.max(clampedFrom, Math.min(to, doc.content.size));
+  const $from = doc.resolve(clampedFrom);
+  for (let d = $from.depth; d > 0; d--) {
+    if (predicate($from.node(d))) return true;
+  }
+  let matched = false;
+  doc.nodesBetween(clampedFrom, clampedTo, (node) => {
+    if (matched) return false;
+    if (predicate(node)) {
+      matched = true;
+      return false;
+    }
+    return undefined;
+  });
+  return matched;
+}
+
+/** True when any step in `tr` touches or contains a node matching `predicate`. */
+export function changedRangesMatchNode(
+  tr: Transaction,
+  oldDoc: Node,
+  newDoc: Node,
+  predicate: Predicate,
+): boolean {
+  const ranges = getChangedRanges(tr);
+  if (!ranges) return true;
+  for (const r of ranges) {
+    if (rangeTouchesPredicate(oldDoc, r.oldFrom, r.oldTo, predicate)) return true;
+    if (rangeTouchesPredicate(newDoc, r.newFrom, r.newTo, predicate)) return true;
+  }
+  return false;
+}

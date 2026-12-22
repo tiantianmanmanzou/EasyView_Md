@@ -25,6 +25,7 @@ import {
   Extension,
   type SerializerNodeHandler,
 } from '../../../editor/EditorExtension';
+import { changedRangesMatchNode } from '../../../editor/lib/NodeFinder';
 
 export interface HeadingExtensionOptions {
   document?: Document;
@@ -134,8 +135,18 @@ export class HeadingExtension extends Extension {
         init(_, { doc }) {
           return DecorationSet.create(doc, createHeadingWidgets(doc, options));
         },
-        apply(tr, oldDecoSet) {
+        apply(tr, oldDecoSet, oldState, newState) {
           if (tr.docChanged) {
+            if (
+              !changedRangesMatchNode(
+                tr,
+                oldState.doc,
+                newState.doc,
+                (node) => node.type.name === 'heading'
+              )
+            ) {
+              return oldDecoSet.map(tr.mapping, tr.doc);
+            }
             return DecorationSet.create(tr.doc, createHeadingWidgets(tr.doc, options));
           }
           return oldDecoSet.map(tr.mapping, tr.doc);
@@ -159,8 +170,19 @@ export class HeadingExtension extends Extension {
           );
           return DecorationSet.create(doc, decorations);
         },
-        apply(tr, oldDecoSet) {
+        apply(tr, oldDecoSet, oldState, newState) {
           if (tr.docChanged) {
+            if (
+              oldDecoSet === DecorationSet.empty &&
+              !changedRangesMatchNode(
+                tr,
+                oldState.doc,
+                newState.doc,
+                (node) => node.type.name === 'heading'
+              )
+            ) {
+              return DecorationSet.empty;
+            }
             const decorations: Decoration[] = findCollapsedNodes(tr.doc).map(
               (block) =>
                 Decoration.node(block.pos, block.pos + block.node.nodeSize, {
@@ -260,6 +282,23 @@ export function toggleAllHeadings(
 
 // ─── Widget creation ────────────────────────────────────────────────────────
 
+function resolveHeadingPos(view: EditorView, el: HTMLElement, fallbackPos: number): number {
+  try {
+    const headingEl = el.closest('h1, h2, h3, h4, h5, h6');
+    const domPos = view.posAtDOM(headingEl ?? el, 0);
+    const $pos = view.state.doc.resolve(domPos);
+    for (let depth = $pos.depth; depth >= 1; depth--) {
+      if ($pos.node(depth).type.name === 'heading') {
+        return $pos.before(depth);
+      }
+    }
+    if (view.state.doc.nodeAt(domPos)?.type.name === 'heading') return domPos;
+  } catch {
+    // Fallback to initial pos if DOM mapping fails.
+  }
+  return fallbackPos;
+}
+
 function createHeadingWidgets(doc: ProsemirrorNode, options: HeadingExtensionOptions): Decoration[] {
   const ownerDocument = options.document ?? document;
   const decorations: Decoration[] = [];
@@ -288,10 +327,13 @@ function createHeadingWidgets(doc: ProsemirrorNode, options: HeadingExtensionOpt
             anchor.addEventListener('mousedown', (event) => {
               event.preventDefault();
               if (event.button !== 0) return;
+              const currentPos = resolveHeadingPos(view, anchor, headingPos);
+              const currentNode = view.state.doc.nodeAt(currentPos);
+              if (!currentNode || currentNode.type.name !== 'heading') return;
               const anchors = getHeadingAnchors(view.state.doc);
-              const found = anchors.find((a) => a.pos === headingPos);
+              const found = anchors.find((a) => a.pos === currentPos);
               if (found) {
-                const md = `[${node.textContent}](#${found.id})`;
+                const md = `[${currentNode.textContent}](#${found.id})`;
                 ownerDocument.defaultView?.navigator.clipboard.writeText(md).then(
                   () => options.onToast?.(tHeading('anchor.linkCopied')),
                   () => {}
@@ -308,7 +350,7 @@ function createHeadingWidgets(doc: ProsemirrorNode, options: HeadingExtensionOpt
             fold.addEventListener('mousedown', (event) => {
               event.preventDefault();
               if (event.button !== 0) return;
-              toggleHeadingFold(view, headingPos);
+              toggleHeadingFold(view, resolveHeadingPos(view, fold, headingPos));
             });
 
             const container = ownerDocument.createElement('span');
@@ -330,7 +372,7 @@ function createHeadingWidgets(doc: ProsemirrorNode, options: HeadingExtensionOpt
       decorations.push(
         Decoration.widget(
           pos + node.nodeSize - 1,
-          () => {
+          (view) => {
             const trailing = ownerDocument.createElement('span');
             trailing.className = 'heading-trailing';
             trailing.contentEditable = 'false';
@@ -345,7 +387,7 @@ function createHeadingWidgets(doc: ProsemirrorNode, options: HeadingExtensionOpt
             copyBtn.addEventListener('mousedown', (event) => {
               event.preventDefault();
               if (event.button !== 0) return;
-              options.onCopyOutlinePath?.(headingPos);
+              options.onCopyOutlinePath?.(resolveHeadingPos(view, copyBtn, headingPos));
             });
 
             trailing.appendChild(copyBtn);
@@ -362,7 +404,7 @@ function createHeadingWidgets(doc: ProsemirrorNode, options: HeadingExtensionOpt
                 event.preventDefault();
                 event.stopPropagation();
                 if (event.button !== 0) return;
-                options.onSendHeadingToChat?.(headingPos);
+                options.onSendHeadingToChat?.(resolveHeadingPos(view, chatBtn, headingPos));
               });
               trailing.appendChild(chatBtn);
             }
@@ -378,7 +420,7 @@ function createHeadingWidgets(doc: ProsemirrorNode, options: HeadingExtensionOpt
               terminalBtn.addEventListener('mousedown', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                if (event.button === 0) options.onInsertIntoITerm?.(headingPos);
+                if (event.button === 0) options.onInsertIntoITerm?.(resolveHeadingPos(view, terminalBtn, headingPos));
               });
               trailing.appendChild(terminalBtn);
             }

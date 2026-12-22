@@ -40,6 +40,13 @@ import {
 } from '../../application/document/documentWorkflow';
 import { handleEditorMessage } from '../../application/editor/editorMessageHandler';
 import {
+  closeDesktopTerminalSession,
+  openDesktopTerminalSession,
+  openExternalTerminal,
+  resizeDesktopTerminalSession,
+  writeDesktopTerminalSession,
+} from '../../application/terminal/desktopTerminalWorkflow';
+import {
   createMenu,
   createNewWindow,
   discardPendingSessionWindowRestore,
@@ -1296,5 +1303,48 @@ export function registerDesktopIpc(): void {
       console.error('[EasyView_Md] Failed to handle editor message:', error);
       void showOperationError(failure('UNKNOWN', error instanceof Error ? error.message : tIpc('editor.operationFailed')));
     });
+  });
+
+  registerHandle('terminal.open', (event, value: unknown) => {
+    assertTrustedRenderer(event);
+    const options = isRecord(value) ? value : {};
+    const cwd = typeof options.cwd === 'string' && options.cwd.length > 0 ? options.cwd : undefined;
+    const cols = typeof options.cols === 'number' && Number.isInteger(options.cols) && options.cols > 0 ? options.cols : undefined;
+    const rows = typeof options.rows === 'number' && Number.isInteger(options.rows) && options.rows > 0 ? options.rows : undefined;
+    try {
+      return success(openDesktopTerminalSession({ cwd, cols, rows }));
+    } catch (error) {
+      return failure('UNKNOWN', error instanceof Error ? error.message : tIpc('editor.operationFailed'));
+    }
+  });
+
+  registerEvent('terminal.write', (event, value: unknown) => {
+    if (!trustedRenderer(event) || !isRecord(value)) return;
+    if (typeof value.sessionId !== 'string' || typeof value.data !== 'string') return;
+    writeDesktopTerminalSession(value.sessionId, value.data);
+  });
+
+  registerEvent('terminal.resize', (event, value: unknown) => {
+    if (!trustedRenderer(event) || !isRecord(value)) return;
+    if (typeof value.sessionId !== 'string' || !Number.isInteger(value.cols) || !Number.isInteger(value.rows)) return;
+    resizeDesktopTerminalSession(value.sessionId, value.cols as number, value.rows as number);
+  });
+
+  registerHandle('terminal.close', (event, sessionId: unknown) => {
+    assertTrustedRenderer(event);
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return failure('INVALID_ARGUMENT', 'invalid sessionId');
+    closeDesktopTerminalSession(sessionId);
+    return success(true);
+  });
+
+  registerHandle('terminal.openExternal', (event, cwd: unknown) => {
+    assertTrustedRenderer(event);
+    const targetCwd = typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined;
+    try {
+      openExternalTerminal(targetCwd);
+      return success(true);
+    } catch (error) {
+      return failure('UNKNOWN', error instanceof Error ? error.message : tIpc('editor.operationFailed'));
+    }
   });
 }

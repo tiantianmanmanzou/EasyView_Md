@@ -13,7 +13,7 @@ import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { isCode, isMermaid } from "../../../editor/lib/CodeDetection";
 import {
-  findBlockNodes,
+  changedRangesMatchNode,
   type NodeWithPos,
   findParentNode,
 } from "../../../editor/lib/NodeFinder";
@@ -28,6 +28,21 @@ import { tBlocks } from "../blocks.i18n";
 export const pluginKey = new PluginKey("mermaid");
 
 export type MermaidOpenExternalLink = (href: string) => void;
+
+export type MermaidSvgRenderer = (params: {
+  id: string;
+  text: string;
+  isDark: boolean;
+  fontFamily?: string;
+  themeVariables?: Record<string, string>;
+}) => Promise<{ svg: string; bindFunctions?: (element: Element) => void }>;
+
+let mermaidSandboxRenderer: MermaidSvgRenderer | null = null;
+
+/** Register an out-of-document (e.g., hidden iframe) Mermaid renderer so SVG measurement never forces reflow on large documents. */
+export function setMermaidSandboxRenderer(renderer: MermaidSvgRenderer | null): void {
+  mermaidSandboxRenderer = renderer;
+}
 
 export type MermaidState = {
   decorationSet: DecorationSet;
@@ -318,34 +333,37 @@ export class MermaidRenderer {
     let bindFunctions: ((element: Element) => void) | undefined;
 
     if (!svg) {
-      const renderElement = document.createElement("div");
       const tempId = `offscreen-mermaid-${this.diagramId}-${version}`;
-      renderElement.id = tempId;
-      renderElement.style.cssText =
-        "position:absolute;left:-9999px;top:-9999px;font-size:12px;";
-      document.body.appendChild(renderElement);
-      try {
-        const rendered = await withMermaidRuntimeLock(async () => {
-          mermaid ??= (await import("mermaid")).default;
-          mermaid.initialize({
-            startOnLoad: false,
-            suppressErrorRendering: true,
-            flowchart: { wrappingWidth: 320 },
-            gantt: { useWidth: 700 },
-            pie: { useWidth: 700 },
-            fontSize: 12,
-            theme: isDark ? "dark" : "base",
-            darkMode: isDark,
+      const rendered = await withMermaidRuntimeLock(async () => {
+        if (mermaidSandboxRenderer) {
+          const fontFamily = this.element.ownerDocument?.body
+            ? getComputedStyle(this.element.ownerDocument.body).fontFamily || undefined
+            : undefined;
+          return mermaidSandboxRenderer({
+            id: tempId,
+            text,
+            isDark,
+            fontFamily,
             themeVariables: isDark ? undefined : LIGHT_THEME_VARIABLES,
           });
-          return mermaid.render(tempId, text);
+        }
+        mermaid ??= (await import("mermaid")).default;
+        mermaid.initialize({
+          startOnLoad: false,
+          suppressErrorRendering: true,
+          flowchart: { wrappingWidth: 320 },
+          gantt: { useWidth: 700 },
+          pie: { useWidth: 700 },
+          fontSize: 12,
+          theme: isDark ? "dark" : "base",
+          darkMode: isDark,
+          themeVariables: isDark ? undefined : LIGHT_THEME_VARIABLES,
         });
-        svg = rendered.svg;
-        bindFunctions = rendered.bindFunctions;
-        if (text && !this.disposed) this.cache.set(key, svg);
-      } finally {
-        renderElement.remove();
-      }
+        return mermaid.render(tempId, text);
+      });
+      svg = rendered.svg;
+      bindFunctions = rendered.bindFunctions;
+      if (text && !this.disposed) this.cache.set(key, svg);
     }
 
     if (
@@ -411,9 +429,14 @@ function getNewState({
   const decorations: Decoration[] = [];
 
   // Find all blocks that represent Mermaid diagrams (supports both "mermaid" and "mermaidjs")
-  const allBlocks = findBlockNodes(doc, true); // MUST use true to descend into document structure
-  const codeBlocks = allBlocks.filter((item) => isCode(item.node));
-  const blocks = codeBlocks.filter((item) => isMermaid(item.node));
+  const blocks: NodeWithPos[] = [];
+  doc.descendants((node, pos) => {
+    if (isCode(node)) {
+      if (isMermaid(node)) blocks.push({ node, pos });
+      return false;
+    }
+    return undefined;
+  });
 
   blocks.forEach((block) => {
     const existingDecorations = pluginState.decorationSet.find(
@@ -542,12 +565,22 @@ export default function Mermaid({
         // @ts-expect-error accessing private field.
         const isPaste = transaction.meta?.paste;
 
-        // Recalculate on any doc change, paste, or theme toggle
-        if (isPaste || mermaidMeta || themeToggled || transaction.docChanged) {
+        // Recalculate on paste/meta/theme toggle, or on doc change only when
+        // the document already holds mermaid diagrams or the edit touches one.
+        if (isPaste || mermaidMeta || themeToggled) {
           return getNewState({
             doc: transaction.doc,
             pluginState: nextPluginState,
           });
+        }
+        if (transaction.docChanged) {
+          const hasExistingMermaid = pluginState.decorationSet.find().length > 0;
+          if (hasExistingMermaid || changedRangesMatchNode(transaction, oldState.doc, transaction.doc, isMermaid)) {
+            return getNewState({
+              doc: transaction.doc,
+              pluginState: nextPluginState,
+            });
+          }
         }
 
         return nextPluginState;

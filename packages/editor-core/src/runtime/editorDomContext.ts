@@ -40,8 +40,13 @@ export function createEditorDomContext(root: EasyViewEditorRoot = document): Edi
     eventTarget: isDocument(root) ? ownerWindow : root,
     overlayRoot: isDocument(root) ? ownerDocument.body : root,
     themeRoot: isDocument(root) ? ownerDocument.body : root,
-    getById: <T extends HTMLElement = HTMLElement>(id: string): T | null =>
-      Array.from(root.querySelectorAll<HTMLElement>('[id]')).find((element) => element.id === id) as T | undefined ?? null,
+    getById: <T extends HTMLElement = HTMLElement>(id: string): T | null => {
+      if ('getElementById' in root && typeof root.getElementById === 'function') {
+        return root.getElementById(id) as T | null;
+      }
+      const escaped = id.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      return root.querySelector<T>(`[id="${escaped}"]`);
+    },
     query,
     queryAll: <T extends Element = Element>(selector: string): T[] =>
       Array.from(root.querySelectorAll<T>(selector)),

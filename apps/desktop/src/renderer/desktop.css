@@ -105,8 +105,8 @@ body { font-family: var(--easyview-document-font-family); }
 .desktop-title-button:hover, .desktop-title-button.active { background: var(--vscode-toolbar-hoverBackground); color: var(--vscode-focusBorder); }
 #workspace-toggle svg { stroke-width: 1.3; }
 /* Side panels retain a top drag region aligned with the tabs. */
-#workspace-explorer, #version-guard-host, #desktop-ai-chat-host > .ai-chat-panel { box-sizing: border-box; padding-top: var(--desktop-chrome-height); }
-#workspace-explorer::before, #version-guard-host::before, #desktop-ai-chat-host > .ai-chat-panel::before { content: ''; position: absolute; inset: 0 0 auto; height: var(--desktop-chrome-height); background: var(--vscode-editorWidget-background); -webkit-app-region: drag; }
+#workspace-explorer, #version-guard-host, #desktop-ai-chat-host > .ai-chat-panel, #desktop-ai-chat-host > .desktop-terminal-panel { box-sizing: border-box; padding-top: var(--desktop-chrome-height); }
+#workspace-explorer::before, #version-guard-host::before, #desktop-ai-chat-host > .ai-chat-panel::before, #desktop-ai-chat-host > .desktop-terminal-panel::before { content: ''; position: absolute; inset: 0 0 auto; height: var(--desktop-chrome-height); background: var(--vscode-editorWidget-background); -webkit-app-region: drag; }
 #desktop-ai-chat-host { position: relative; }
 .desktop-editor-session { flex-direction: column; container-type: inline-size; }
 .easyview-desktop .file-header-bar {
@@ -158,8 +158,8 @@ body { font-family: var(--easyview-document-font-family); }
 #desktop-center-pane { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 #desktop-split-root { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 #desktop-split-root[hidden], #desktop-welcome[hidden] { display: none !important; }
-/* Editor overlays mount on <body>, so hiding the split root alone leaves them floating over the welcome page. */
-body.desktop-welcome-active :is(.ai-changes-toast, .ai-scroll-markers, .ai-left-markers, .easyview-change-scrollbar) { display: none !important; }
+/* Editor overlays mount on <body>, so hiding the split root or switching to non-editor tabs leaves them floating. */
+body:is(.desktop-welcome-active, .desktop-no-visible-editor) :is(.ai-changes-toast, .ai-scroll-markers, .ai-left-markers, .easyview-change-scrollbar) { display: none !important; }
 body.desktop-welcome-full #workspace-explorer { display: none !important; }
 body.desktop-welcome-full #workspace-toggle,
 body.desktop-welcome-full #version-guard-toggle { visibility: hidden; }
@@ -323,6 +323,7 @@ body.desktop-split-resizing[data-split-resize="vertical"] * { cursor: row-resize
   scrollbar-gutter: auto;
 }
 #desktop-editor-mount, .desktop-editor-mount {
+  position: relative;
   display: flex;
   flex-direction: column;
 }
@@ -571,13 +572,24 @@ body.desktop-split-resizing[data-split-resize="vertical"] * { cursor: row-resize
 .desktop-command-palette-item kbd { opacity: .7; font: inherit; }
 .desktop-editor-session {
   display: flex;
+  position: absolute;
+  inset: 0;
   min-width: 0;
   min-height: 0;
   width: 100%;
-  flex: 1;
+  height: 100%;
   overflow: hidden;
+  z-index: 0;
+  contain: strict;
 }
-.desktop-editor-session[hidden] { display: none !important; }
+.desktop-editor-session[hidden] {
+  display: flex !important;
+  visibility: hidden !important;
+  content-visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  z-index: -1 !important;
+}
 #desktop-tab-bar, .desktop-tab-bar {
   box-sizing: border-box; -webkit-app-region: drag; display: flex; flex-direction: column; min-width: 0; flex: 0 0 auto; overflow: hidden;
   border-bottom: 1px solid var(--vscode-panel-border); background: var(--vscode-editorWidget-background);
@@ -843,7 +855,7 @@ body.tab-tear-off .dock-ghost-tab { outline: 1px solid color-mix(in srgb, var(--
   pointer-events: none;
   user-select: none;
 }
-.workspace-chevron { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; line-height: 0; color: inherit; opacity: .85; }
+.workspace-chevron { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 100%; flex: none; line-height: 0; color: inherit; opacity: .85; }
 .workspace-chevron.is-directory::before { box-sizing: border-box; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; content: ''; transform: translateX(-1px) rotate(-45deg); transition: transform 120ms ease; }
 .workspace-chevron.is-directory.is-expanded::before { transform: translateY(-1px) rotate(45deg); }
 .workspace-entry-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; line-height: 0; flex: none; color: inherit; }
@@ -931,16 +943,9 @@ body.tab-tear-off .dock-ghost-tab { outline: 1px solid color-mix(in srgb, var(--
 #file-preview-root { --easyview-preview-text-color: var(--vscode-editor-foreground); background: var(--file-viewer-bg, var(--vscode-editor-background)); color: var(--easyview-preview-text-color); }
 body:not([data-mdpre-accent='default'])[data-mdpre-accent] #file-preview-root { --easyview-preview-text-color: var(--mdpre-accent-text, var(--mdpre-accent, var(--vscode-editor-foreground))); }
 /* Preview chrome/layout styles live in preview.css (SSOT). */
-.workspace-entry.active {
-  /* Open tab indicator — quieter than selection so browsing other nodes stays clear. */
-  background: color-mix(in srgb, var(--easyview-list-selection-background) 55%, transparent);
-}
 .workspace-entry.selected {
   background: var(--easyview-list-selection-background);
   box-shadow: inset 2px 0 var(--vscode-focusBorder);
-}
-.workspace-entry.selected.active {
-  background: var(--easyview-list-selection-background);
 }
 .workspace-entry:focus-within { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 .workspace-entry:focus-within:has(.workspace-rename-input) { outline: none; }
@@ -1004,7 +1009,6 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] #file-preview-root { 
   user-select: none;
 }
 .workspace-icon-tile:hover { background: var(--vscode-list-hoverBackground); }
-.workspace-icon-tile.active { background: color-mix(in srgb, var(--easyview-list-selection-background) 55%, transparent); }
 .workspace-icon-tile.selected { background: var(--easyview-list-selection-background); }
 .workspace-icon-tile:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
 .workspace-icon-tile.is-dragging { opacity: .45; }
@@ -1309,6 +1313,278 @@ body.desktop-welcome-active:not(.desktop-welcome-full) #version-guard-host { bac
 .folder-icon-picker-tile:hover {
   border-color: var(--vscode-focusBorder); background: var(--vscode-list-hoverBackground); transform: scale(1.05);
 }
+
+/* Desktop right-panel mode switcher (AI / Terminal) */
+#desktop-ai-chat-host .ai-chat-panel-icon { display: none; }
+#desktop-ai-chat-host[data-panel-mode="terminal"] > .ai-chat-panel { display: none !important; }
+#desktop-ai-chat-host[data-panel-mode="ai"] > .desktop-terminal-panel { display: none !important; }
+
+.desktop-panel-mode-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  margin-right: auto;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--vscode-editorWidget-foreground) 7%, transparent);
+}
+.desktop-panel-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-editorWidget-foreground);
+  opacity: 0.65;
+  cursor: pointer;
+  transition: background 120ms ease, opacity 120ms ease;
+}
+.desktop-panel-mode-btn:hover { opacity: 0.95; background: var(--vscode-toolbar-hoverBackground); }
+.desktop-panel-mode-btn.active {
+  opacity: 1;
+  background: var(--vscode-editor-background);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+.desktop-panel-mode-btn svg { width: 14px; height: 14px; }
+
+/* Desktop Terminal Panel */
+.desktop-terminal-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  min-width: 280px;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.2));
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-editorWidget-foreground);
+}
+.desktop-terminal-panel.hidden { display: none; }
+#desktop-ai-chat-host[data-dock-side="left"] .desktop-terminal-panel {
+  border-left: 0;
+  border-right: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.2));
+}
+.desktop-terminal-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+  -webkit-app-region: no-drag;
+}
+#desktop-ai-chat-host[data-dock-side="left"] .desktop-terminal-resizer { left: auto; right: 0; }
+.desktop-terminal-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background 120ms ease;
+}
+#desktop-ai-chat-host[data-dock-side="left"] .desktop-terminal-resizer::after { left: auto; right: 0; }
+.desktop-terminal-resizer:hover::after,
+.desktop-terminal-panel.resizing .desktop-terminal-resizer::after { background: var(--vscode-focusBorder); }
+
+.desktop-terminal-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+.desktop-terminal-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.desktop-terminal-icon-btn {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-editorWidget-foreground);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.desktop-terminal-icon-btn:hover { background: var(--vscode-toolbar-hoverBackground); }
+.desktop-terminal-text-btn { font-size: 11px; font-weight: 600; width: 26px; flex: 0 0 26px; }
+
+.desktop-terminal-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  min-height: 26px;
+  flex: 0 0 auto;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editorWidget-background);
+}
+.desktop-terminal-tab-add {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-editorWidget-foreground);
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.75;
+}
+.desktop-terminal-tab-add:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground); }
+.desktop-terminal-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px 0 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--vscode-editorWidget-foreground);
+  opacity: 0.72;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.desktop-terminal-tab:hover { opacity: 0.95; background: var(--vscode-toolbar-hoverBackground); }
+.desktop-terminal-tab.active {
+  opacity: 1;
+  background: var(--vscode-editor-background);
+  box-shadow: inset 0 0 0 1px var(--vscode-panel-border);
+}
+.desktop-terminal-tab.exited .desktop-terminal-tab-label { opacity: 0.6; font-style: italic; }
+.desktop-terminal-tab-close,
+.desktop-terminal-tab-action {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.desktop-terminal-tab-close:hover,
+.desktop-terminal-tab-action:hover { background: var(--vscode-toolbar-hoverBackground); }
+
+.desktop-terminal-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editorWidget-background);
+}
+.desktop-terminal-search.hidden { display: none; }
+.desktop-terminal-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground, var(--vscode-editorWidget-foreground));
+  font-size: 12px;
+  outline: none;
+}
+.desktop-terminal-search-input:focus { border-color: var(--vscode-focusBorder); }
+.desktop-terminal-search-btn {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-editorWidget-foreground);
+  font-size: 11px;
+  cursor: pointer;
+}
+.desktop-terminal-search-btn:hover { background: var(--vscode-toolbar-hoverBackground); }
+.desktop-terminal-search-btn.active {
+  border-color: var(--vscode-focusBorder);
+  background: color-mix(in srgb, var(--vscode-focusBorder) 20%, transparent);
+}
+
+.desktop-terminal-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--vscode-editorWidget-background);
+}
+.desktop-terminal-instance {
+  position: absolute;
+  inset: 0;
+  display: none;
+  padding: 0;
+  box-sizing: border-box;
+  background: var(--vscode-editorWidget-background);
+}
+.desktop-terminal-instance.active { display: block; }
+.desktop-terminal-instance .xterm,
+.desktop-terminal-instance .xterm-viewport,
+.desktop-terminal-instance .xterm-screen { height: 100%; background-color: var(--vscode-editorWidget-background) !important; }
+
+.desktop-terminal-context-menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 120px;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editorWidget-background);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.desktop-terminal-context-menu.hidden { display: none; }
+.desktop-terminal-context-menu button {
+  text-align: left;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-editorWidget-foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+.desktop-terminal-context-menu button:hover { background: var(--vscode-toolbar-hoverBackground); }
 .folder-icon-picker-tile.selected {
   border-color: var(--vscode-focusBorder, #007fd4);
   background: var(--vscode-list-activeSelectionBackground, rgba(0, 127, 212, 0.18));

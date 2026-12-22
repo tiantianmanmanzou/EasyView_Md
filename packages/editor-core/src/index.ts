@@ -444,7 +444,7 @@ function matchesToolbarShortcut(event: KeyboardEvent, action: ToolbarShortcutAct
 
 function ensurePlaceholderHorizontalFlowStyles(): void {
   const styleId = 'easyview-placeholder-horizontal-flow';
-  if (dom.getById(styleId)) return;
+  if (dom.document.getElementById(styleId)) return;
 
   const style = dom.document.createElement('style');
   style.id = styleId;
@@ -481,7 +481,7 @@ function ensurePlaceholderHorizontalFlowStyles(): void {
 
 function ensureMinimalGitChangeStyles(): void {
   const styleId = 'easyview-minimal-git-change-styles';
-  if (dom.getById(styleId)) return;
+  if (dom.document.getElementById(styleId)) return;
 
   const style = dom.document.createElement('style');
   style.id = styleId;
@@ -546,7 +546,7 @@ function ensureMinimalGitChangeStyles(): void {
 
 function ensureEditorContentGutterStyles(): void {
   const styleId = 'easyview-editor-content-gutter';
-  if (dom.getById(styleId)) return;
+  if (dom.document.getElementById(styleId)) return;
 
   const style = dom.document.createElement('style');
   style.id = styleId;
@@ -577,7 +577,7 @@ function ensureEditorContentGutterStyles(): void {
 
 function ensureTableWidthStyles(): void {
   const styleId = 'easyview-table-width-without-minimum';
-  if (dom.getById(styleId)) return;
+  if (dom.document.getElementById(styleId)) return;
 
   const style = dom.document.createElement('style');
   style.id = styleId;
@@ -1123,6 +1123,7 @@ function ensureTableWidthStyles(): void {
 }
 
 function updateGitChangeRailOffset(): void {
+  if (dom.themeRoot.closest('[hidden]')) return;
   const scrollArea = dom.getById('editor-scroll-area');
   const proseMirror = dom.query('#editor .ProseMirror') as HTMLElement | null;
   if (!scrollArea || !proseMirror) return;
@@ -1141,16 +1142,34 @@ function updateGitChangeRailOffset(): void {
   }
 }
 
+let changeRailsRaf: number | null = null;
+let changeRailsTimer60: ReturnType<typeof setTimeout> | null = null;
+let changeRailsTimer220: ReturnType<typeof setTimeout> | null = null;
+
 function refreshChangeRailsAfterLayout(): void {
+  if (dom.themeRoot.closest('[hidden]')) return;
   const refresh = () => {
+    if (dom.themeRoot.closest('[hidden]')) return;
     updateGitChangeRailOffset();
     refreshAiChangeMarkers();
   };
 
-  refresh();
-  requestAnimationFrame(refresh);
-  setTimeout(refresh, 60);
-  setTimeout(refresh, 220);
+  if (changeRailsRaf !== null) cancelAnimationFrame(changeRailsRaf);
+  if (changeRailsTimer60 !== null) clearTimeout(changeRailsTimer60);
+  if (changeRailsTimer220 !== null) clearTimeout(changeRailsTimer220);
+
+  changeRailsRaf = requestAnimationFrame(() => {
+    changeRailsRaf = null;
+    refresh();
+  });
+  changeRailsTimer60 = setTimeout(() => {
+    changeRailsTimer60 = null;
+    refresh();
+  }, 60);
+  changeRailsTimer220 = setTimeout(() => {
+    changeRailsTimer220 = null;
+    refresh();
+  }, 220);
 }
 
 function findFirstChangedLine(previousContent: string, nextContent: string): number | null {
@@ -2365,6 +2384,7 @@ function initEditor() {
     if (visible) toc.open();
     else toc.close();
     isTocVisible = toc.visible;
+    if (isTocVisible) updateTocStatusBar();
     fileHeader.syncTocState(isTocVisible);
     refreshChangeRailsAfterLayout();
     notifyUiState();
@@ -2546,7 +2566,9 @@ function initEditor() {
     return approx;
   };
 
-  updateTocStatusBar = () => {
+  let tocStatusRaf: number | null = null;
+  const flushTocStatusBar = () => {
+    if (!toc.visible) return;
     const markdown =
       isSourceMode && sourceEditor
         ? stripSettingsComment(sourceEditor.getContent())
@@ -2579,6 +2601,14 @@ function initEditor() {
       totalChars: markdown.length,
       line: 1,
       selectedChars: 0,
+    });
+  };
+  updateTocStatusBar = () => {
+    if (!toc.visible) return;
+    if (tocStatusRaf !== null) return;
+    tocStatusRaf = requestAnimationFrame(() => {
+      tocStatusRaf = null;
+      flushTocStatusBar();
     });
   };
   updateTocStatusBar();
@@ -2614,14 +2644,20 @@ function initEditor() {
       wysiwygGhostTimer = null;
     }
 
-    const context = getWysiwygTabContext(pmView);
-    if (!context) {
+    const selection = pmView.state.selection;
+    if (!selection.empty || !selection.$from.parent.isTextblock) {
       hideWysiwygGhost();
       return;
     }
 
     const requestToken = wysiwygGhostRequestToken;
     wysiwygGhostTimer = setTimeout(() => {
+      if (requestToken !== wysiwygGhostRequestToken || !editor.view) return;
+      const context = getWysiwygTabContext(editor.view);
+      if (!context) {
+        hideWysiwygGhost();
+        return;
+      }
       void requestTabCompletionFromHost(context.approx.line, context.approx.character, context.wordPrefix)
         .then((completion) => {
           if (requestToken !== wysiwygGhostRequestToken || !editor.view) return;
@@ -3145,6 +3181,14 @@ function initEditor() {
       editorScrollArea?.removeEventListener('scroll', renderWysiwygGhost);
       if (editorScrollArea && persistScrollHandler) editorScrollArea.removeEventListener('scroll', persistScrollHandler);
       editorElement.removeEventListener('focusout', editorFocusOutHandler);
+      if (tocStatusRaf !== null) cancelAnimationFrame(tocStatusRaf);
+      tocStatusRaf = null;
+      if (changeRailsRaf !== null) cancelAnimationFrame(changeRailsRaf);
+      changeRailsRaf = null;
+      if (changeRailsTimer60 !== null) clearTimeout(changeRailsTimer60);
+      changeRailsTimer60 = null;
+      if (changeRailsTimer220 !== null) clearTimeout(changeRailsTimer220);
+      changeRailsTimer220 = null;
       if (wysiwygGhostTimer) clearTimeout(wysiwygGhostTimer);
       wysiwygGhostTimer = null;
       wysiwygGhostRequestToken++;
@@ -3234,3 +3278,4 @@ function initEditor() {
 }
 export { TimelinePanel } from './timeline/TimelinePanel';
 export { HistoryView } from './timeline/HistoryView';
+export { setMermaidSandboxRenderer, type MermaidSvgRenderer } from './extensions/blocks/mermaid/MermaidPlugin';

@@ -2,6 +2,7 @@ import { captureDesktopHistory } from '../document/desktopHistory';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { BrowserWindow } from 'electron';
 import { TerminalService, type AiChatHost } from '@easyview/node-runtime';
+import type { DesktopTerminalService } from '../terminal/DesktopTerminalService';
 import type { AppStateStore } from '../document/appState';
 import { DocumentSessionService } from '../document/DocumentSessionService';
 import { createNodeDocumentFileSystem } from '../document/documentFileSystem';
@@ -29,6 +30,7 @@ export interface DesktopWindowContext {
   editorOnly: boolean;
   pendingOpenPath?: string;
   terminalService?: TerminalService;
+  desktopTerminalService?: DesktopTerminalService;
   activeTerminalSessionId?: string;
   workspaceFileClipboard: { relativePaths: string[] } | null;
   workspaceWatcher?: WorkspaceWatcher;

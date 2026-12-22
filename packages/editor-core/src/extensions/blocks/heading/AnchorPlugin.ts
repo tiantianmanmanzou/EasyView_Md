@@ -12,6 +12,7 @@ import type { Node } from 'prosemirror-model';
 import { Plugin } from 'prosemirror-state';
 import type { EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
+import { changedRangesMatchNode } from '../../../editor/lib/NodeFinder';
 import headingToSlug from './HeadingToSlug';
 
 export interface HeadingAnchor {
@@ -83,11 +84,12 @@ export function anchorPlugin(): Plugin {
       init(_, state) {
         return { decorations: createDecorations(state) };
       },
-      apply(tr, pluginState, _oldState, newState) {
-        if (tr.docChanged) {
-          return { decorations: createDecorations(newState) };
+      apply(tr, pluginState, oldState, newState) {
+        if (!tr.docChanged) return pluginState;
+        if (!changedRangesMatchNode(tr, oldState.doc, newState.doc, (node) => node.type.name === 'heading')) {
+          return { decorations: pluginState.decorations.map(tr.mapping, newState.doc) };
         }
-        return pluginState;
+        return { decorations: createDecorations(newState) };
       },
     },
     props: {

@@ -29,6 +29,9 @@ export class TimelinePanel {
   private revision = 0;
   private resizeObserver: ResizeObserver;
   private menu?: HTMLElement;
+  private cachedMaxHeight: number | null = null;
+  private lastScrollTop = 0;
+  private lastAppliedExpandedHeight = 220;
   constructor(private readonly client: TimelineClient) {
     this.state = client.loadState() ?? { expanded: true, height: 220 };
     this.state.height = Math.max(100, Math.min(1000, this.state.height));
@@ -44,13 +47,16 @@ export class TimelinePanel {
     this.tools.className = 'easyview-timeline-tools';
     heading.append(this.header, this.tools);
     this.element.append(sash, heading, this.body);
-    this.resizeObserver = new ResizeObserver(() => this.layout());
+    this.resizeObserver = new ResizeObserver(() => {
+      this.cachedMaxHeight = null;
+      this.layout();
+    });
     this.resizeObserver.observe(this.element);
     this.render();
   }
   setFile(filePath: string | null): void {
     if (filePath === this.filePath) return;
-    this.filePath = filePath; this.selectedEntryKey = null; this.stop(); this.entries = []; this.cursor = undefined; this.render();
+    this.filePath = filePath; this.selectedEntryKey = null; this.lastScrollTop = 0; this.stop(); this.entries = []; this.cursor = undefined; this.render();
     this.connect();
   }
   setVisible(visible: boolean): void {
@@ -98,8 +104,9 @@ export class TimelinePanel {
     this.header.setAttribute('aria-expanded', String(this.state.expanded));
     this.header.title = this.filePath ?? tTimeline('selectMarkdown');
     this.body.hidden = !this.state.expanded;
-    const previousScroll = this.body.querySelector<HTMLElement>('.easyview-timeline-list')?.scrollTop ?? 0;
-    this.body.replaceChildren(); this.layout();
+    const previousScroll = this.state.expanded ? this.lastScrollTop : 0;
+    this.body.replaceChildren();
+    this.applyHeightStyle();
     this.tools.replaceChildren();
     const refresh = document.createElement('button'); refresh.type = 'button'; refresh.textContent = '↻'; refresh.title = tTimeline('refresh'); refresh.setAttribute('aria-label', tTimeline('refreshTimeline')); refresh.onclick = this.refresh;
     this.tools.append(refresh);
@@ -121,8 +128,10 @@ export class TimelinePanel {
     list.append(canvas);
     const renderRows = () => {
       canvas.replaceChildren();
-      const start = Math.max(0, Math.floor(list.scrollTop / ROW_HEIGHT) - 5);
-      const end = Math.min(this.entries.length, start + Math.max(20, Math.ceil((list.clientHeight || 220) / ROW_HEIGHT) + 10));
+      const scrollTop = list.isConnected ? list.scrollTop : previousScroll;
+      const estimatedViewport = Math.max(120, this.lastAppliedExpandedHeight - HEADER_HEIGHT);
+      const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 5);
+      const end = Math.min(this.entries.length, start + Math.max(20, Math.ceil(estimatedViewport / ROW_HEIGHT) + 10));
       for (let index = start; index < end; index++) {
       const entry = this.entries[index];
       const row = document.createElement('button'); row.className = 'easyview-timeline-entry'; row.type = 'button';
@@ -139,12 +148,17 @@ export class TimelinePanel {
       row.style.position = 'absolute'; row.style.top = `${index * ROW_HEIGHT}px`; row.style.height = `${ROW_HEIGHT}px`; row.style.boxSizing = 'border-box'; canvas.append(row);
       }
     };
-    list.addEventListener('scroll', renderRows, { passive: true });
+    list.addEventListener('scroll', () => {
+      this.lastScrollTop = list.scrollTop;
+      renderRows();
+    }, { passive: true });
     renderRows();
     if (this.cursor) { const more = document.createElement('button'); more.textContent = tTimeline('loadMore'); more.onclick = () => { void this.load(true); }; list.append(more); }
     this.body.append(list);
-    list.scrollTop = previousScroll;
-    renderRows();
+    if (previousScroll > 0) {
+      list.scrollTop = previousScroll;
+      renderRows();
+    }
   }
   private entryKey(entry: TimelineEntry): string { return JSON.stringify([entry.source, entry.id, entry.timestamp]); }
   private selectEntry(entry: TimelineEntry): void {
@@ -197,11 +211,26 @@ export class TimelinePanel {
     if (!this.menu?.contains(event.target as Node)) this.removeMenu();
   };
   private removeMenu(): void { this.menu?.remove(); this.menu = undefined; this.filterButton?.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', this.dismissMenu, true); document.removeEventListener('keydown', this.dismissMenu, true); }
+  private applyHeightStyle(): void {
+    if (!this.state.expanded) {
+      this.element.style.height = `${COLLAPSED_HEIGHT}px`;
+      return;
+    }
+    const maxAllowed = this.cachedMaxHeight ?? this.state.height;
+    const nextHeight = Math.max(COLLAPSED_HEIGHT, Math.min(this.state.height, maxAllowed));
+    this.lastAppliedExpandedHeight = nextHeight;
+    this.element.style.height = `${nextHeight}px`;
+  }
   private layout(): void {
+    if (!this.state.expanded) {
+      this.element.style.height = `${COLLAPSED_HEIGHT}px`;
+      return;
+    }
     const parent = this.element.parentElement;
     const available = parent?.clientHeight ?? 440;
     const headerHeight = parent?.querySelector<HTMLElement>('.workspace-header')?.offsetHeight ?? 0;
-    this.element.style.height = `${this.state.expanded ? Math.max(COLLAPSED_HEIGHT, Math.min(this.state.height, available - headerHeight - Math.min(100, available / 2))) : COLLAPSED_HEIGHT}px`;
+    this.cachedMaxHeight = available - headerHeight - Math.min(100, available / 2);
+    this.applyHeightStyle();
   }
   private startY = 0;
   private startHeight = 0;

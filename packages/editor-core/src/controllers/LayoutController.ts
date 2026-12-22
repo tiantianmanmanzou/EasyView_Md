@@ -32,8 +32,10 @@ export class LayoutController {
 
   scheduleRailUpdate(): void {
     if (this.layoutUpdateFrame !== null) return;
+    if (this.deps.editorElement.closest('[hidden]')) return;
     this.layoutUpdateFrame = requestAnimationFrame(() => {
       this.layoutUpdateFrame = null;
+      if (this.deps.editorElement.closest('[hidden]')) return;
       this.deps.updateGitChangeRailOffset();
       this.deps.refreshAiChangeMarkers();
     });

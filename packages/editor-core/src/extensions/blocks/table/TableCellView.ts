@@ -16,17 +16,25 @@ export function syncTableCellVerticalAlignmentLayout(
 ): void {
   if (!content) return;
 
+  const hasFixedRowHeight = cell.hasAttribute("data-easyview-row-resized") ||
+    cell.parentElement?.hasAttribute("data-easyview-row-height") === true;
+  if (!hasFixedRowHeight) {
+    if (content.dataset.easyviewVerticalAlignment !== undefined) {
+      delete content.dataset.easyviewVerticalAlignment;
+    }
+    return;
+  }
+
+  cellAlignmentObservers.get(cell)?.();
+
   // Middle alignment is the table default even when ProseMirror has no
   // serialized `vertical-align` style on the cell DOM.
   const verticalAlignment = cell.style.verticalAlign || "middle";
-  const hasFixedRowHeight = cell.hasAttribute("data-easyview-row-resized") ||
-    cell.parentElement?.hasAttribute("data-easyview-row-height") === true;
   const availableHeight = content.clientHeight;
   const contentFits =
     availableHeight > 0 && content.scrollHeight <= availableHeight + 1;
 
   if (
-    hasFixedRowHeight &&
     contentFits &&
     (verticalAlignment === "middle" || verticalAlignment === "bottom")
   ) {
@@ -35,6 +43,8 @@ export function syncTableCellVerticalAlignmentLayout(
     delete content.dataset.easyviewVerticalAlignment;
   }
 }
+
+const cellAlignmentObservers = new WeakMap<HTMLTableCellElement, () => void>();
 
 /**
  * Gives each table cell an internal content viewport. The outer element remains
@@ -45,7 +55,7 @@ export class TableCellView implements NodeView {
   contentDOM: HTMLDivElement;
   private node: ProsemirrorNode;
   private verticalAlignmentSyncFrame: number | null = null;
-  private readonly contentMutationObserver: MutationObserver;
+  private contentMutationObserver: MutationObserver | null = null;
 
   constructor(node: ProsemirrorNode) {
     this.node = node;
@@ -55,14 +65,7 @@ export class TableCellView implements NodeView {
     this.contentDOM = document.createElement("div");
     this.contentDOM.className = "easyview-table-cell-content";
     this.dom.appendChild(this.contentDOM);
-    this.contentMutationObserver = new MutationObserver(() => {
-      this.scheduleVerticalAlignmentLayoutSync();
-    });
-    this.contentMutationObserver.observe(this.contentDOM, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-    });
+    cellAlignmentObservers.set(this.dom, () => this.ensureContentMutationObserver());
     this.syncAttributes(node);
   }
 
@@ -100,11 +103,25 @@ export class TableCellView implements NodeView {
   }
 
   destroy(): void {
-    this.contentMutationObserver.disconnect();
+    this.contentMutationObserver?.disconnect();
+    this.contentMutationObserver = null;
+    cellAlignmentObservers.delete(this.dom);
     if (this.verticalAlignmentSyncFrame !== null) {
       cancelAnimationFrame(this.verticalAlignmentSyncFrame);
       this.verticalAlignmentSyncFrame = null;
     }
+  }
+
+  private ensureContentMutationObserver(): void {
+    if (this.contentMutationObserver) return;
+    this.contentMutationObserver = new MutationObserver(() => {
+      this.scheduleVerticalAlignmentLayoutSync();
+    });
+    this.contentMutationObserver.observe(this.contentDOM, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
   }
 
   private scheduleVerticalAlignmentLayoutSync(): void {

@@ -11,6 +11,10 @@ import type {
   DesktopBrowserState,
   DesktopMenuCommand,
   DesktopMenuState,
+  DesktopTerminalDataEvent,
+  DesktopTerminalExitEvent,
+  DesktopTerminalOpenRequest,
+  DesktopTerminalSession,
   DesktopThemeMode,
   DocumentOpenResult,
   SaveDocumentResult,
@@ -675,6 +679,36 @@ const api: EasyViewDesktopApi = {
       const handler = (_event: Electron.IpcRendererEvent, message: HostToEditorMessage) => listener(message);
       ipcRenderer.on('editor.message', handler);
       return subscription(() => ipcRenderer.removeListener('editor.message', handler));
+    },
+  },
+  terminal: {
+    open: (options?: DesktopTerminalOpenRequest) =>
+      ipcRenderer.invoke('terminal.open', options ?? {}) as Promise<OperationResult<DesktopTerminalSession>>,
+    write: (sessionId: string, data: string) => {
+      assertString(sessionId, 'sessionId');
+      if (typeof data !== 'string') throw new TypeError('data must be a string');
+      ipcRenderer.send('terminal.write', { sessionId, data });
+    },
+    resize: (sessionId: string, cols: number, rows: number) => {
+      assertString(sessionId, 'sessionId');
+      if (!Number.isInteger(cols) || cols < 1 || !Number.isInteger(rows) || rows < 1) return;
+      ipcRenderer.send('terminal.resize', { sessionId, cols, rows });
+    },
+    close: (sessionId: string) => {
+      assertString(sessionId, 'sessionId');
+      return ipcRenderer.invoke('terminal.close', sessionId) as Promise<OperationResult<boolean>>;
+    },
+    openExternal: (cwd?: string) =>
+      ipcRenderer.invoke('terminal.openExternal', cwd) as Promise<OperationResult<boolean>>,
+    onData: (listener: (event: DesktopTerminalDataEvent) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: DesktopTerminalDataEvent) => listener(payload);
+      ipcRenderer.on('terminal.data', handler);
+      return subscription(() => ipcRenderer.removeListener('terminal.data', handler));
+    },
+    onExit: (listener: (event: DesktopTerminalExitEvent) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: DesktopTerminalExitEvent) => listener(payload);
+      ipcRenderer.on('terminal.exit', handler);
+      return subscription(() => ipcRenderer.removeListener('terminal.exit', handler));
     },
   },
 };

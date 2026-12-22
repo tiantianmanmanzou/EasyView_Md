@@ -443,3 +443,39 @@ export interface DesktopTabsApi {
   hideTearOffPreview(): void;
   onChanged(listener: (state: DesktopTabSnapshot) => void): { unsubscribe(): void };
 }
+
+export interface DesktopTerminalSession {
+  sessionId: string;
+  cwd: string;
+  shell: string;
+  cols: number;
+  rows: number;
+  platform: string;
+}
+
+export interface DesktopTerminalOpenRequest {
+  cwd?: string;
+  cols?: number;
+  rows?: number;
+}
+
+export interface DesktopTerminalDataEvent {
+  sessionId: string;
+  data: string;
+}
+
+export interface DesktopTerminalExitEvent {
+  sessionId: string;
+  exitCode: number;
+  signal: number | null;
+}
+
+export interface DesktopTerminalApi {
+  open(options?: DesktopTerminalOpenRequest): Promise<import('@easyview/contracts').OperationResult<DesktopTerminalSession>>;
+  write(sessionId: string, data: string): void;
+  resize(sessionId: string, cols: number, rows: number): void;
+  close(sessionId: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  openExternal(cwd?: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
+  onData(listener: (event: DesktopTerminalDataEvent) => void): { unsubscribe(): void };
+  onExit(listener: (event: DesktopTerminalExitEvent) => void): { unsubscribe(): void };
+}

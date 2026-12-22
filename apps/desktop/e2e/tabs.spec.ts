@@ -254,3 +254,113 @@ test('keeps Markdown dirty content while preview tabs occupy the central surface
     await rm(temporaryDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => undefined);
   }
 });
+
+test('keeps a single selected item in the workspace tree across folder clicks and tab switches', async () => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'easyview-desktop-tree-select-'));
+  const workspace = join(temporaryDirectory, 'workspace');
+  const userData = join(temporaryDirectory, 'user-data');
+  const firstFile = join(workspace, 'alpha.md');
+  const secondFile = join(workspace, 'beta.md');
+  await mkdir(join(workspace, 'folder-a'), { recursive: true });
+  await mkdir(userData, { recursive: true });
+  await writeFile(firstFile, '# Alpha\n', 'utf8');
+  await writeFile(secondFile, '# Beta\n', 'utf8');
+  await writeFile(join(userData, 'desktop-state.json'), JSON.stringify({
+    recentFiles: [firstFile, secondFile],
+    workspace: {
+      rootPath: workspace,
+      openTabs: [
+        { id: 'tab-a', kind: 'editor', filePath: firstFile },
+        { id: 'tab-b', kind: 'editor', filePath: secondFile },
+      ],
+      activeTabId: 'tab-b',
+      expandedRelativePaths: [],
+      explorerVisible: true,
+      outlineVisible: false,
+      explorerWidth: 260,
+      outlineWidth: 260,
+    },
+  }), 'utf8');
+
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launch(userData);
+    app = launched.application;
+    const { page } = launched;
+
+    await expect(page.locator('.workspace-entry.selected')).toHaveCount(1);
+    await expect(page.locator('.workspace-entry.selected .workspace-entry-name')).toContainText('beta.md');
+    await expect(page.locator('.workspace-entry.active')).toHaveCount(0);
+
+    // First click on a folder name selects it without expanding, and unhighlights the open tab's file.
+    const folderRow = page.locator('.workspace-entry[data-relative-path="folder-a"]');
+    await folderRow.locator('.workspace-entry-name').click();
+    await expect(page.locator('.workspace-entry.selected')).toHaveCount(1);
+    await expect(page.locator('.workspace-entry.selected')).toHaveAttribute('data-relative-path', 'folder-a');
+    await expect(folderRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('.workspace-entry.active')).toHaveCount(0);
+
+    // Second click after the double-click window expands the already-selected folder.
+    await page.waitForTimeout(350);
+    await folderRow.locator('.workspace-entry-name').click();
+    await expect(folderRow).toHaveAttribute('aria-expanded', 'true');
+
+    // Rapid double-click on the folder name focuses the folder instead of toggling expand/collapse.
+    await folderRow.locator('.workspace-entry-name').dblclick();
+    await expect(page.locator('.workspace-focus-crumb')).toBeVisible();
+    await page.locator('.workspace-focus-crumb-exit').click();
+    await expect(page.locator('.workspace-focus-crumb')).toHaveCount(0);
+
+    // Switching tabs moves the sole selection to the newly active tab's file.
+    await page.locator('.desktop-tab', { hasText: 'alpha.md' }).locator('.desktop-tab-activate').click();
+    await expect(page.locator('.workspace-entry.selected')).toHaveCount(1);
+    await expect(page.locator('.workspace-entry.selected')).toHaveAttribute('data-relative-path', 'alpha.md');
+    await expect(page.locator('.workspace-entry.active')).toHaveCount(0);
+
+    // Clicking the chevron on an unselected folder toggles it immediately in one click.
+    await folderRow.locator('.workspace-chevron').click();
+    await expect(folderRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('.workspace-entry.selected')).toHaveCount(1);
+    await expect(page.locator('.workspace-entry.selected')).toHaveAttribute('data-relative-path', 'folder-a');
+
+    // Switching to a non-editor preview tab hides body-mounted Markdown change markers.
+    await writeFile(join(workspace, 'board.excalidraw'), JSON.stringify({ type: 'excalidraw', version: 2, elements: [], appState: {} }), 'utf8');
+    await page.evaluate(() => {
+      if (!document.querySelector('.ai-left-markers')) {
+        const marker = document.createElement('div');
+        marker.className = 'ai-left-markers';
+        document.body.appendChild(marker);
+      }
+    });
+    await page.evaluate(async () => {
+      const api = (window as typeof window & { easyViewDesktop: { tabs: { openWorkspaceEntry(path: string): Promise<unknown> } } }).easyViewDesktop;
+      await api.tabs.openWorkspaceEntry('board.excalidraw');
+    });
+    await expect(page.locator('body')).toHaveClass(/desktop-no-visible-editor/);
+    await expect(page.locator('.desktop-document-toolbar-toggle')).toBeHidden();
+    await expect.poll(() => page.locator('.ai-left-markers').first().evaluate((el) => getComputedStyle(el).display)).toBe('none');
+    await page.locator('.desktop-tab', { hasText: 'alpha.md' }).locator('.desktop-tab-activate').click();
+    await expect(page.locator('body')).not.toHaveClass(/desktop-no-visible-editor/);
+    await expect(page.locator('.desktop-document-toolbar-toggle')).toBeVisible();
+
+    // Renaming a folder that contains the active tab's file must still leave only one selected item.
+    await writeFile(join(workspace, 'folder-a', 'inside.md'), '# Inside\n', 'utf8');
+    await page.evaluate(async () => {
+      const api = (window as typeof window & { easyViewDesktop: { tabs: { openWorkspaceEntry(path: string): Promise<unknown> } } }).easyViewDesktop;
+      await api.tabs.openWorkspaceEntry('folder-a/inside.md');
+    });
+    await expect(page.locator('.workspace-entry.selected')).toHaveAttribute('data-relative-path', 'folder-a/inside.md');
+    await page.locator('.workspace-entry[data-relative-path="folder-a"] .workspace-entry-name').click();
+    await page.keyboard.press('Enter');
+    const renameInput = page.locator('.workspace-rename-input');
+    await expect(renameInput).toBeVisible();
+    await renameInput.fill('folder-renamed');
+    await renameInput.press('Enter');
+    await expect(renameInput).toHaveCount(0);
+    await expect(page.locator('.workspace-entry.selected')).toHaveCount(1);
+    await expect(page.locator('.workspace-entry.selected')).toHaveAttribute('data-relative-path', 'folder-renamed');
+  } finally {
+    await terminateElectron(app).catch(() => undefined);
+    await rm(temporaryDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => undefined);
+  }
+});

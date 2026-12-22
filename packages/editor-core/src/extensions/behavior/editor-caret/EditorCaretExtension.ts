@@ -69,10 +69,28 @@ function caretCoords(view: EditorView, pos: number): CaretCoords | null {
  * editor root. The overlay is not a child of those containers, so it would
  * otherwise stay painted while the text is clipped.
  */
+function mayClipCaret(el: HTMLElement): boolean {
+  if (
+    el.classList.contains('easyview-table-cell-content') ||
+    el.classList.contains('table-scrollable') ||
+    el.tagName === 'PRE' ||
+    el.style.overflow !== '' ||
+    el.style.overflowX !== '' ||
+    el.style.overflowY !== ''
+  ) {
+    return true;
+  }
+  if (el.tagName === 'TD' || el.tagName === 'TH') {
+    return el.hasAttribute('data-easyview-row-resized') || el.parentElement?.hasAttribute('data-easyview-row-height') === true;
+  }
+  return false;
+}
+
 function isCaretClipped(view: EditorView, pos: number, coords: CaretCoords): boolean {
   const start = view.domAtPos(pos).node;
   let el: HTMLElement | null = start instanceof HTMLElement ? start : start.parentElement;
   for (; el && el !== view.dom; el = el.parentElement) {
+    if (!mayClipCaret(el)) continue;
     const { overflowX, overflowY } = getComputedStyle(el);
     if (overflowX === 'visible' && overflowY === 'visible') continue;
     const rect = el.getBoundingClientRect();
@@ -85,6 +103,11 @@ class EditorCaretView {
   private readonly container: HTMLElement;
   private element: HTMLElement | null = null;
   private lastKey = '';
+  private lastStyleLeft = '';
+  private lastStyleTop = '';
+  private lastStyleHeight = '';
+  private renderFrame: number | null = null;
+  private pendingRestartBlink = false;
   private readonly resizeObserver: ResizeObserver;
 
   constructor(private view: EditorView) {
@@ -110,10 +133,14 @@ class EditorCaretView {
       this.hide();
       return;
     }
-    this.render(true);
+    this.scheduleRender(true);
   }
 
   destroy() {
+    if (this.renderFrame !== null) {
+      cancelAnimationFrame(this.renderFrame);
+      this.renderFrame = null;
+    }
     const { dom } = this.view;
     dom.removeEventListener('focus', this.refresh);
     dom.removeEventListener('blur', this.refresh);
@@ -125,13 +152,26 @@ class EditorCaretView {
     this.hide();
   }
 
+  private scheduleRender(restartBlink: boolean): void {
+    if (restartBlink) this.pendingRestartBlink = true;
+    if (this.renderFrame !== null) return;
+    this.renderFrame = requestAnimationFrame(() => {
+      this.renderFrame = null;
+      const shouldRestart = this.pendingRestartBlink;
+      this.pendingRestartBlink = false;
+      this.render(shouldRestart);
+    });
+  }
+
   private readonly refresh = () => {
     // Composition events fire before ProseMirror updates `view.composing`, and
     // the selection placed by a click settles only after mouseup.
-    requestAnimationFrame(() => this.render(true));
+    this.scheduleRender(true);
   };
 
-  private readonly reposition = () => this.render(false);
+  private readonly reposition = () => {
+    this.scheduleRender(false);
+  };
 
   private render(restartBlink: boolean) {
     const { view } = this;
@@ -148,8 +188,8 @@ class EditorCaretView {
       return;
     }
 
-    view.dom.classList.add(ACTIVE_CLASS);
     if (isCaretClipped(view, pos, coords)) {
+      if (!view.dom.classList.contains(ACTIVE_CLASS)) view.dom.classList.add(ACTIVE_CLASS);
       this.removeOverlay();
       return;
     }
@@ -159,21 +199,49 @@ class EditorCaretView {
     const top = coords.top - containerRect.top + this.container.scrollTop;
     const height = coords.bottom - coords.top;
 
+    if (!view.dom.classList.contains(ACTIVE_CLASS)) {
+      view.dom.classList.add(ACTIVE_CLASS);
+    }
+
+    const isNewElement = !this.element;
     if (!this.element) {
       this.element = this.container.appendChild(document.createElement('div'));
       this.element.className = 'editor-caret';
+      this.lastStyleLeft = '';
+      this.lastStyleTop = '';
+      this.lastStyleHeight = '';
     }
     const element = this.element;
-    element.style.left = `${Math.round(left)}px`;
-    element.style.top = `${top}px`;
-    element.style.width = `${CARET_WIDTH}px`;
-    element.style.height = `${height}px`;
+    const nextLeft = `${Math.round(left)}px`;
+    const nextTop = `${top}px`;
+    const nextHeight = `${height}px`;
+    if (nextLeft !== this.lastStyleLeft) {
+      element.style.left = nextLeft;
+      this.lastStyleLeft = nextLeft;
+    }
+    if (nextTop !== this.lastStyleTop) {
+      element.style.top = nextTop;
+      this.lastStyleTop = nextTop;
+    }
+    if (isNewElement) {
+      element.style.width = `${CARET_WIDTH}px`;
+    }
+    if (nextHeight !== this.lastStyleHeight) {
+      element.style.height = nextHeight;
+      this.lastStyleHeight = nextHeight;
+    }
 
     const key = `${pos}:${left}:${top}`;
-    if (restartBlink && key !== this.lastKey) {
-      element.classList.remove('editor-caret-blink');
-      void element.offsetWidth;
+    if (isNewElement) {
       element.classList.add('editor-caret-blink');
+    } else if (restartBlink && key !== this.lastKey) {
+      const animations = element.getAnimations?.();
+      if (animations && animations.length > 0) {
+        for (const animation of animations) animation.currentTime = 0;
+      } else {
+        element.classList.remove('editor-caret-blink');
+        element.classList.add('editor-caret-blink');
+      }
     }
     this.lastKey = key;
   }

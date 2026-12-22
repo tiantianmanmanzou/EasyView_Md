@@ -22,6 +22,11 @@ import { isColumnSelection, isRowSelection, isTableSelected } from './TableQueri
 import { TableSelectionController } from './controllers/TableSelectionController';
 import { RowHeightController } from './controllers/RowHeightController';
 import { NestedTableScrollController } from './controllers/NestedTableScrollController';
+import {
+  registerViewportTable,
+  unregisterViewportTable,
+  type ViewportManagedTable,
+} from './controllers/TableViewportController';
 import { closeTableCellContentPopup, showTableCellContentPopup } from './TableCellContentPopup';
 import { closeTableFilterPopup, showTableFilterPopup } from './TableFilterPopup';
 import { columnFilterIsActive, readTableFilters, rowPassesFilters } from './tableFilterLogic';
@@ -33,6 +38,95 @@ import type { EditorHostTransport } from '@easyview/contracts';
 import { tTable } from './table.i18n';
 
 let tableViewportStyleSequence = 0;
+
+let filterButtonTemplate: HTMLButtonElement | null = null;
+function createFilterButtonElement(col: number, active: boolean): HTMLButtonElement {
+  if (!filterButtonTemplate) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'easyview-table-filter-btn';
+    btn.contentEditable = 'false';
+    btn.tabIndex = -1;
+    btn.setAttribute('aria-label', tTable('filter.button'));
+    btn.innerHTML =
+      '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 2.5h13l-5 5.5V13l-3 1.5V8z"/></svg>';
+    filterButtonTemplate = btn;
+  }
+  const clone = filterButtonTemplate.cloneNode(true) as HTMLButtonElement;
+  clone.dataset.col = String(col);
+  if (active) clone.classList.add('is-active');
+  return clone;
+}
+
+let sharedTextMeasureContext: CanvasRenderingContext2D | null | undefined;
+function getSharedTextMeasureContext(): CanvasRenderingContext2D | null {
+  if (sharedTextMeasureContext !== undefined) return sharedTextMeasureContext;
+  if (typeof document === 'undefined') {
+    sharedTextMeasureContext = null;
+    return null;
+  }
+  const canvas = document.createElement('canvas');
+  sharedTextMeasureContext = canvas.getContext('2d');
+  return sharedTextMeasureContext;
+}
+
+interface TableLayoutBatchEntry {
+  isNested(): boolean;
+  isEligible(): boolean;
+  prepareWidthPass(): (() => void) | null;
+  applyRowAndFilterPass(): void;
+  prepareGeometryPass(): (() => void) | null;
+  finishBatch(): void;
+}
+
+const batchedTableEntries = new Set<TableLayoutBatchEntry>();
+let batchedTableFrame: number | null = null;
+
+function enqueueBatchedTableLayout(entry: TableLayoutBatchEntry): void {
+  batchedTableEntries.add(entry);
+  if (batchedTableFrame !== null) return;
+  batchedTableFrame = requestAnimationFrame(() => {
+    batchedTableFrame = null;
+    const entries = [...batchedTableEntries];
+    batchedTableEntries.clear();
+
+    const eligible = entries.filter((item) => item.isEligible());
+    if (eligible.length === 0) return;
+
+    const topLevel: TableLayoutBatchEntry[] = [];
+    const nested: TableLayoutBatchEntry[] = [];
+    for (const item of eligible) {
+      if (item.isNested()) nested.push(item);
+      else topLevel.push(item);
+    }
+
+    // Batch reads then writes per nesting tier so 20+ tables do not interleave
+    // DOM mutations with layout reads and force N synchronous reflows.
+    const topWidthWrites = topLevel.map((item) => item.prepareWidthPass());
+    for (let i = 0; i < topLevel.length; i++) {
+      topWidthWrites[i]?.();
+      topLevel[i].applyRowAndFilterPass();
+    }
+
+    if (nested.length > 0) {
+      const nestedWidthWrites = nested.map((item) => item.prepareWidthPass());
+      for (let i = 0; i < nested.length; i++) {
+        nestedWidthWrites[i]?.();
+        nested[i].applyRowAndFilterPass();
+      }
+    }
+
+    const geometryWrites = eligible.map((item) => item.prepareGeometryPass());
+    for (let i = 0; i < eligible.length; i++) {
+      geometryWrites[i]?.();
+      eligible[i].finishBatch();
+    }
+  });
+}
+
+function cancelBatchedTableLayout(entry: TableLayoutBatchEntry): void {
+  batchedTableEntries.delete(entry);
+}
 
 export class TableView extends ProsemirrorTableView {
   private scrollable: HTMLDivElement | null = null;
@@ -61,6 +155,8 @@ export class TableView extends ProsemirrorTableView {
   private lastRowFilterSignature = '';
   private rowResizeCleanup: (() => void) | null = null;
   private initialLayoutPending = true;
+  private viewportActivated = false;
+  private resizeObserverStarted = false;
   /** Coalesce filter-button installs onto a post-layout frame (see scheduleHeaderFilterButtonSync). */
   private filterButtonSyncFrame: number | null = null;
   private isRowResizing = false;
@@ -99,36 +195,75 @@ export class TableView extends ProsemirrorTableView {
   private readonly columnControlBandHeight = 8;
   private readonly columnGripInsetTop = 2;
   private readonly columnGripHeight = 4;
+  private lastCssTableWidth = '';
+  private lastCssTableHeight = '';
+  private hasSyncedHeaderFilterButtons = false;
+  private batchForceRowHeights = false;
+  private batchPreserveScrollSnapshots: Array<{ el: HTMLElement; left: number }> | null = null;
+  private batchPreserveNeedsRestore = false;
+  private readonly batchEntry: TableLayoutBatchEntry = {
+    isNested: () => Boolean(this.dom.parentElement?.closest('.table-wrapper')),
+    isEligible: () => Boolean(this.viewportActivated && this.dom && this.node && this.dom.isConnected && !this.dom.closest('[hidden]') && !this.isRowResizing && !this.shouldDeferColumnResizeLayout()),
+    prepareWidthPass: () => {
+      this.batchPreserveScrollSnapshots = null;
+      this.batchPreserveNeedsRestore = false;
+      if (this.scrollable && !this.initialLayoutPending) {
+        this.nestedTableScrollController.rememberStable(this.scrollable, () =>
+          this.shouldLockHorizontalScroll()
+        );
+        const snapshots = this.nestedTableScrollController.capture(this.scrollable);
+        this.batchPreserveScrollSnapshots = snapshots;
+        this.batchPreserveNeedsRestore = snapshots.some((s) => s.left > 0.5);
+      }
+      if (this.batchForceRowHeights) {
+        this.renderedRowHeightCache = new WeakMap();
+      }
+      return this.prepareColumnWidthsWrite();
+    },
+    applyRowAndFilterPass: () => {
+      const force = this.batchForceRowHeights;
+      this.batchForceRowHeights = false;
+      this.applyRowHeights(this.node, force);
+      this.applyRowFilterVisibility(this.node);
+      this.syncHeaderFilterButtons(this.node, this.table, false);
+      this.syncStickyHeader(this.node);
+    },
+    prepareGeometryPass: () => {
+      return this.prepareControlsAndClassGeometryWrite(this.node, !this.initialLayoutPending);
+    },
+    finishBatch: () => {
+      if (this.batchPreserveNeedsRestore && this.scrollable) {
+        this.nestedTableScrollController.restore(
+          this.batchPreserveScrollSnapshots,
+          this.beginScrollRestore,
+          this.endScrollRestore,
+        );
+        this.nestedTableScrollController.restoreStable(
+          this.scrollable,
+          this.beginScrollRestore,
+          this.endScrollRestore,
+        );
+      }
+      this.batchPreserveScrollSnapshots = null;
+      this.batchPreserveNeedsRestore = false;
+      if (this.initialLayoutPending) {
+        this.initialLayoutPending = false;
+        this.dom.classList.remove('easyview-table-initializing');
+      }
+    },
+  };
+  private readonly viewportEntry: ViewportManagedTable = {
+    dom: this.dom,
+    activateFromViewport: (initialMount: boolean) => this.activateViewportTable(initialMount),
+    deferOffscreenFromViewport: () => this.deferOffscreenTable(),
+  };
   private readonly scheduleLayoutSync = (): void => {
-    if (this.initialLayoutPending || this.layoutSyncFrame !== null || this.isRowResizing || this.shouldDeferColumnResizeLayout()) return;
-    // Hover/drag already mutates <col> widths. Extra layout here restyles
-    // every table on the page and is what users see as screen flicker.
-    if (this.shouldDeferColumnResizeLayout()) return;
+    if (!this.viewportActivated || this.initialLayoutPending || this.layoutSyncFrame !== null || this.isRowResizing || this.shouldDeferColumnResizeLayout() || this.dom.closest('[hidden]')) return;
 
     this.layoutSyncFrame = requestAnimationFrame(() => {
       this.layoutSyncFrame = null;
-      if (!this.dom || !this.node || this.isRowResizing || this.shouldDeferColumnResizeLayout()) return;
-
-      this.nestedTableScrollController.withPreserved(
-        this.scrollable,
-        () => this.shouldLockHorizontalScroll(),
-        () => {
-          this.syncWrappedColumnWidths();
-          this.applyRowHeights(this.node);
-          this.applyRowFilterVisibility(this.node);
-          this.scheduleHeaderFilterButtonSync();
-          this.updateClassList(this.node);
-          this.syncStickyHeader(this.node);
-          // ResizeObserver fires for ordinary content reflow as well as real
-          // table structure changes. Recreating every grip on each delivery
-          // causes a large child-list mutation burst and visible scroll jank.
-          // Keep existing controls and update only their geometry unless rows or
-          // logical columns actually changed.
-          this.refreshControlGeometryOrRebuild(this.node);
-        },
-        this.beginScrollRestore,
-        this.endScrollRestore
-      );
+      if (!this.viewportActivated || !this.dom || !this.node || this.isRowResizing || this.shouldDeferColumnResizeLayout() || this.dom.closest('[hidden]')) return;
+      enqueueBatchedTableLayout(this.batchEntry);
     });
   };
   private readonly handleTableWrapLayoutChange = (): void => {
@@ -141,7 +276,14 @@ export class TableView extends ProsemirrorTableView {
     // pointermove fires, so drop any lingering resize cursor hint.
     this.clearRowResizeCursor();
   };
+  private pointerMoveFrame: number | null = null;
+  private pendingPointerMove: { target: EventTarget | null; clientY: number } | null = null;
   private readonly clearRowResizeCursor = (): void => {
+    if (this.pointerMoveFrame !== null) {
+      cancelAnimationFrame(this.pointerMoveFrame);
+      this.pointerMoveFrame = null;
+    }
+    this.pendingPointerMove = null;
     if (this.isRowResizing) return;
     this.table.classList.remove('easyview-row-resize-ready');
     if (this.lastRowResizeHover !== null) {
@@ -149,22 +291,45 @@ export class TableView extends ProsemirrorTableView {
       this.logRowResize('leave', {});
     }
   };
+  private readonly handleTableFocusIn = (): void => {
+    if (!this.viewportActivated) {
+      this.activateViewportTable(false);
+    }
+  };
   private readonly handleTablePointerMove = (event: PointerEvent): void => {
+    if (!this.viewportActivated) {
+      this.activateViewportTable(false);
+    }
     // Events from a nested table also hit the ancestor TableView. The outer
     // table must not run geometry / control work or it janks the whole page.
     // Clear the hover state first so a stale row-resize cursor cannot linger
     // once the pointer enters the nested table.
     if (this.isEventFromNestedTable(event.target)) {
+      this.pendingPointerMove = null;
       this.table.classList.remove('easyview-row-resize-ready');
       return;
     }
 
-    if (this.isRowResizing || this.isTableControlTarget(event.target)) return;
-    const rowIndex = this.getRowIndexAtHorizontalBorder(event.clientY);
-    this.table.classList.toggle('easyview-row-resize-ready', rowIndex !== null);
-    if (rowIndex !== this.lastRowResizeHover) {
-      this.lastRowResizeHover = rowIndex;
+    if (this.isRowResizing || this.isTableControlTarget(event.target)) {
+      this.pendingPointerMove = null;
+      return;
     }
+
+    // Coalesce rapid pointermove hit-testing to once per animation frame so mouse
+    // travel over tall tables never forces repeated synchronous row geometry reads.
+    this.pendingPointerMove = { target: event.target, clientY: event.clientY };
+    if (this.pointerMoveFrame !== null) return;
+    this.pointerMoveFrame = requestAnimationFrame(() => {
+      this.pointerMoveFrame = null;
+      const pending = this.pendingPointerMove;
+      this.pendingPointerMove = null;
+      if (!pending || !this.table.isConnected || this.isRowResizing || this.isTableControlTarget(pending.target)) return;
+      const rowIndex = this.getRowIndexAtHorizontalBorder(pending.clientY);
+      this.table.classList.toggle('easyview-row-resize-ready', rowIndex !== null);
+      if (rowIndex !== this.lastRowResizeHover) {
+        this.lastRowResizeHover = rowIndex;
+      }
+    });
   };
   private readonly handleScrollableScroll = (): void => {
     if (!this.scrollable || this.ignoringScrollEvent) return;
@@ -193,6 +358,9 @@ export class TableView extends ProsemirrorTableView {
     this.nestedTableScrollController.recordRootScrollAncestorsAndPinned(this.scrollable, left);
   };
   private readonly handleTablePointerDown = (event: PointerEvent): void => {
+    if (!this.viewportActivated) {
+      this.activateViewportTable(false);
+    }
     // The add-row / add-column handles intentionally sit on a table border.
     // They are descendants of this wrapper, so the capture-phase row-resize
     // listener used to claim their pointerdown before their own mousedown
@@ -328,6 +496,11 @@ export class TableView extends ProsemirrorTableView {
       () => this.shouldLockHorizontalScroll()
     );
     this.columnResizeSession = true;
+    if (this.pointerMoveFrame !== null) {
+      cancelAnimationFrame(this.pointerMoveFrame);
+      this.pointerMoveFrame = null;
+    }
+    this.pendingPointerMove = null;
     if (this.layoutSyncFrame !== null) {
       cancelAnimationFrame(this.layoutSyncFrame);
       this.layoutSyncFrame = null;
@@ -413,13 +586,13 @@ export class TableView extends ProsemirrorTableView {
     super(node, cellMinWidth);
     this.runtime = runtime;
     this.dom.dataset.easyviewRowViewport = this.rowViewportStyleKey;
-    this.rowViewportStyle = document.createElement('style');
-    document.head.appendChild(this.rowViewportStyle);
 
     // Remove table from default dom and wrap in scrollable container
     this.dom.removeChild(this.table);
     this.dom.className = TableStyleHelper.table;
-    this.dom.classList.add('easyview-table-initializing');
+    this.dom.classList.add('easyview-table-initializing', 'easyview-table-deferred');
+    const estimatedHeight = Math.max(88, node.childCount * 42 + 24);
+    this.dom.style.containIntrinsicSize = `auto ${estimatedHeight}px`;
 
     // Create scrollable wrapper
     this.scrollable = this.dom.appendChild(document.createElement('div'));
@@ -449,21 +622,22 @@ export class TableView extends ProsemirrorTableView {
       columnControls: this.columnControlsContainer,
     });
 
-    // Initialize grip toolbar
-    this.gripToolbar = new TableGripToolbar(this.runtime);
-
-    // Close toolbar when clicking inside table cells
+    // Close toolbar when clicking inside table cells, or handle filter buttons via delegation
     this.table.addEventListener('dblclick', this.handleTableDoubleClick);
 
     this.table.addEventListener('mousedown', (e) => {
-      // Only close if clicking on a cell, not on grips or buttons
       const target = e.target as HTMLElement;
+      if (target.closest('.easyview-table-filter-btn')) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (target.tagName === 'TD' || target.tagName === 'TH' || target.closest('td') || target.closest('th')) {
-        if (this.gripToolbar) {
-          this.gripToolbar.hide();
-        }
+        this.gripToolbar?.hide();
       }
     });
+
+    this.table.addEventListener('click', this.handleTableFilterButtonClick);
 
     // Detect row resizing from the actual rendered horizontal borders. This is
     // independent of wrapper controls, so its hit area stays aligned after a
@@ -472,6 +646,7 @@ export class TableView extends ProsemirrorTableView {
     // mouse handlers can claim a cell mousedown before a table-level bubble
     // listener sees it. Pointer capture guarantees that a drag keeps updating
     // even after the pointer leaves the table or webview content area.
+    this.dom.addEventListener('focusin', this.handleTableFocusIn, true);
     this.dom.addEventListener('pointermove', this.handleTablePointerMove, true);
     this.dom.addEventListener('pointerleave', this.clearRowResizeCursor, true);
     this.dom.addEventListener('pointerdown', this.handleTablePointerDown, true);
@@ -485,45 +660,15 @@ export class TableView extends ProsemirrorTableView {
 
     window.addEventListener('easyview-table-wrap-layout-change', this.handleTableWrapLayoutChange);
 
-    // Let every real TableCellView mount, then perform exactly one complete
-    // initial layout before making the table visible. Previously the browser
-    // painted intrinsic narrow columns, then width rules, then row viewports
-    // in separate passes, which looked like a three-stage reload.
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (!this.dom || !this.node) return;
-        try {
-          this.renderedRowHeightCache = new WeakMap();
-          this.nestedTableScrollController.withPreserved(
-            this.scrollable,
-            () => false,
-            () => {
-              this.syncWrappedColumnWidths();
-              this.applyRowHeights(this.node, true);
-              this.applyRowFilterVisibility(this.node);
-              this.scheduleHeaderFilterButtonSync();
-              this.updateControls(this.node);
-              this.updateClassList(this.node);
-              this.syncStickyHeader(this.node);
-            },
-            this.beginScrollRestore,
-            this.endScrollRestore,
-          );
-          const rect = this.table.getBoundingClientRect();
-          this.lastObservedTableSize = { width: rect.width, height: rect.height };
-        } finally {
-          this.initialLayoutPending = false;
-          this.dom.classList.remove('easyview-table-initializing');
-        }
-      });
-    });
-
-    // ResizeObserver: update grips when table dimensions change (e.g. column resize)
+    // ResizeObserver: update grips when table dimensions change (created lazily on viewport activation)
     this.resizeObserver = new ResizeObserver((entries) => {
-      if (this.shouldDeferColumnResizeLayout()) return;
+      if (!this.viewportActivated || this.shouldDeferColumnResizeLayout() || this.dom.closest('[hidden]')) return;
       const entry = entries.find((candidate) => candidate.target === this.table);
       if (!entry) return;
       const { width, height } = entry.contentRect;
+      // Tab switching hides the session root with display:none, emitting 0x0.
+      // Preserve lastObservedTableSize so switching back does not re-layout every table.
+      if (width < 0.5 && height < 0.5) return;
       const previous = this.lastObservedTableSize;
       // Ignore duplicate deliveries from ResizeObserver. They are common after
       // a style write, and each one used to remeasure every cell and repaint
@@ -534,7 +679,34 @@ export class TableView extends ProsemirrorTableView {
       this.lastObservedTableSize = { width, height };
       this.scheduleLayoutSync();
     });
-    this.resizeObserver.observe(this.table);
+    registerViewportTable(this.viewportEntry);
+  }
+
+  private deferOffscreenTable(): void {
+    if (this.viewportActivated) return;
+    this.initialLayoutPending = false;
+    this.dom.classList.remove('easyview-table-initializing');
+  }
+
+  private activateViewportTable(initialMount: boolean): void {
+    if (this.viewportActivated) return;
+    this.viewportActivated = true;
+    unregisterViewportTable(this.viewportEntry);
+    this.dom.classList.remove('easyview-table-deferred');
+    this.dom.style.containIntrinsicSize = '';
+    if (!initialMount) {
+      this.dom.classList.remove('easyview-table-initializing');
+    }
+    if (!this.dom || !this.node || !this.dom.isConnected) return;
+    if (!this.resizeObserverStarted && this.resizeObserver) {
+      this.resizeObserverStarted = true;
+      this.resizeObserver.observe(this.table);
+    }
+    if (!this.dom.closest('[hidden]')) {
+      this.initialLayoutPending = true;
+      this.batchForceRowHeights = true;
+      enqueueBatchedTableLayout(this.batchEntry);
+    }
   }
 
   override update(node: ProsemirrorNode): boolean {
@@ -556,6 +728,11 @@ export class TableView extends ProsemirrorTableView {
     const result = super.update(node);
     if (renderedWidths) this.manualColumnWidthSnapshot = renderedWidths;
     if (result) {
+      if (!this.viewportActivated) {
+        const estimatedHeight = Math.max(88, node.childCount * 42 + 24);
+        this.dom.style.containIntrinsicSize = `auto ${estimatedHeight}px`;
+        return result;
+      }
       // Apply committed row heights immediately. Waiting for a later animation
       // frame leaves a visible window where ProseMirror has replaced the row
       // DOM but the fixed cell viewports have not been restored yet.
@@ -619,17 +796,17 @@ export class TableView extends ProsemirrorTableView {
       if (!rowPassesFilters(node, rowIndex, filters)) hiddenIndexes.push(rowIndex);
     }
     const signature = `${hiddenIndexes.length}:${hiddenIndexes.join(',')}`;
-    if (signature === this.lastRowFilterSignature && this.rowFilterStyle) return;
+    if (signature === this.lastRowFilterSignature && (this.rowFilterStyle || hiddenIndexes.length === 0)) return;
     this.lastRowFilterSignature = signature;
+
+    if (hiddenIndexes.length === 0) {
+      if (this.rowFilterStyle) this.rowFilterStyle.textContent = '';
+      return;
+    }
 
     if (!this.rowFilterStyle) {
       this.rowFilterStyle = document.createElement('style');
       document.head.appendChild(this.rowFilterStyle);
-    }
-
-    if (hiddenIndexes.length === 0) {
-      this.rowFilterStyle.textContent = '';
-      return;
     }
 
     const tableSelector = `.table-wrapper[data-easyview-row-viewport="${this.rowViewportStyleKey}"] > .table-scrollable > table > tbody`;
@@ -704,14 +881,62 @@ export class TableView extends ProsemirrorTableView {
     return expected;
   }
 
+  private ensureGripToolbar(): TableGripToolbar {
+    return (this.gripToolbar ??= new TableGripToolbar(this.runtime));
+  }
+
+  private readonly handleTableFilterButtonClick = (event: MouseEvent): void => {
+    const target = event.target as HTMLElement | null;
+    const button = target?.closest<HTMLButtonElement>('.easyview-table-filter-btn');
+    if (!button || button.closest('table') !== this.table) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const col = Number(button.dataset.col);
+    if (!Number.isInteger(col) || col < 0) return;
+    const latestView = this.runtime.getEditorView();
+    const tablePos = this.resolveTablePos();
+    const latest = tablePos !== null ? latestView?.state.doc.nodeAt(tablePos) : null;
+    if (!latestView || tablePos === null || !latest || latest.type.name !== 'table') return;
+    showTableFilterPopup({
+      anchor: button,
+      view: latestView,
+      tablePos,
+      table: latest,
+      col,
+    });
+  };
+
   private syncHeaderFilterButtons(node: ProsemirrorNode, root: HTMLElement = this.table, force = false): void {
     const tableRoot = root instanceof HTMLTableElement ? root : this.table;
     if (!this.firstRowIsHeader(node)) {
-      if (force || this.headerFilterButtonsNeedSync(node, tableRoot)) {
+      if (force || (this.hasSyncedHeaderFilterButtons && this.headerFilterButtonsNeedSync(node, tableRoot))) {
         tableRoot.querySelectorAll('th > .easyview-table-filter-btn').forEach((el) => {
           if (el.closest('table') === tableRoot) el.remove();
         });
       }
+      if (tableRoot === this.table) this.hasSyncedHeaderFilterButtons = true;
+      return;
+    }
+
+    const firstRowNode = node.firstChild;
+    const isInitialMainTable = tableRoot === this.table && !this.hasSyncedHeaderFilterButtons && !force;
+    if (isInitialMainTable && firstRowNode) {
+      this.hasSyncedHeaderFilterButtons = true;
+      const headerRow = this.table.tBodies[0]?.rows[0] ?? this.getDirectRows()[0];
+      if (!headerRow) return;
+      const filters = readTableFilters(node);
+      const hasAnyFilter = filters.length > 0;
+      let columnIndex = 0;
+      const cells = headerRow.cells;
+      for (let i = 0; i < cells.length; i++) {
+        const cell = cells[i];
+        if (cell.tagName !== 'TH') continue;
+        const col = columnIndex;
+        columnIndex += Math.max(1, cell.colSpan || 1);
+        cell.classList.add('easyview-table-header-filterable');
+        cell.appendChild(createFilterButtonElement(col, hasAnyFilter && columnFilterIsActive(node, col)));
+      }
+      if (hasAnyFilter) this.applyRowFilterVisibility(node);
       return;
     }
 
@@ -730,10 +955,14 @@ export class TableView extends ProsemirrorTableView {
       expected.forEach((item, index) => {
         (existing[index] as HTMLElement).classList.toggle('is-active', item.active);
       });
+      if (tableRoot === this.table) this.hasSyncedHeaderFilterButtons = true;
       return;
     }
 
-    if (!force && !this.headerFilterButtonsNeedSync(node, tableRoot) && tableRoot === this.table) return;
+    if (!force && !this.headerFilterButtonsNeedSync(node, tableRoot) && tableRoot === this.table) {
+      this.hasSyncedHeaderFilterButtons = true;
+      return;
+    }
 
     const run = () => {
       tableRoot.querySelectorAll('th > .easyview-table-filter-btn').forEach((el) => {
@@ -758,45 +987,50 @@ export class TableView extends ProsemirrorTableView {
         if (col >= map.width) return;
 
         cell.classList.add('easyview-table-header-filterable');
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'easyview-table-filter-btn';
-        button.contentEditable = 'false';
-        button.tabIndex = -1;
-        button.setAttribute('aria-label', tTable('filter.button'));
-        button.dataset.col = String(col);
-        if (columnFilterIsActive(node, col)) button.classList.add('is-active');
-        button.innerHTML =
-          '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 2.5h13l-5 5.5V13l-3 1.5V8z"/></svg>';
-        button.addEventListener('mousedown', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-        });
-        button.addEventListener('click', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          const latestView = this.runtime.getEditorView();
-          const tablePos = this.resolveTablePos();
-          const latest = tablePos !== null ? latestView?.state.doc.nodeAt(tablePos) : null;
-          if (!latestView || tablePos === null || !latest || latest.type.name !== 'table') return;
-          showTableFilterPopup({
-            anchor: button,
-            view: latestView,
-            tablePos,
-            table: latest,
-            col,
+        const button = createFilterButtonElement(col, columnFilterIsActive(node, col));
+        if (tableRoot !== this.table) {
+          button.addEventListener('mousedown', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
           });
-        });
+          button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const latestView = this.runtime.getEditorView();
+            const tablePos = this.resolveTablePos();
+            const latest = tablePos !== null ? latestView?.state.doc.nodeAt(tablePos) : null;
+            if (!latestView || tablePos === null || !latest || latest.type.name !== 'table') return;
+            showTableFilterPopup({
+              anchor: button,
+              view: latestView,
+              tablePos,
+              table: latest,
+              col,
+            });
+          });
+        }
         cell.appendChild(button);
       });
-      // Button DOM work can remount cells/rows via PM; re-apply immediately and
-      // once more after MutationObserver remounts settle so row.hidden sticks.
-      if (tableRoot === this.table) this.applyRowFilterVisibility(node);
+      if (tableRoot === this.table) {
+        this.hasSyncedHeaderFilterButtons = true;
+        this.applyRowFilterVisibility(node);
+      }
     };
+    const hasActiveFilters = readTableFilters(node).length > 0;
+    const editorScrollArea = this.editorScrollArea ?? this.dom.closest<HTMLElement>('#editor-scroll-area');
+    const atScrollOrigin =
+      (!editorScrollArea || editorScrollArea.scrollTop === 0) &&
+      (!this.scrollable || this.scrollable.scrollLeft === 0);
+
+    if (atScrollOrigin && !hasActiveFilters) {
+      run();
+      return;
+    }
+
     const view = this.runtime.getEditorView();
     const anchor = (view ? getSelectionAnchorElement(view) : null) ?? this.dom;
     preserveScrollAround(anchor, run);
-    if (tableRoot === this.table) {
+    if (tableRoot === this.table && hasActiveFilters) {
       requestAnimationFrame(() => {
         if (!this.table.isConnected) return;
         preserveScrollAround(anchor, () => this.applyRowFilterVisibility(this.node));
@@ -867,7 +1101,7 @@ export class TableView extends ProsemirrorTableView {
     stickyGrip.addEventListener('mousedown', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      this.gripToolbar?.showForTable(stickyGrip);
+      this.ensureGripToolbar().showForTable(stickyGrip);
     });
     overlay.appendChild(stickyGrip);
     this.stickyHeaderGrip = stickyGrip;
@@ -1028,37 +1262,37 @@ export class TableView extends ProsemirrorTableView {
    * Create and position control elements (grips and add buttons)
    */
   private updateControls(node: ProsemirrorNode): void {
-    if (!this.controlsContainer || !this.columnControlsContainer || !this.scrollable || !this.table || !this.runtime.getEditorView())
-      return;
+    this.prepareUpdateControlsWrite(node)?.();
+  }
 
-    // Check if we have a toolbar request from grip click, otherwise save current state
+  private prepareUpdateControlsWrite(node: ProsemirrorNode): (() => void) | null {
+    if (!this.controlsContainer || !this.columnControlsContainer || !this.scrollable || !this.table || !this.runtime.getEditorView())
+      return null;
+
+    if (!node || !node.type || node.type.name !== 'table') {
+      return () => {
+        if (this.controlsContainer) this.controlsContainer.innerHTML = '';
+        if (this.columnControlsContainer) this.columnControlsContainer.innerHTML = '';
+      };
+    }
+
+    const view = this.runtime.getEditorView();
+    if (!view) return null;
+
     let toolbarToShow: {
       type: 'row' | 'column' | 'table';
       index: number;
     } | null = null;
 
     if (this.toolbarRequest) {
-      // Use toolbar request from grip click (priority)
       toolbarToShow = this.toolbarRequest;
-      // DON'T clear yet - will be cleared after successful show in requestAnimationFrame
     } else if (this.gripToolbar) {
-      // Save current toolbar state for general updates (resize, etc)
       const state = this.gripToolbar.getState();
       if (state) {
         toolbarToShow = state;
       }
     }
 
-    // Clear existing controls
-    this.controlsContainer.innerHTML = '';
-    this.columnControlsContainer.innerHTML = '';
-
-    if (!node || !node.type || node.type.name !== 'table') {
-      return;
-    }
-
-    const view = this.runtime.getEditorView();
-    if (!view) return;
     const selectedRows = new Set<number>();
     const selectedColumns = new Set<number>();
     let showTableGrip = false;
@@ -1096,249 +1330,246 @@ export class TableView extends ProsemirrorTableView {
     const rows = this.getDirectRows();
     const firstRow = rows[0];
 
-    if (!firstRow) return;
+    if (!firstRow) {
+      return () => {
+        if (this.controlsContainer) this.controlsContainer.innerHTML = '';
+        if (this.columnControlsContainer) this.columnControlsContainer.innerHTML = '';
+      };
+    }
 
     const tableRect = this.table.getBoundingClientRect();
     const { tableTopOffset, tableLeftOffset } = this.getRowControlTableOffsets();
-    this.applyRowControlContainerBox(tableTopOffset, tableLeftOffset, tableRect.height);
-
-    // Column grips and add buttons (inside scrollable)
+    const tableOffsetWidth = this.table.offsetWidth;
     const columnSegments = this.getRenderedColumnSegments(node, map, tableRect);
-    this.applyColumnControlContainerBox(tableTopOffset);
-
-    columnSegments.forEach((segment, colIndex) => {
-      const left = segment.left;
-      const right = segment.right;
-
-      // Column grip (with gap for table border)
-      const colGrip = document.createElement('div');
-      colGrip.className = TableStyleHelper.tableGripColumn;
-      colGrip.dataset.index = String(colIndex);
-      colGrip.style.position = 'absolute';
-      colGrip.style.left = `${left + 0.5}px`;
-      colGrip.style.top = `${this.columnGripInsetTop}px`;
-      colGrip.style.width = `${Math.max(0, right - left - 1)}px`;
-      colGrip.style.height = `${this.columnGripHeight}px`;
-      if (colIndex === 0) {
-        colGrip.classList.add(TableStyleHelper.first);
-        colGrip.style.left = `${left}px`;
-        colGrip.style.width = `${Math.max(0, right - left - 0.5)}px`;
-      }
-      if (colIndex === columnSegments.length - 1) {
-        colGrip.classList.add(TableStyleHelper.last);
-        colGrip.style.width = `${Math.max(0, right - left - 0.5)}px`;
-      }
-      if (selectedColumns.has(colIndex)) {
-        colGrip.classList.add(TableStyleHelper.selected);
-      }
-      colGrip.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const view = this.runtime.getEditorView();
-        if (!view) return;
-
-        // Selection-only transactions retain this table node. Keep the existing
-        // grip DOM intact (avoids reflowing nested scrollports) and show the
-        // toolbar from this same grip instead of waiting for updateControls().
-        this.toolbarRequest = { type: 'column', index: colIndex };
-        tableCommands.selectColumn(colIndex)(view.state, (tr) => {
-          tr.setMeta('gripSelection', true);
-          view.dispatch(tr);
-        });
-        this.showToolbarForGrip('column', colIndex, colGrip);
-      });
-      this.columnControlsContainer!.appendChild(colGrip);
-
-      // Add column button (after each column)
-      const addCol = document.createElement('div');
-      addCol.className = TableStyleHelper.tableAddColumn;
-      addCol.dataset.index = String(colIndex + 1);
-      addCol.style.position = 'absolute';
-      addCol.style.left = `${right - 10}px`;
-      addCol.style.top = '0px'; // Keep add handle anchored in the top control band
-      addCol.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const view = this.runtime.getEditorView();
-        if (view) {
-          const targetIndex = colIndex + 1;
-          tableCommands.addColumnBefore({ index: targetIndex })(view.state, view.dispatch);
-        }
-      });
-      this.columnControlsContainer!.appendChild(addCol);
-
-      // Add column button before first column
-      if (colIndex === 0) {
-        const addColBefore = document.createElement('div');
-        addColBefore.className = TableStyleHelper.tableAddColumn;
-        addColBefore.dataset.index = '0';
-        addColBefore.style.position = 'absolute';
-        addColBefore.style.left = `${left - 10}px`;
-        addColBefore.style.top = '0px'; // Keep add handle anchored in the top control band
-        addColBefore.addEventListener('mousedown', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const view = this.runtime.getEditorView();
-          if (view) {
-            tableCommands.addColumnBefore({ index: 0 })(view.state, view.dispatch);
-          }
-        });
-        this.columnControlsContainer!.appendChild(addColBefore);
-      }
-    });
-
-    // Row grips and add buttons
-    const rowGripLeft = tableLeftOffset - 16; // Align to the actual rendered table, not the wrapper padding.
-
     const filters = readTableFilters(node);
-    rows.forEach((row, rowIndex) => {
+    const rowMetrics = rows.map((row, rowIndex) => {
       const firstCell = row.querySelector(':scope > td, :scope > th');
-      if (!firstCell) return;
-      if (!rowPassesFilters(node, rowIndex, filters)) return;
-
-      const { top: rowTop, bottom: rowBottom } = this.getBoundedRowGeometry(row, tableRect);
-      const rowHeight = Math.max(0, rowBottom - rowTop);
-
-      // Check if this row is a header (contains th elements)
+      if (!firstCell || !rowPassesFilters(node, rowIndex, filters)) return null;
+      const { top, bottom } = this.getBoundedRowGeometry(row, tableRect);
       const isHeaderRow = row.querySelector(':scope > th') !== null;
+      return { rowIndex, top, bottom, isHeaderRow };
+    });
 
-      // Row grip (with gap for table border)
-      const rowGrip = document.createElement('div');
-      rowGrip.className = TableStyleHelper.tableGripRow;
-      if (isHeaderRow) {
-        rowGrip.classList.add('header');
-      }
-      rowGrip.dataset.index = String(rowIndex);
-      rowGrip.style.position = 'absolute';
-      rowGrip.style.left = `${rowGripLeft}px`;
-      rowGrip.style.top = `${rowTop + 0.5}px`;
-      rowGrip.style.width = '12px';
-      rowGrip.style.height = `${Math.max(0, rowHeight - 1)}px`;
-      if (rowIndex === 0) {
-        rowGrip.classList.add(TableStyleHelper.first);
-        rowGrip.style.top = `${rowTop}px`;
-        rowGrip.style.height = `${Math.max(0, rowHeight - 0.5)}px`;
-      }
-      if (rowIndex === rows.length - 1) {
-        rowGrip.classList.add(TableStyleHelper.last);
-        rowGrip.style.height = `${Math.max(0, rowHeight - 0.5)}px`;
-      }
-      if (selectedRows.has(rowIndex)) {
-        rowGrip.classList.add(TableStyleHelper.selected);
-      }
-      rowGrip.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const view = this.runtime.getEditorView();
-        if (!view) return;
+    return () => {
+      if (!this.controlsContainer || !this.columnControlsContainer || !this.table) return;
+      this.controlsContainer.innerHTML = '';
+      this.columnControlsContainer.innerHTML = '';
 
-        // See the column-grip handler: selection-only updates deliberately do
-        // not rebuild this table's controls, so open the toolbar from the
-        // existing row grip after the selection transaction has been applied.
-        this.toolbarRequest = { type: 'row', index: rowIndex };
-        tableCommands.selectRow(rowIndex, e.shiftKey)(view.state, (tr) => {
-          tr.setMeta('gripSelection', true);
-          view.dispatch(tr);
-        });
-        this.showToolbarForGrip('row', rowIndex, rowGrip);
-      });
+      this.applyRowControlContainerBox(tableTopOffset, tableLeftOffset, tableRect.height, tableOffsetWidth);
+      this.applyColumnControlContainerBox(tableTopOffset, tableLeftOffset, tableOffsetWidth);
 
-      this.controlsContainer!.appendChild(rowGrip);
+      const colFrag = document.createDocumentFragment();
+      columnSegments.forEach((segment, colIndex) => {
+        const left = segment.left;
+        const right = segment.right;
 
-      // Add row button (after each row)
-      const addRow = document.createElement('div');
-      addRow.className = TableStyleHelper.tableAddRow;
-      addRow.dataset.index = String(rowIndex + 1);
-      addRow.style.position = 'absolute';
-      addRow.style.left = `${tableLeftOffset - 32}px`;
-      addRow.style.top = `${rowBottom - 10}px`;
-      addRow.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const view = this.runtime.getEditorView();
-        if (view) {
-          tableCommands.addRowBefore({ index: rowIndex + 1 })(view.state, view.dispatch);
+        const colGrip = document.createElement('div');
+        colGrip.className = TableStyleHelper.tableGripColumn;
+        colGrip.dataset.index = String(colIndex);
+        colGrip.style.position = 'absolute';
+        colGrip.style.left = `${left + 0.5}px`;
+        colGrip.style.top = `${this.columnGripInsetTop}px`;
+        colGrip.style.width = `${Math.max(0, right - left - 1)}px`;
+        colGrip.style.height = `${this.columnGripHeight}px`;
+        if (colIndex === 0) {
+          colGrip.classList.add(TableStyleHelper.first);
+          colGrip.style.left = `${left}px`;
+          colGrip.style.width = `${Math.max(0, right - left - 0.5)}px`;
         }
-      });
-      this.controlsContainer!.appendChild(addRow);
-
-      // Add row button before first row
-      if (rowIndex === 0) {
-        const addRowBefore = document.createElement('div');
-        addRowBefore.className = TableStyleHelper.tableAddRow;
-        addRowBefore.dataset.index = '0';
-        addRowBefore.style.position = 'absolute';
-        addRowBefore.style.left = `${tableLeftOffset - 32}px`;
-        addRowBefore.style.top = `${rowTop - 10}px`;
-        addRowBefore.addEventListener('mousedown', (e) => {
+        if (colIndex === columnSegments.length - 1) {
+          colGrip.classList.add(TableStyleHelper.last);
+          colGrip.style.width = `${Math.max(0, right - left - 0.5)}px`;
+        }
+        if (selectedColumns.has(colIndex)) {
+          colGrip.classList.add(TableStyleHelper.selected);
+        }
+        colGrip.addEventListener('mousedown', (e) => {
           e.preventDefault();
           e.stopPropagation();
-          const view = this.runtime.getEditorView();
-          if (view) {
-            tableCommands.addRowBefore({ index: 0 })(view.state, view.dispatch);
+          const latestView = this.runtime.getEditorView();
+          if (!latestView) return;
+
+          this.toolbarRequest = { type: 'column', index: colIndex };
+          tableCommands.selectColumn(colIndex)(latestView.state, (tr) => {
+            tr.setMeta('gripSelection', true);
+            latestView.dispatch(tr);
+          });
+          this.showToolbarForGrip('column', colIndex, colGrip);
+        });
+        colFrag.appendChild(colGrip);
+
+        const addCol = document.createElement('div');
+        addCol.className = TableStyleHelper.tableAddColumn;
+        addCol.dataset.index = String(colIndex + 1);
+        addCol.style.position = 'absolute';
+        addCol.style.left = `${right - 10}px`;
+        addCol.style.top = '0px';
+        addCol.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const latestView = this.runtime.getEditorView();
+          if (latestView) {
+            const targetIndex = colIndex + 1;
+            tableCommands.addColumnBefore({ index: targetIndex })(latestView.state, latestView.dispatch);
           }
         });
-        this.controlsContainer!.appendChild(addRowBefore);
-      }
-    });
+        colFrag.appendChild(addCol);
 
-    // Table grip (corner)
-    const tableGrip = document.createElement('div');
-    tableGrip.className = TableStyleHelper.tableGrip;
-    if (showTableGrip) {
-      tableGrip.classList.add(TableStyleHelper.selected);
-    }
-    tableGrip.style.position = 'absolute';
-    tableGrip.style.left = `${this.getTableGripLeft(tableLeftOffset)}px`;
-    tableGrip.style.top = this.getTableGripTop();
-    tableGrip.style.width = `${this.tableGripSize}px`;
-    tableGrip.style.height = `${this.tableGripSize}px`;
-    tableGrip.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const view = this.runtime.getEditorView();
-      if (!view) return;
-
-      // Show inline toolbar for table
-      if (this.gripToolbar) {
-        this.gripToolbar.showForTable(tableGrip);
-      }
-    });
-    this.controlsContainer!.appendChild(tableGrip);
-
-    // Show toolbar immediately after grips are created
-    if (toolbarToShow && this.gripToolbar) {
-      // Use requestAnimationFrame to ensure grips are in DOM
-      requestAnimationFrame(() => {
-        if (!this.gripToolbar || !toolbarToShow) return;
-
-        if (toolbarToShow.type === 'row') {
-          const rowGrip = this.controlsContainer!.querySelector(
-            `.${TableStyleHelper.tableGripRow}[data-index="${toolbarToShow.index}"]`
-          ) as HTMLElement;
-          if (rowGrip) {
-            this.gripToolbar.showForRow(rowGrip, toolbarToShow.index);
-            this.toolbarRequest = null; // Clear request after successful show
-          }
-        } else if (toolbarToShow.type === 'column') {
-          const colGrip = this.columnControlsContainer!.querySelector(
-            `.${TableStyleHelper.tableGripColumn}[data-index="${toolbarToShow.index}"]`
-          ) as HTMLElement;
-          if (colGrip) {
-            this.gripToolbar.showForColumn(colGrip, toolbarToShow.index);
-            this.toolbarRequest = null; // Clear request after successful show
-          }
-        } else if (toolbarToShow.type === 'table') {
-          // Table grip doesn't have index, just find the table grip element
-          const tableGripElement = this.controlsContainer!.querySelector(
-            `.${TableStyleHelper.tableGrip}`
-          ) as HTMLElement;
-          if (tableGripElement) {
-            this.gripToolbar.showForTable(tableGripElement);
-          }
+        if (colIndex === 0) {
+          const addColBefore = document.createElement('div');
+          addColBefore.className = TableStyleHelper.tableAddColumn;
+          addColBefore.dataset.index = '0';
+          addColBefore.style.position = 'absolute';
+          addColBefore.style.left = `${left - 10}px`;
+          addColBefore.style.top = '0px';
+          addColBefore.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const latestView = this.runtime.getEditorView();
+            if (latestView) {
+              tableCommands.addColumnBefore({ index: 0 })(latestView.state, latestView.dispatch);
+            }
+          });
+          colFrag.appendChild(addColBefore);
         }
       });
-    }
+      this.columnControlsContainer.appendChild(colFrag);
+
+      const rowGripLeft = tableLeftOffset - 16;
+      const rowFrag = document.createDocumentFragment();
+      for (const metric of rowMetrics) {
+        if (!metric) continue;
+        const { rowIndex, top: rowTop, bottom: rowBottom, isHeaderRow } = metric;
+        const rowHeight = Math.max(0, rowBottom - rowTop);
+
+        const rowGrip = document.createElement('div');
+        rowGrip.className = TableStyleHelper.tableGripRow;
+        if (isHeaderRow) {
+          rowGrip.classList.add('header');
+        }
+        rowGrip.dataset.index = String(rowIndex);
+        rowGrip.style.position = 'absolute';
+        rowGrip.style.left = `${rowGripLeft}px`;
+        rowGrip.style.top = `${rowTop + 0.5}px`;
+        rowGrip.style.width = '12px';
+        rowGrip.style.height = `${Math.max(0, rowHeight - 1)}px`;
+        if (rowIndex === 0) {
+          rowGrip.classList.add(TableStyleHelper.first);
+          rowGrip.style.top = `${rowTop}px`;
+          rowGrip.style.height = `${Math.max(0, rowHeight - 0.5)}px`;
+        }
+        if (rowIndex === rows.length - 1) {
+          rowGrip.classList.add(TableStyleHelper.last);
+          rowGrip.style.height = `${Math.max(0, rowHeight - 0.5)}px`;
+        }
+        if (selectedRows.has(rowIndex)) {
+          rowGrip.classList.add(TableStyleHelper.selected);
+        }
+        rowGrip.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const latestView = this.runtime.getEditorView();
+          if (!latestView) return;
+
+          this.toolbarRequest = { type: 'row', index: rowIndex };
+          tableCommands.selectRow(rowIndex, e.shiftKey)(latestView.state, (tr) => {
+            tr.setMeta('gripSelection', true);
+            latestView.dispatch(tr);
+          });
+          this.showToolbarForGrip('row', rowIndex, rowGrip);
+        });
+        rowFrag.appendChild(rowGrip);
+
+        const addRow = document.createElement('div');
+        addRow.className = TableStyleHelper.tableAddRow;
+        addRow.dataset.index = String(rowIndex + 1);
+        addRow.style.position = 'absolute';
+        addRow.style.left = `${tableLeftOffset - 32}px`;
+        addRow.style.top = `${rowBottom - 10}px`;
+        addRow.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const latestView = this.runtime.getEditorView();
+          if (latestView) {
+            tableCommands.addRowBefore({ index: rowIndex + 1 })(latestView.state, latestView.dispatch);
+          }
+        });
+        rowFrag.appendChild(addRow);
+
+        if (rowIndex === 0) {
+          const addRowBefore = document.createElement('div');
+          addRowBefore.className = TableStyleHelper.tableAddRow;
+          addRowBefore.dataset.index = '0';
+          addRowBefore.style.position = 'absolute';
+          addRowBefore.style.left = `${tableLeftOffset - 32}px`;
+          addRowBefore.style.top = `${rowTop - 10}px`;
+          addRowBefore.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const latestView = this.runtime.getEditorView();
+            if (latestView) {
+              tableCommands.addRowBefore({ index: 0 })(latestView.state, latestView.dispatch);
+            }
+          });
+          rowFrag.appendChild(addRowBefore);
+        }
+      }
+
+      const tableGrip = document.createElement('div');
+      tableGrip.className = TableStyleHelper.tableGrip;
+      if (showTableGrip) {
+        tableGrip.classList.add(TableStyleHelper.selected);
+      }
+      tableGrip.style.position = 'absolute';
+      tableGrip.style.left = `${this.getTableGripLeft(tableLeftOffset)}px`;
+      tableGrip.style.top = this.getTableGripTop();
+      tableGrip.style.width = `${this.tableGripSize}px`;
+      tableGrip.style.height = `${this.tableGripSize}px`;
+      tableGrip.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const latestView = this.runtime.getEditorView();
+        if (!latestView) return;
+
+        this.ensureGripToolbar().showForTable(tableGrip);
+      });
+      rowFrag.appendChild(tableGrip);
+      this.controlsContainer.appendChild(rowFrag);
+
+      if (toolbarToShow) {
+        requestAnimationFrame(() => {
+          if (!toolbarToShow) return;
+
+          if (toolbarToShow.type === 'row') {
+            const rowGrip = this.controlsContainer!.querySelector(
+              `.${TableStyleHelper.tableGripRow}[data-index="${toolbarToShow.index}"]`
+            ) as HTMLElement;
+            if (rowGrip) {
+              this.ensureGripToolbar().showForRow(rowGrip, toolbarToShow.index);
+              this.toolbarRequest = null;
+            }
+          } else if (toolbarToShow.type === 'column') {
+            const colGrip = this.columnControlsContainer!.querySelector(
+              `.${TableStyleHelper.tableGripColumn}[data-index="${toolbarToShow.index}"]`
+            ) as HTMLElement;
+            if (colGrip) {
+              this.ensureGripToolbar().showForColumn(colGrip, toolbarToShow.index);
+              this.toolbarRequest = null;
+            }
+          } else if (toolbarToShow.type === 'table') {
+            const tableGripElement = this.controlsContainer!.querySelector(
+              `.${TableStyleHelper.tableGrip}`
+            ) as HTMLElement;
+            if (tableGripElement) {
+              this.ensureGripToolbar().showForTable(tableGripElement);
+            }
+          }
+        });
+      }
+
+      this.lastObservedTableSize = { width: tableRect.width, height: tableRect.height };
+      this.updateClassList(node, tableRect.width, tableRect.height);
+    };
   }
 
   /**
@@ -1348,13 +1579,14 @@ export class TableView extends ProsemirrorTableView {
    */
   private showToolbarForGrip(type: 'row' | 'column', index: number, grip: HTMLElement): void {
     requestAnimationFrame(() => {
-      if (!this.gripToolbar || !this.dom.isConnected || !grip.isConnected) return;
+      if (!this.dom.isConnected || !grip.isConnected) return;
 
       this.refreshControlSelection();
+      const toolbar = this.ensureGripToolbar();
       if (type === 'row') {
-        this.gripToolbar.showForRow(grip, index);
+        toolbar.showForRow(grip, index);
       } else {
-        this.gripToolbar.showForColumn(grip, index);
+        toolbar.showForColumn(grip, index);
       }
       this.toolbarRequest = null;
     });
@@ -1369,8 +1601,15 @@ export class TableView extends ProsemirrorTableView {
    * Refresh both control bands in place when their DOM still represents the
    * current table. Rebuild only after an actual row/column structure change.
    */
-  private refreshControlGeometryOrRebuild(node: ProsemirrorNode): void {
-    if (!this.controlsContainer || !this.columnControlsContainer || !this.table || !this.scrollable) return;
+  private prepareControlsAndClassGeometryWrite(
+    node: ProsemirrorNode,
+    allowInPlaceRefresh: boolean,
+  ): (() => void) | null {
+    if (!this.controlsContainer || !this.columnControlsContainer || !this.table || !this.scrollable) return null;
+    if (!allowInPlaceRefresh) {
+      return this.prepareUpdateControlsWrite(node);
+    }
+
     const map = TableMap.get(node);
     const rows = this.getDirectRows();
     const rowGripCount = this.controlsContainer.querySelectorAll(`.${TableStyleHelper.tableGripRow}`).length;
@@ -1386,43 +1625,50 @@ export class TableView extends ProsemirrorTableView {
       columnAddCount !== map.width + 1 ||
       !hasTableGrip
     ) {
-      this.updateControls(node);
-      return;
+      return this.prepareUpdateControlsWrite(node);
     }
 
-    this.refreshRowControlGeometry(rows);
-    this.refreshColumnControlGeometry(node);
-  }
+    const tableRect = this.table.getBoundingClientRect();
+    const { tableTopOffset, tableLeftOffset } = this.getRowControlTableOffsets();
+    const tableOffsetWidth = this.table.offsetWidth;
+    const rowBounds = rows.map((row) => this.getBoundedRowGeometry(row, tableRect));
+    const segments = node.type.name === 'table'
+      ? this.getRenderedColumnSegments(node, map, tableRect)
+      : [];
 
-  /** Offsets relative to the scrollport so markers stay glued to the table. */
-  private getRowControlTableOffsets(): { tableTopOffset: number; tableLeftOffset: number } {
-    return {
-      tableTopOffset: this.table.offsetTop,
-      tableLeftOffset: this.table.offsetLeft,
+    return () => {
+      this.applyRefreshedRowControlGeometry(rows, rowBounds, tableRect, tableTopOffset, tableLeftOffset, tableOffsetWidth);
+      if (segments.length) {
+        this.applyRefreshedColumnControlGeometry(segments, tableTopOffset, tableLeftOffset, tableOffsetWidth);
+      }
+      this.lastObservedTableSize = { width: tableRect.width, height: tableRect.height };
+      this.updateClassList(node, tableRect.width, tableRect.height);
     };
   }
 
-  /** Anchor the column band just above the table instead of the scrollport top. */
-  private getColumnControlsTop(tableTopOffset: number): number {
-    const previousGap = Math.max(0, tableTopOffset - this.columnGripInsetTop - this.columnGripHeight);
-    const gap = Math.max(1, previousGap / 2);
-    return Math.max(0, tableTopOffset - gap - this.columnGripInsetTop - this.columnGripHeight);
-  }
-
-  private applyColumnControlContainerBox(tableTopOffset: number): void {
+  private applyColumnControlContainerBox(
+    tableTopOffset: number,
+    tableLeftOffset = this.table.offsetLeft,
+    tableOffsetWidth = this.table.offsetWidth,
+  ): void {
     if (!this.columnControlsContainer || !this.table) return;
-    this.columnControlsContainer.style.left = `${this.table.offsetLeft}px`;
-    this.columnControlsContainer.style.width = `${this.table.offsetWidth}px`;
+    this.columnControlsContainer.style.left = `${tableLeftOffset}px`;
+    this.columnControlsContainer.style.width = `${tableOffsetWidth}px`;
     this.columnControlsContainer.style.top = `${this.getColumnControlsTop(tableTopOffset)}px`;
     this.columnControlsContainer.style.height = `${this.columnControlBandHeight}px`;
   }
 
-  private applyRowControlContainerBox(tableTopOffset: number, tableLeftOffset: number, tableHeight: number): void {
+  private applyRowControlContainerBox(
+    tableTopOffset: number,
+    tableLeftOffset: number,
+    tableHeight: number,
+    tableOffsetWidth = this.table.offsetWidth,
+  ): void {
     if (!this.controlsContainer || !this.table) return;
     this.controlsContainer.style.position = 'absolute';
     this.controlsContainer.style.left = '0px';
     this.controlsContainer.style.top = `${tableTopOffset}px`;
-    this.controlsContainer.style.width = `${this.table.offsetLeft + this.table.offsetWidth}px`;
+    this.controlsContainer.style.width = `${tableLeftOffset + tableOffsetWidth}px`;
     this.controlsContainer.style.height = `${Math.max(0, tableHeight)}px`;
     this.controlsContainer.style.overflow = 'visible';
     this.controlsContainer.style.pointerEvents = 'none';
@@ -1434,12 +1680,26 @@ export class TableView extends ProsemirrorTableView {
     if (!this.controlsContainer || !this.table || !this.dom) return;
     const tableRect = this.table.getBoundingClientRect();
     const { tableTopOffset, tableLeftOffset } = this.getRowControlTableOffsets();
+    const tableOffsetWidth = this.table.offsetWidth;
+    const rowBounds = rows.map((row) => this.getBoundedRowGeometry(row, tableRect));
+    this.applyRefreshedRowControlGeometry(rows, rowBounds, tableRect, tableTopOffset, tableLeftOffset, tableOffsetWidth);
+  }
+
+  private applyRefreshedRowControlGeometry(
+    rows: HTMLTableRowElement[],
+    rowBounds: Array<{ top: number; bottom: number }>,
+    tableRect: DOMRect,
+    tableTopOffset: number,
+    tableLeftOffset: number,
+    tableOffsetWidth: number,
+  ): void {
+    if (!this.controlsContainer || !this.table || !this.dom) return;
     const rowGripLeft = tableLeftOffset - 16;
 
-    this.applyRowControlContainerBox(tableTopOffset, tableLeftOffset, tableRect.height);
+    this.applyRowControlContainerBox(tableTopOffset, tableLeftOffset, tableRect.height, tableOffsetWidth);
 
-    rows.forEach((row, rowIndex) => {
-      const { top, bottom } = this.getBoundedRowGeometry(row, tableRect);
+    rows.forEach((_row, rowIndex) => {
+      const { top, bottom } = rowBounds[rowIndex];
       const height = Math.max(0, bottom - top);
       const grip = this.controlsContainer!.querySelector(
         `.${TableStyleHelper.tableGripRow}[data-index="${rowIndex}"]`
@@ -1506,14 +1766,38 @@ export class TableView extends ProsemirrorTableView {
    * replacing their DOM nodes. Rebuilding controls here creates dozens of
    * child-list mutations and repaints the full VS Code webview.
    */
+  /** Offsets relative to the scrollport so markers stay glued to the table. */
+  private getRowControlTableOffsets(): { tableTopOffset: number; tableLeftOffset: number } {
+    return {
+      tableTopOffset: this.table.offsetTop,
+      tableLeftOffset: this.table.offsetLeft,
+    };
+  }
+
+  /** Anchor the column band just above the table instead of the scrollport top. */
+  private getColumnControlsTop(tableTopOffset: number): number {
+    const previousGap = Math.max(0, tableTopOffset - this.columnGripInsetTop - this.columnGripHeight);
+    const gap = Math.max(1, previousGap / 2);
+    return Math.max(0, tableTopOffset - gap - this.columnGripInsetTop - this.columnGripHeight);
+  }
+
   private refreshColumnControlGeometry(node: ProsemirrorNode): void {
     if (!this.columnControlsContainer || !this.scrollable || !this.table || node.type.name !== 'table') return;
 
     const map = TableMap.get(node);
     const segments = this.getRenderedColumnSegments(node, map, this.table.getBoundingClientRect());
     if (!segments.length) return;
+    this.applyRefreshedColumnControlGeometry(segments, this.table.offsetTop, this.table.offsetLeft, this.table.offsetWidth);
+  }
 
-    this.applyColumnControlContainerBox(this.table.offsetTop);
+  private applyRefreshedColumnControlGeometry(
+    segments: Array<{ left: number; right: number }>,
+    tableTopOffset: number,
+    tableLeftOffset: number,
+    tableOffsetWidth: number,
+  ): void {
+    if (!this.columnControlsContainer || !this.table) return;
+    this.applyColumnControlContainerBox(tableTopOffset, tableLeftOffset, tableOffsetWidth);
 
     for (const [index, segment] of segments.entries()) {
       const grip = this.columnControlsContainer.querySelector(
@@ -1576,10 +1860,13 @@ export class TableView extends ProsemirrorTableView {
     rows: HTMLTableRowElement[],
     force = false,
   ): void {
-    if (!this.rowViewportStyle) return;
     const signature = this.getRowViewportSignature(tableNode, rows);
     const sameRows = rows.length === this.lastRowViewportRows.length &&
       rows.every((row, index) => row === this.lastRowViewportRows[index]);
+    if (signature === '' && this.lastRowViewportSignature === '' && !this.rowViewportStyle) {
+      this.lastRowViewportRows = [...rows];
+      return;
+    }
     if (!force && signature === this.lastRowViewportSignature && sameRows) return;
     const tableSelector = `.table-wrapper[data-easyview-row-viewport="${this.rowViewportStyleKey}"] > .table-scrollable > table > tbody`;
     const rules: string[] = [];
@@ -1603,9 +1890,17 @@ export class TableView extends ProsemirrorTableView {
         rules.push(`${contentSelector}{position:absolute!important;top:${top}px!important;right:0!important;bottom:${bottom}px!important;left:${left}px!important;height:auto!important;min-height:0!important;max-height:none!important;overflow-y:auto!important;overflow-x:auto!important}`);
       });
     }
-    this.rowViewportStyle.textContent = rules.join('\n');
+    const hadPreviousRules = this.lastRowViewportSignature !== '';
+    if (rules.length > 0 && !this.rowViewportStyle) {
+      this.rowViewportStyle = document.createElement('style');
+      document.head.appendChild(this.rowViewportStyle);
+    }
+    if (this.rowViewportStyle) {
+      this.rowViewportStyle.textContent = rules.join('\n');
+    }
     this.lastRowViewportSignature = signature;
     this.lastRowViewportRows = [...rows];
+    if (rules.length === 0 && !hadPreviousRules) return;
     // Row viewport rules are injected after CellView's initial mutation pass.
     // Re-evaluate vertical alignment once their final clientHeight is known so
     // a delayed layout sync cannot turn a visually centred cell back to top.
@@ -2280,18 +2575,26 @@ export class TableView extends ProsemirrorTableView {
   /**
    * Update CSS classes and variables based on scroll position and dimensions
    */
-  private updateClassList(node: ProsemirrorNode): void {
+  private updateClassList(_node: ProsemirrorNode, measuredWidth?: number, measuredHeight?: number): void {
     if (!this.scrollable) return;
 
     // Do not overlay a left-edge scroll shadow. In a nested table it sits above
     // the scrolled content and makes part of the first column appear frozen.
     // The native scrollbar already indicates that more content exists.
-    this.dom.classList.remove(TableStyleHelper.tableShadowLeft, TableStyleHelper.tableShadowRight);
+    if (this.dom.classList.contains(TableStyleHelper.tableShadowLeft) || this.dom.classList.contains(TableStyleHelper.tableShadowRight)) {
+      this.dom.classList.remove(TableStyleHelper.tableShadowLeft, TableStyleHelper.tableShadowRight);
+    }
 
-    // Set CSS variables for table dimensions (used by hover line effects)
-    // Use clientWidth/Height + grip width (12px) to reach the end
-    this.dom.style.setProperty('--table-height', `${this.table.clientHeight + 12}px`);
-    this.dom.style.setProperty('--table-width', `${this.table.clientWidth + 12}px`);
+    const heightValue = `${Math.round((measuredHeight ?? this.table.clientHeight) + 12)}px`;
+    const widthValue = `${Math.round((measuredWidth ?? this.table.clientWidth) + 12)}px`;
+    if (heightValue !== this.lastCssTableHeight) {
+      this.lastCssTableHeight = heightValue;
+      this.dom.style.setProperty('--table-height', heightValue);
+    }
+    if (widthValue !== this.lastCssTableWidth) {
+      this.lastCssTableWidth = widthValue;
+      this.dom.style.setProperty('--table-width', widthValue);
+    }
   }
 
   private isWrapMode(): boolean {
@@ -2392,8 +2695,9 @@ export class TableView extends ProsemirrorTableView {
     this.table.style.minWidth = '';
   }
 
-  private applyManualColumnWidths(): void {
-    if (!this.node || !this.colgroup || !this.table) return;
+  private prepareManualColumnWidthsWrite(): (() => void) | null {
+    if (!this.node || !this.colgroup || !this.table) return null;
+    const node = this.node;
 
     // Capture before updateColumnsOnResize() clears the inline width of columns
     // without an explicit `colwidth`. On the first resize this reads the
@@ -2404,50 +2708,51 @@ export class TableView extends ProsemirrorTableView {
       if (renderedWidths) this.manualColumnWidthSnapshot = renderedWidths;
     }
 
-    updateColumnsOnResize(this.node, this.colgroup, this.table, this.defaultCellMinWidth);
+    return () => {
+      if (!this.colgroup || !this.table) return;
+      updateColumnsOnResize(node, this.colgroup, this.table, this.defaultCellMinWidth);
 
-    const persistedWidths = this.getPersistedColumnWidths(this.node);
-    const columns = Array.from(this.colgroup.children) as HTMLTableColElement[];
-    const widths = persistedWidths.map((persistedWidth, index) => {
-      const snapshotWidth = this.manualColumnWidthSnapshot?.[index] ?? 0;
-      return persistedWidth ?? (snapshotWidth > 0 ? snapshotWidth : this.defaultCellMinWidth);
-    });
+      const persistedWidths = this.getPersistedColumnWidths(node);
+      const columns = Array.from(this.colgroup.children) as HTMLTableColElement[];
+      const widths = persistedWidths.map((persistedWidth, index) => {
+        const snapshotWidth = this.manualColumnWidthSnapshot?.[index] ?? 0;
+        return persistedWidth ?? (snapshotWidth > 0 ? snapshotWidth : this.defaultCellMinWidth);
+      });
 
-    widths.forEach((width, index) => {
-      const column = columns[index];
-      if (column) column.style.width = `${Math.max(this.defaultCellMinWidth, Math.round(width))}px`;
-    });
-    this.manualColumnWidthSnapshot = widths;
+      widths.forEach((width, index) => {
+        const column = columns[index];
+        if (column) column.style.width = `${Math.max(this.defaultCellMinWidth, Math.round(width))}px`;
+      });
+      this.manualColumnWidthSnapshot = widths;
 
-    this.table.classList.remove(TableStyleHelper.tableBalancedWrap);
-    this.table.classList.add(TableStyleHelper.tableManualWidth);
-    const totalWidth = widths.reduce((total, width) => total + width, 0);
-    this.table.style.width = `${Math.max(this.defaultCellMinWidth, Math.round(totalWidth))}px`;
-    this.table.style.minWidth = '0';
+      this.table.classList.remove(TableStyleHelper.tableBalancedWrap);
+      this.table.classList.add(TableStyleHelper.tableManualWidth);
+      const totalWidth = widths.reduce((total, width) => total + width, 0);
+      this.table.style.width = `${Math.max(this.defaultCellMinWidth, Math.round(totalWidth))}px`;
+      this.table.style.minWidth = '0';
+    };
   }
 
-  private syncWrappedColumnWidths(): void {
-    if (!this.node || !this.table || !this.colgroup || !this.scrollable || this.node.type.name !== 'table') return;
+  private prepareColumnWidthsWrite(): (() => void) | null {
+    if (!this.node || !this.table || !this.colgroup || !this.scrollable || this.node.type.name !== 'table') return null;
 
     if (this.hasManualColumnWidths(this.node)) {
-      this.applyManualColumnWidths();
-      return;
+      return this.prepareManualColumnWidthsWrite();
     }
 
     if (!this.isWrapMode()) {
-      this.resetBalancedColumnWidths();
-      return;
+      return () => this.resetBalancedColumnWidths();
     }
 
     const map = TableMap.get(this.node);
     if (map.width <= 0) {
-      this.resetBalancedColumnWidths();
-      return;
+      return () => this.resetBalancedColumnWidths();
     }
 
     const desiredWidths = new Array<number>(map.width).fill(40);
     const softMinWidths = new Array<number>(map.width).fill(40);
     const seen = new Set<number>();
+    const fontCache = new Map<string, string>();
     // querySelectorAll('tr') also returns rows from tables embedded in a cell.
     // Those rows do not map to this TableMap; measuring them here can write
     // nonsensical widths and continuously reflow the outer table.
@@ -2475,7 +2780,7 @@ export class TableView extends ProsemirrorTableView {
         const domCell = domCells[domCellIndex] ?? null;
         domCellIndex += 1;
 
-        const desiredWidth = this.measureCellDesiredWidth(cell, domCell);
+        const desiredWidth = this.measureCellDesiredWidth(cell, domCell, fontCache);
         const softMinWidth = this.getColumnSoftMinWidth(cell, desiredWidth);
         const perColumnWidth = desiredWidth / colspan;
         const perColumnSoftMinWidth = softMinWidth / colspan;
@@ -2489,20 +2794,28 @@ export class TableView extends ProsemirrorTableView {
     const availableWidth = Math.max(240, this.scrollable.clientWidth - 40);
     const widths = this.allocateWrappedColumnPercents(desiredWidths, softMinWidths, availableWidth);
 
-    const cols = Array.from(this.colgroup.children) as HTMLTableColElement[];
-    widths.forEach((width, index) => {
-      const col = cols[index];
-      if (!col) return;
-      col.style.width = `${width.toFixed(2)}%`;
-    });
+    return () => {
+      if (!this.colgroup || !this.table) return;
+      const cols = Array.from(this.colgroup.children) as HTMLTableColElement[];
+      widths.forEach((width, index) => {
+        const col = cols[index];
+        if (!col) return;
+        const nextWidth = `${width.toFixed(2)}%`;
+        if (col.style.width !== nextWidth) col.style.width = nextWidth;
+      });
 
-    this.table.style.width = '100%';
-    this.table.style.minWidth = '';
-    this.table.classList.remove(TableStyleHelper.tableManualWidth);
-    this.table.classList.add(TableStyleHelper.tableBalancedWrap);
+      this.table.style.width = '100%';
+      this.table.style.minWidth = '';
+      this.table.classList.remove(TableStyleHelper.tableManualWidth);
+      this.table.classList.add(TableStyleHelper.tableBalancedWrap);
+    };
   }
 
-  private measureCellDesiredWidth(cell: ProsemirrorNode, domCell: HTMLTableCellElement | null): number {
+  private measureCellDesiredWidth(
+    cell: ProsemirrorNode,
+    domCell: HTMLTableCellElement | null,
+    fontCache?: Map<string, string>,
+  ): number {
     const text = this.normalizeCellText(cell.textContent);
     const cellPadding = 28;
     const maxWidth = this.hasCodeContent(cell) ? 280 : 420;
@@ -2510,8 +2823,9 @@ export class TableView extends ProsemirrorTableView {
 
     if (!text) return compactBlankWidth;
 
-    const measured = domCell ? this.measureTextWithCellFont(domCell, text) : this.estimateTextWidth(text);
-    const longTokenWidth = this.estimateLongestTokenWidth(text, domCell);
+    const font = domCell ? this.resolveCellFont(domCell, fontCache) : null;
+    const measured = font ? this.measureTextWithFont(font, text) : this.estimateTextWidth(text);
+    const longTokenWidth = this.estimateLongestTokenWidth(text, font);
     const contentWidth = Math.max(measured, longTokenWidth);
 
     return Math.max(compactBlankWidth, Math.min(maxWidth, contentWidth + cellPadding));
@@ -2547,10 +2861,10 @@ export class TableView extends ProsemirrorTableView {
       .trim();
   }
 
-  private measureTextWithCellFont(cell: HTMLTableCellElement, text: string): number {
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return this.estimateTextWidth(text);
+  private resolveCellFont(cell: HTMLTableCellElement, fontCache?: Map<string, string>): string | null {
+    const key = `${cell.tagName}|${cell.style.fontFamily}|${cell.style.fontSize}|${cell.style.fontWeight}|${cell.style.fontStyle}`;
+    const cached = fontCache?.get(key);
+    if (cached) return cached;
 
     const style = window.getComputedStyle(cell);
     const fontStyle = style.fontStyle || 'normal';
@@ -2558,7 +2872,15 @@ export class TableView extends ProsemirrorTableView {
     const fontWeight = style.fontWeight || '400';
     const fontSize = style.fontSize || '14px';
     const fontFamily = style.fontFamily || 'sans-serif';
-    ctx.font = `${fontStyle} ${fontVariant} ${fontWeight} ${fontSize} ${fontFamily}`;
+    const font = `${fontStyle} ${fontVariant} ${fontWeight} ${fontSize} ${fontFamily}`;
+    fontCache?.set(key, font);
+    return font;
+  }
+
+  private measureTextWithFont(font: string, text: string): number {
+    const ctx = getSharedTextMeasureContext();
+    if (!ctx) return this.estimateTextWidth(text);
+    if (ctx.font !== font) ctx.font = font;
     return Math.ceil(ctx.measureText(text).width);
   }
 
@@ -2570,12 +2892,12 @@ export class TableView extends ProsemirrorTableView {
     return Math.ceil(chineseChars * 13.5 + asciiChars * 7.4 + punctuation * 6.4 + spaces * 4.2);
   }
 
-  private estimateLongestTokenWidth(text: string, cell: HTMLTableCellElement | null): number {
+  private estimateLongestTokenWidth(text: string, font: string | null): number {
     const tokens = text.split(/\s+/).filter(Boolean);
     if (!tokens.length) return 0;
     const longest = tokens.reduce((max, token) => (token.length > max.length ? token : max), '');
     if (!longest) return 0;
-    const measured = cell ? this.measureTextWithCellFont(cell, longest) : this.estimateTextWidth(longest);
+    const measured = font ? this.measureTextWithFont(font, longest) : this.estimateTextWidth(longest);
     return Math.min(240, measured + 12);
   }
 
@@ -2636,8 +2958,12 @@ export class TableView extends ProsemirrorTableView {
   }
 
   destroy(): void {
+    unregisterViewportTable(this.viewportEntry);
+    cancelBatchedTableLayout(this.batchEntry);
     this.table.removeEventListener('dblclick', this.handleTableDoubleClick);
+    this.table.removeEventListener('click', this.handleTableFilterButtonClick);
     closeTableCellContentPopup(this.runtime);
+    this.dom.removeEventListener('focusin', this.handleTableFocusIn, true);
     this.dom.removeEventListener('pointermove', this.handleTablePointerMove, true);
     this.dom.removeEventListener('pointerleave', this.clearRowResizeCursor, true);
     this.dom.removeEventListener('pointerdown', this.handleTablePointerDown, true);
@@ -2651,6 +2977,11 @@ export class TableView extends ProsemirrorTableView {
     if (this.scrollable) {
       this.scrollable.removeEventListener('scroll', this.handleScrollableScroll);
     }
+    if (this.pointerMoveFrame !== null) {
+      cancelAnimationFrame(this.pointerMoveFrame);
+      this.pointerMoveFrame = null;
+    }
+    this.pendingPointerMove = null;
     if (this.layoutSyncFrame !== null) {
       cancelAnimationFrame(this.layoutSyncFrame);
       this.layoutSyncFrame = null;

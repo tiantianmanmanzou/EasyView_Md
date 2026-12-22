@@ -206,10 +206,28 @@ export function createToolbarDecoration(
     e.preventDefault();
   });
 
+  const resolveCodeBlock = (): { pos: number; node: ProsemirrorNode } => {
+    if (view) {
+      try {
+        const inside = view.posAtDOM(toolbar, 0);
+        const $pos = view.state.doc.resolve(inside);
+        for (let d = $pos.depth; d > 0; d--) {
+          if ($pos.node(d).type.name === 'code_block') {
+            return { pos: $pos.before(d), node: $pos.node(d) };
+          }
+        }
+      } catch {
+        // Fall back to initial pos/node if detached.
+      }
+    }
+    return { pos: codeBlockPos, node };
+  };
+
   deleteButton.addEventListener('click', (e) => {
     e.stopPropagation();
     if (!view) return;
-    const tr = view.state.tr.delete(codeBlockPos, codeBlockPos + node.nodeSize);
+    const latest = resolveCodeBlock();
+    const tr = view.state.tr.delete(latest.pos, latest.pos + latest.node.nodeSize);
     view.dispatch(tr);
     view.focus();
   });
@@ -242,7 +260,8 @@ export function createToolbarDecoration(
   languageButton.addEventListener('click', (e) => {
     e.stopPropagation();
     if (view) {
-      openLanguageDropdown(languageButton, toolbar, node, codeBlockPos, view);
+      const latest = resolveCodeBlock();
+      openLanguageDropdown(languageButton, toolbar, latest.node, latest.pos, view);
     }
   });
 
@@ -490,7 +509,27 @@ function createMermaidToolbarElement(
   deleteButton.addEventListener('click', (e) => {
     e.stopPropagation();
     if (!view) return;
-    const tr = view.state.tr.delete(pos, pos + node.nodeSize);
+    let targetPos = pos;
+    let targetNode: ProsemirrorNode | null = node;
+    try {
+      const inside = view.posAtDOM(toolbar, 0);
+      const $pos = view.state.doc.resolve(inside);
+      if ($pos.depth === 0 && $pos.nodeBefore?.type.name === 'code_block') {
+        targetPos = $pos.pos - $pos.nodeBefore.nodeSize;
+        targetNode = $pos.nodeBefore;
+      } else {
+        for (let d = $pos.depth; d > 0; d--) {
+          if ($pos.node(d).type.name === 'code_block') {
+            targetPos = $pos.before(d);
+            targetNode = $pos.node(d);
+            break;
+          }
+        }
+      }
+    } catch {
+      // Fall back to captured pos/node.
+    }
+    const tr = view.state.tr.delete(targetPos, targetPos + targetNode.nodeSize);
     view.dispatch(tr);
     view.focus();
   });

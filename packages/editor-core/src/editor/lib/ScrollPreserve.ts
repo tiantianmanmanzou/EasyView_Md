@@ -140,15 +140,11 @@ export function preserveTableSelectionViewport(
       }
     };
 
-    stabilize();
     requestAnimationFrame(() => {
       stabilize();
       requestAnimationFrame(() => {
         stabilize();
-        setTimeout(() => {
-          stabilize();
-          suppressScrollToSelectionCount = Math.max(0, suppressScrollToSelectionCount - 1);
-        }, 0);
+        suppressScrollToSelectionCount = Math.max(0, suppressScrollToSelectionCount - 1);
       });
     });
   }
@@ -177,6 +173,33 @@ function getSelectionViewportPosition(
 }
 
 function isScrollable(el: HTMLElement): boolean {
+  const tag = el.tagName;
+  if (
+    el.style.overflow === '' &&
+    el.style.overflowX === '' &&
+    el.style.overflowY === '' &&
+    (tag === 'P' ||
+      tag === 'SPAN' ||
+      tag === 'STRONG' ||
+      tag === 'EM' ||
+      tag === 'U' ||
+      tag === 'DEL' ||
+      tag === 'CODE' ||
+      tag === 'A' ||
+      tag === 'TD' ||
+      tag === 'TH' ||
+      tag === 'TR' ||
+      tag === 'TBODY' ||
+      tag === 'THEAD' ||
+      tag === 'TFOOT' ||
+      tag === 'TABLE' ||
+      tag === 'UL' ||
+      tag === 'OL' ||
+      tag === 'LI' ||
+      tag === 'BLOCKQUOTE')
+  ) {
+    return false;
+  }
   const style = window.getComputedStyle(el);
   const overflowX = style.overflowX;
   const overflowY = style.overflowY;

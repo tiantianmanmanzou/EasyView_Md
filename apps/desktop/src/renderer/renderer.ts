@@ -8,8 +8,10 @@ import type { HostToEditorMessage, EditorToHostMessage } from '@easyview/contrac
 import { isMarkdownFilePath, readLocalProductTheme } from '@easyview/contracts';
 import { applyDesktopProductAppearance } from './productThemeControl';
 import { applyDocumentFont, readDocumentFont, saveDocumentFont } from './documentFont';
-import { AI_CHAT_ICON_HTML, createEasyViewEditor, createLazyAiChatPanel, EditorAppearanceStore, installOverlayScrollbarReveal, type AiChatPanel, type EasyViewEditorInstance } from '@easyview/editor-core';
+import { AI_CHAT_ICON_HTML, createEasyViewEditor, createLazyAiChatPanel, EditorAppearanceStore, installOverlayScrollbarReveal, setMermaidSandboxRenderer, type AiChatPanel, type EasyViewEditorInstance } from '@easyview/editor-core';
+import { createMermaidSandboxRenderer } from './mermaidSandbox';
 installOverlayScrollbarReveal();
+setMermaidSandboxRenderer(createMermaidSandboxRenderer());
 import { defaultDesktopPanelLayout, isDesktopAppearanceCommand, normalizeDesktopPanelLayout } from '../contracts';
 import type { DesktopAppearanceMode, DesktopDocumentFont, DesktopEditorTab, DesktopPanelLayout, DesktopTab, DesktopTabSnapshot, DesktopThemeMode } from '../contracts';
 import { applyTitleBarToggles, applyWorkbenchPanelLayout, installPanelDock, type PanelDockElements, type TitleBarToggleElements } from './panelDock';
@@ -41,6 +43,13 @@ import { bindBrowserChrome, browserChromeLabels } from './browser/browserChrome'
 import { installBrowserBounds } from './browser/browserBounds';
 import { installBrowserLinkMenu } from './browser/browserLinkMenu';
 import { installCommandPalette, type PaletteCommand } from './browser/commandPalette';
+import {
+  createDesktopTerminalPanel,
+  createRightPanelModeSwitcher,
+  updateRightPanelModeSwitcher,
+  type DesktopTerminalPanel,
+  type RightPanelMode,
+} from './terminal/DesktopTerminalPanel';
 import '@easyview/preview-ui/toolbar-styles';
 
 interface WindowWithDesktopApi extends Window {
@@ -79,6 +88,7 @@ applyDocumentFont(document.body, documentFont);
 
 function applyOsTheme(theme: DesktopThemeMode): void {
   productAppearance.setMode(readLocalProductTheme(window.localStorage, theme === 'dark' ? 'dark' : 'light'), false);
+  desktopTerminalPanel?.setTheme(resolveCurrentTerminalThemeMode());
 }
 
 window.systemLocale = navigator.language || 'en-US';
@@ -348,12 +358,99 @@ function syncStandaloneOfficeContext(): void {
   syncStandaloneDocumentContext();
 }
 
+const RIGHT_PANEL_MODE_STORAGE_KEY = 'easyview-desktop-right-panel-mode';
+let rightPanelMode: RightPanelMode = (() => {
+  try {
+    return localStorage.getItem(RIGHT_PANEL_MODE_STORAGE_KEY) === 'terminal' ? 'terminal' : 'ai';
+  } catch {
+    return 'ai';
+  }
+})();
+
+let aiHeaderModeSwitcher: HTMLElement | null = null;
+let desktopTerminalPanel: DesktopTerminalPanel | null = null;
+
+function resolveCurrentTerminalThemeMode(): DesktopThemeMode {
+  return document.body.classList.contains('vscode-dark') || document.documentElement.dataset.theme === 'dark'
+    ? 'dark'
+    : 'light';
+}
+
+function getDesktopTerminalPanel(): DesktopTerminalPanel {
+  if (desktopTerminalPanel) return desktopTerminalPanel;
+  desktopTerminalPanel = createDesktopTerminalPanel({
+    container: panelDockElements.panels.aiChat,
+    terminalApi: api.terminal,
+    openExternalUrl: (url) => { void api.external.open(url); },
+    copyText: (text) => { void api.clipboard.writeText(text); },
+    getThemeMode: resolveCurrentTerminalThemeMode,
+    isMac: isMacPlatform,
+    onSwitchMode: (mode) => setRightPanelMode(mode),
+    onWidthChange: (width) => {
+      const aiPanelEl = panelDockElements.panels.aiChat.querySelector<HTMLElement>('.ai-chat-panel');
+      if (aiPanelEl) aiPanelEl.style.width = `${width}px`;
+    },
+  });
+  return desktopTerminalPanel;
+}
+
+function ensureAiHeaderModeSwitcher(): void {
+  if (aiHeaderModeSwitcher && aiHeaderModeSwitcher.isConnected) {
+    updateRightPanelModeSwitcher(aiHeaderModeSwitcher, rightPanelMode);
+    return;
+  }
+  const header = panelDockElements.panels.aiChat.querySelector<HTMLElement>('.ai-chat-header');
+  if (!header) return;
+  const switcher = createRightPanelModeSwitcher(rightPanelMode, (mode) => setRightPanelMode(mode));
+  const grip = header.querySelector('.ai-chat-dock-grip');
+  if (grip) grip.after(switcher);
+  else header.prepend(switcher);
+  aiHeaderModeSwitcher = switcher;
+}
+
+const aiHostObserver = new MutationObserver(() => {
+  ensureAiHeaderModeSwitcher();
+});
+aiHostObserver.observe(panelDockElements.panels.aiChat, { childList: true, subtree: true });
+
+function setRightPanelMode(mode: RightPanelMode): void {
+  rightPanelMode = mode;
+  try {
+    localStorage.setItem(RIGHT_PANEL_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage write errors.
+  }
+  panelDockElements.panels.aiChat.dataset.panelMode = mode;
+  if (aiHeaderModeSwitcher) updateRightPanelModeSwitcher(aiHeaderModeSwitcher, mode);
+  desktopTerminalPanel?.setModeIndicator(mode);
+  syncRightPanelDisplay();
+}
+
+function syncRightPanelDisplay(): void {
+  panelDockElements.panels.aiChat.dataset.panelMode = rightPanelMode;
+  if (!aiChatVisible) {
+    desktopTerminalPanel?.setVisible(false);
+    return;
+  }
+  if (rightPanelMode === 'terminal') {
+    const term = getDesktopTerminalPanel();
+    term.setTheme(resolveCurrentTerminalThemeMode());
+    term.setModeIndicator('terminal');
+    term.setVisible(true);
+  } else {
+    desktopTerminalPanel?.setVisible(false);
+    ensureAiHeaderModeSwitcher();
+  }
+}
+
 function syncStandaloneAiChat(): void {
   if (!standaloneAiChat && !aiChatVisible) return;
   const panel = getStandaloneAiChat();
   panel.setSuspended(false);
   syncStandaloneDocumentContext();
   if (aiChatVisible) panel.open(); else panel.close();
+  ensureAiHeaderModeSwitcher();
+  syncRightPanelDisplay();
 }
 
 function attachWorkspaceFilesToAiChat(relativePaths: string[]): void {
@@ -648,7 +745,9 @@ tabController = new TabController({
     // Save the leaving tab before bindActiveEditor mutates AI / mounts.
     syncTabPanelVisibility(tab, 'before-bind');
     syncWelcome(snapshot);
-    document.body.classList.toggle('desktop-history-only', tab?.kind === 'history' && visibleEditorTabs(snapshot).length === 0);
+    const hasVisibleEditor = visibleEditorTabs(snapshot).length > 0;
+    document.body.classList.toggle('desktop-history-only', tab?.kind === 'history' && !hasVisibleEditor);
+    document.body.classList.toggle('desktop-no-visible-editor', !hasVisibleEditor);
     void activeView.showSnapshot(snapshot);
     bindVisibleEditors(snapshot, tab);
     if (!tab) workspaceExplorer.setActiveRelativePath(null);

@@ -23,6 +23,7 @@ import { Plugin, PluginKey } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { Extension } from '../../../editor/EditorExtension';
+import { getChangedRanges } from '../../../editor/lib/NodeFinder';
 import { pluginKey as mermaidPluginKey } from '../../blocks/mermaid/MermaidPlugin';
 import { _isMouseDragging } from '../../../editor/EditorCore';
 import { tBlockDrag } from './blockDrag.i18n';
@@ -268,14 +269,36 @@ const DOM_HANDLE_TYPES = new Set(['details', 'table']);
 /** Void HTML elements that cannot have children */
 const VOID_ELEMENTS = new Set(['HR', 'BR', 'IMG', 'INPUT']);
 
+function resolveBlockPos(view: EditorView, handle: HTMLElement, blockDom?: HTMLElement): number | null {
+  try {
+    const target = blockDom ?? handle;
+    const rawPos = view.posAtDOM(target, 0);
+    const $pos = view.state.doc.resolve(rawPos);
+    if ($pos.depth >= 1) return $pos.before(1);
+    if (blockDom) {
+      if ($pos.nodeAfter && view.nodeDOM(rawPos) === blockDom) return rawPos;
+      if ($pos.nodeBefore && view.nodeDOM(rawPos - $pos.nodeBefore.nodeSize) === blockDom) {
+        return rawPos - $pos.nodeBefore.nodeSize;
+      }
+    } else if ($pos.nodeBefore) {
+      return rawPos - $pos.nodeBefore.nodeSize;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function blockDragPlugin(): Plugin {
   let currentView: EditorView | null = null;
   let isDragging = false;
+  let widgetKeySeq = 0;
   /** DOM-managed handles for atom/leaf/special blocks */
   let domHandles: HTMLElement[] = [];
+  const domHandleByBlock = new WeakMap<HTMLElement, HTMLElement>();
 
-  /** Creates a drag handle span wired to the given block position */
-  function createHandleElement(pos: number): HTMLElement {
+  /** Creates a drag handle span that resolves its block position dynamically on mousedown */
+  function createHandleElement(blockDom?: HTMLElement): HTMLElement {
     const handle = document.createElement('span');
     handle.className = 'block-drag-handle';
     handle.contentEditable = 'false';
@@ -291,6 +314,8 @@ function blockDragPlugin(): Plugin {
 
       if (!currentView) return;
 
+      const pos = resolveBlockPos(currentView, handle, blockDom);
+      if (pos === null) return;
       const blockNode = currentView.state.doc.nodeAt(pos);
       if (!blockNode) return;
 
@@ -350,10 +375,10 @@ function blockDragPlugin(): Plugin {
           });
 
           // Create ghost — semi-transparent clone following the cursor
-          const blockDom = view.nodeDOM(pos) as HTMLElement;
-          if (blockDom) {
+          const blockDomEl = blockDom ?? (view.nodeDOM(pos) as HTMLElement);
+          if (blockDomEl) {
             try {
-              const clone = blockDom.cloneNode(true) as HTMLElement;
+              const clone = blockDomEl.cloneNode(true) as HTMLElement;
               // Clean up interactive/control elements from the clone
               clone.querySelectorAll(
                 '.block-drag-handle, .table-controls, .table-column-controls, ' +
@@ -366,7 +391,7 @@ function blockDragPlugin(): Plugin {
               ghostEl = document.createElement('div');
               ghostEl.className = 'block-drag-ghost';
               ghostEl.appendChild(clone);
-              ghostEl.style.width = `${Math.min(blockDom.offsetWidth, 500)}px`;
+              ghostEl.style.width = `${Math.min(blockDomEl.offsetWidth, 500)}px`;
               ghostEl.style.left = `${moveEvt.clientX}px`;
               ghostEl.style.top = `${moveEvt.clientY}px`;
               document.body.appendChild(ghostEl);
@@ -435,70 +460,132 @@ function blockDragPlugin(): Plugin {
     return node.isLeaf || node.isAtom || DOM_HANDLE_TYPES.has(node.type.name);
   }
 
+  function createDecorationForBlock(node: ProsemirrorNode, pos: number): Decoration | null {
+    if (EXCLUDED_TYPES.has(node.type.name)) return null;
+    if (node.type.name === 'paragraph' && node.content.size === 0) return null;
+
+    if (isMermaidBlock(node)) {
+      const key = `drag-mermaid-${++widgetKeySeq}`;
+      return Decoration.widget(
+        pos + node.nodeSize,
+        () => {
+          const handle = createHandleElement();
+          const positionHandle = () => {
+            let prev = handle.previousElementSibling;
+            while (prev && !prev.classList.contains('mermaid-diagram-wrapper')) {
+              if (
+                !prev.classList.contains('ProseMirror-widget') &&
+                !prev.classList.contains('code-block-toolbar')
+              ) {
+                return false;
+              }
+              prev = prev.previousElementSibling;
+            }
+            if (prev && prev instanceof HTMLElement) {
+              handle.style.top = `${prev.offsetTop + 4}px`;
+              handle.style.left = `${prev.offsetLeft - 28}px`;
+              handle.style.marginLeft = '0';
+              return true;
+            }
+            return false;
+          };
+          let retries = 0;
+          const tryPosition = () => {
+            if (!positionHandle() && retries++ < 10) {
+              setTimeout(tryPosition, 200);
+            }
+          };
+          requestAnimationFrame(tryPosition);
+          return handle;
+        },
+        { side: -9, ignoreSelection: true, stopEvent: () => true, key, isMermaidDragHandle: true }
+      );
+    }
+
+    if (needsDomHandle(node)) return null;
+
+    const key = `drag-w-${++widgetKeySeq}`;
+    return Decoration.widget(
+      pos + 1,
+      () => createHandleElement(),
+      { side: -1, ignoreSelection: true, stopEvent: () => true, key }
+    );
+  }
+
   /** Widget decorations for regular blocks */
   function createDecorations(doc: ProsemirrorNode): DecorationSet {
     const decorations: Decoration[] = [];
-
     doc.forEach((node, pos) => {
-      if (EXCLUDED_TYPES.has(node.type.name)) return;
-      if (node.type.name === 'paragraph' && node.content.size === 0) return;
-
-      // Mermaid code_blocks: place handle AFTER the code block (alongside diagram widget)
-      // positioned absolutely relative to .ProseMirror to overlap the diagram wrapper
-      if (isMermaidBlock(node)) {
-        decorations.push(
-          Decoration.widget(
-            pos + node.nodeSize,
-            () => {
-              const handle = createHandleElement(pos);
-              // Position via rAF after diagram wrapper is in DOM
-              const positionHandle = () => {
-                let prev = handle.previousElementSibling;
-                while (prev && !prev.classList.contains('mermaid-diagram-wrapper')) {
-                  prev = prev.previousElementSibling;
-                }
-                if (prev && prev instanceof HTMLElement) {
-                  handle.style.top = `${prev.offsetTop + 4}px`;
-                  handle.style.left = `${prev.offsetLeft - 28}px`;
-                  handle.style.marginLeft = '0';
-                  return true;
-                }
-                return false;
-              };
-              // Retry positioning — diagram may render asynchronously
-              let retries = 0;
-              const tryPosition = () => {
-                if (!positionHandle() && retries++ < 10) {
-                  setTimeout(tryPosition, 200);
-                }
-              };
-              requestAnimationFrame(tryPosition);
-              return handle;
-            },
-            { side: -9, ignoreSelection: true, stopEvent: () => true, key: `drag-mermaid-${pos}` }
-          )
-        );
-        return;
-      }
-
-      if (needsDomHandle(node)) return;
-
-      decorations.push(
-        Decoration.widget(
-          pos + 1,
-          () => createHandleElement(pos),
-          { side: -1, ignoreSelection: true, stopEvent: () => true, key: `drag-${pos}` }
-        )
-      );
+      const dec = createDecorationForBlock(node, pos);
+      if (dec) decorations.push(dec);
     });
-
     return DecorationSet.create(doc, decorations);
   }
 
-  /** Direct DOM handles for atom/leaf/special blocks + mermaid diagrams */
+  /** Incremental update for changed top-level blocks so unaffected widgets keep their DOM */
+  function updateDecorations(tr: import('prosemirror-state').Transaction, set: DecorationSet): DecorationSet {
+    const ranges = getChangedRanges(tr);
+    if (!ranges) return createDecorations(tr.doc);
+
+    let mapped = set.map(tr.mapping, tr.doc);
+    const touchedBlocks = new Map<number, ProsemirrorNode>();
+    const stale: Decoration[] = [];
+
+    for (const range of ranges) {
+      const from = Math.max(0, Math.min(range.newFrom, tr.doc.content.size));
+      const to = Math.max(from, Math.min(range.newTo, tr.doc.content.size));
+
+      // Clean up any mermaid handle whose block was deleted right at the change point.
+      for (const dec of mapped.find(Math.max(0, from - 1), Math.min(tr.doc.content.size, to + 1))) {
+        if (dec.spec.isMermaidDragHandle) {
+          const $p = tr.doc.resolve(dec.from);
+          if (!$p.nodeBefore || !isMermaidBlock($p.nodeBefore)) {
+            stale.push(dec);
+          }
+        }
+      }
+
+      tr.doc.forEach((node, pos) => {
+        const end = pos + node.nodeSize;
+        if (end < from || pos > to) return;
+        if (!touchedBlocks.has(pos)) touchedBlocks.set(pos, node);
+      });
+    }
+
+    const added: Decoration[] = [];
+    for (const [pos, node] of touchedBlocks) {
+      const end = pos + node.nodeSize;
+      const existing = mapped.find(pos, end).filter((d) =>
+        (d.from > pos && d.from < end) ||
+        (d.from === end && Boolean(d.spec.isMermaidDragHandle)),
+      );
+      const shouldHaveWidget =
+        !EXCLUDED_TYPES.has(node.type.name) &&
+        !(node.type.name === 'paragraph' && node.content.size === 0) &&
+        (!needsDomHandle(node) || isMermaidBlock(node));
+
+      // Fast path: if an existing block already has the right single widget, keep it untouched.
+      if (existing.length === 1 && shouldHaveWidget) {
+        const isMermaidWidget = Boolean(existing[0].spec.isMermaidDragHandle);
+        if (isMermaidWidget === isMermaidBlock(node)) continue;
+      }
+
+      if (existing.length > 0) stale.push(...existing);
+      if (shouldHaveWidget) {
+        const dec = createDecorationForBlock(node, pos);
+        if (dec) added.push(dec);
+      }
+    }
+
+    if (stale.length > 0) mapped = mapped.remove(stale);
+    if (added.length > 0) mapped = mapped.add(tr.doc, added);
+    return mapped;
+  }
+
+  /** Direct DOM handles for atom/leaf/special blocks, reused incrementally across edits */
   function syncDomHandles(view: EditorView) {
-    for (const h of domHandles) h.remove();
-    domHandles = [];
+    const nextHandles: HTMLElement[] = [];
+    const nextSet = new Set<HTMLElement>();
 
     view.state.doc.forEach((node, pos) => {
       if (EXCLUDED_TYPES.has(node.type.name)) return;
@@ -513,15 +600,29 @@ function blockDragPlugin(): Plugin {
       if (!dom || !(dom instanceof HTMLElement)) return;
       if (VOID_ELEMENTS.has(dom.tagName)) return;
 
-      dom.style.position = 'relative';
-      const handle = createHandleElement(pos);
+      const existing = domHandleByBlock.get(dom);
+      if (existing && existing.parentElement === dom) {
+        nextHandles.push(existing);
+        nextSet.add(existing);
+        return;
+      }
+
+      if (dom.style.position !== 'relative') dom.style.position = 'relative';
+      const handle = createHandleElement(dom);
       // Table wrapper has 40px padding-top for column grips — offset handle accordingly
       if (node.type.name === 'table') {
         handle.style.top = '44px';
       }
       dom.appendChild(handle);
-      domHandles.push(handle);
+      domHandleByBlock.set(dom, handle);
+      nextHandles.push(handle);
+      nextSet.add(handle);
     });
+
+    for (const oldHandle of domHandles) {
+      if (!nextSet.has(oldHandle)) oldHandle.remove();
+    }
+    domHandles = nextHandles;
   }
 
   return new Plugin({
@@ -532,7 +633,7 @@ function blockDragPlugin(): Plugin {
       },
       apply(tr, set) {
         if (tr.docChanged) {
-          return createDecorations(tr.doc);
+          return updateDecorations(tr, set);
         }
         return set;
       },
@@ -557,7 +658,10 @@ function blockDragPlugin(): Plugin {
             obs?.stop();
             syncDomHandles(view);
             obs?.start();
-          } else {
+          } else if (
+            blockDragKey.getState(view.state) !== blockDragKey.getState(prevState) ||
+            mermaidPluginKey.getState(view.state)?.decorationSet !== mermaidPluginKey.getState(prevState)?.decorationSet
+          ) {
             // Decorations may have changed (e.g. mermaid diagram widgets created) —
             // schedule a deferred sync to pick up new DOM elements
             if (!domSyncRaf) {

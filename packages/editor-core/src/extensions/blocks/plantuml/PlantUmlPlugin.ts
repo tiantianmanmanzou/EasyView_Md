@@ -7,7 +7,7 @@ import type { Transaction } from 'prosemirror-state';
 import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { isCode, isPlantUml } from '../../../editor/lib/CodeDetection';
-import { findBlockNodes, type NodeWithPos, findParentNode } from '../../../editor/lib/NodeFinder';
+import { changedRangesMatchNode, type NodeWithPos, findParentNode } from '../../../editor/lib/NodeFinder';
 import { tBlocks } from '../blocks.i18n';
 
 export const pluginKey = new PluginKey('plantuml');
@@ -236,10 +236,21 @@ function findBestOverlapDecoration(
   );
 }
 
+function findPlantUmlBlocks(doc: Node): NodeWithPos[] {
+  const blocks: NodeWithPos[] = [];
+  doc.descendants((node, pos) => {
+    if (isCode(node)) {
+      if (isPlantUml(node)) blocks.push({ node, pos });
+      return false;
+    }
+    return true;
+  });
+  return blocks;
+}
+
 function getNewState(doc: Node, pluginState: PlantUmlState): PlantUmlState {
   const decorations: Decoration[] = [];
-  const allBlocks = findBlockNodes(doc, true);
-  const blocks = allBlocks.filter((item) => isCode(item.node) && isPlantUml(item.node));
+  const blocks = findPlantUmlBlocks(doc);
 
   blocks.forEach((block) => {
     const existingDecorations = pluginState.decorationSet.find(
@@ -258,6 +269,7 @@ function getNewState(doc: Node, pluginState: PlantUmlState): PlantUmlState {
         return renderer.element;
       },
       {
+        key: renderer.diagramId,
         diagramId: renderer.diagramId,
         renderer,
         side: -10,
@@ -288,7 +300,7 @@ export default function PlantUmlPlugin() {
     key: pluginKey,
     state: {
       init: (_, { doc }) => getNewState(doc, { decorationSet: DecorationSet.create(doc, []) }),
-      apply(transaction: Transaction, pluginState: PlantUmlState) {
+      apply(transaction: Transaction, pluginState: PlantUmlState, oldState) {
         const plantumlMeta = transaction.getMeta(pluginKey);
         const nextState: PlantUmlState = {
           ...pluginState,
@@ -321,7 +333,18 @@ export default function PlantUmlPlugin() {
           }
         }
 
-        if (transaction.docChanged || plantumlMeta) {
+        if (plantumlMeta) {
+          return getNewState(transaction.doc, nextState);
+        }
+        if (
+          transaction.docChanged &&
+          changedRangesMatchNode(
+            transaction,
+            oldState.doc,
+            transaction.doc,
+            (node) => isCode(node) && isPlantUml(node),
+          )
+        ) {
           return getNewState(transaction.doc, nextState);
         }
 

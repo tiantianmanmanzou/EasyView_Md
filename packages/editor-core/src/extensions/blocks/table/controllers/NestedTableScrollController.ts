@@ -56,17 +56,22 @@ export class NestedTableScrollController {
   rememberStable(root: HTMLElement | null, shouldLock: () => boolean): void {
     if (!root) return;
 
+    const captured = this.capture(root);
     if (!shouldLock()) {
       const left = root.scrollLeft;
       // A decoration/control rebuild can collapse scrollLeft to 0 in the same
       // turn as pointerdown. Do not learn that collapsed value.
       if (!(this.stableScrollLeft > 1 && left < 1)) {
         this.stableScrollLeft = left;
-        this.rememberAncestorScrollSnapshots(root);
+        this.stableAncestorScrolls.clear();
+        for (const snapshot of captured) {
+          if (snapshot.el === root) continue;
+          this.stableAncestorScrolls.set(snapshot.el, snapshot.left);
+        }
       }
     }
 
-    this.pinnedHorizontalScroll = this.capture(root).map((snapshot) => {
+    this.pinnedHorizontalScroll = captured.map((snapshot) => {
       if (snapshot.el === root) {
         return { el: snapshot.el, left: this.stableScrollLeft };
       }
@@ -165,14 +170,10 @@ export class NestedTableScrollController {
     onAfterRestore?: () => void
   ): void {
     this.rememberStable(root, shouldLock);
-    const snapshots = this.capture(root).map((snapshot) => {
-      if (snapshot.el === root) {
-        return { el: snapshot.el, left: this.stableScrollLeft };
-      }
-      const locked = this.stableAncestorScrolls.get(snapshot.el);
-      return locked == null ? snapshot : { el: snapshot.el, left: locked };
-    });
+    const snapshots = this.pinnedHorizontalScroll ?? [];
+    const hasNonZeroScroll = this.stableScrollLeft > 0.5 || snapshots.some((snapshot) => snapshot.left > 0.5);
     run();
+    if (!hasNonZeroScroll) return;
     this.restore(snapshots, onBeforeRestore, onAfterRestore);
     this.restoreStable(root, onBeforeRestore, onAfterRestore);
     requestAnimationFrame(() => {

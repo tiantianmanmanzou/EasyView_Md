@@ -44,6 +44,8 @@ const requiredAsarFiles = [
 
   '/dist/renderer/index.html',
   '/dist/renderer/renderer.js',
+  '/dist/renderer/mermaid-host.html',
+  '/dist/renderer/mermaid-host.js',
   '/dist/renderer/build-meta.json',
   '/dist/renderer/webview.css',
   '/dist/renderer/xterm.css',

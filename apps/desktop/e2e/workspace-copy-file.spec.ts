@@ -104,11 +104,10 @@ test('copy actions in the context menu apply to every selected entry', async () 
     };
     const clipboardText = () => application!.evaluate(({ clipboard }) => clipboard.readText());
 
-    // Plain click replaces the restored notes.md selection; wait for deferred expand so the
-    // Meta toggle click does not land on a shifting row or toggle the already-selected file off.
+    // Plain click selects docs without expanding it, then Meta+click adds notes.md to the selection.
     await entry('docs').locator('.workspace-entry-name').click();
     await expect(entry('docs')).toHaveClass(/selected/);
-    await expect(page.locator('.workspace-entry[data-relative-path="docs/guide.md"]')).toBeVisible();
+    await expect(entry('docs')).toHaveAttribute('aria-expanded', 'false');
     await entry('notes.md').locator('.workspace-entry-name').click({ modifiers: ['Meta'] });
     await expect(page.locator('.workspace-entry.selected')).toHaveCount(2);
 

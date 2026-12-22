@@ -17,7 +17,7 @@ import type {
   PreviewTextResult,
   SaveDocumentResult,
 } from '../contracts';
-import type { DesktopBrowserApi, DesktopMenuCommand, DesktopMenuState, DesktopTabsApi, WorkspaceApi } from '../contracts';
+import type { DesktopBrowserApi, DesktopMenuCommand, DesktopMenuState, DesktopTabsApi, DesktopTerminalApi, WorkspaceApi } from '../contracts';
 
 export type DesktopDocumentResult = OperationResult<DocumentOpenResult | null>;
 export type DesktopSaveResult = OperationResult<SaveDocumentResult | null>;
@@ -82,6 +82,7 @@ export interface EasyViewDesktopApi {
   workspace: WorkspaceApi;
   tabs: DesktopTabsApi;
   browser: DesktopBrowserApi;
+  terminal: DesktopTerminalApi;
   preview: {
     open(relativePath: string): Promise<OperationResult<PreviewDescriptor>>;
     close(sessionId: string): Promise<OperationResult<boolean>>;

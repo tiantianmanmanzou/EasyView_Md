@@ -333,51 +333,84 @@ function clearScrollMarkers() {
   scrollMarkerView = null;
 }
 
+function measureVisibleScrollChanges(
+  changes: BlockChange[],
+  view: EditorView,
+  viewportTop: number,
+  viewportBottom: number
+): Array<{ change: BlockChange; domRect: DOMRect }> {
+  if (changes.length <= 40) {
+    return changes.flatMap((change) => {
+      const dom = view.nodeDOM(change.pos);
+      return dom instanceof HTMLElement ? [{ change, domRect: dom.getBoundingClientRect() }] : [];
+    });
+  }
+
+  const rectAt = (index: number): DOMRect | null => {
+    const dom = view.nodeDOM(changes[index].pos);
+    return dom instanceof HTMLElement ? dom.getBoundingClientRect() : null;
+  };
+
+  // Binary search the first change whose bottom reaches the viewport top.
+  // Overview markers use `overviewRatios`, so offscreen changes need no DOM layout reads.
+  let lo = 0;
+  let hi = changes.length - 1;
+  let firstVisible = changes.length;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    let probe = mid;
+    let rect = rectAt(probe);
+    while (!rect && probe < hi) {
+      probe += 1;
+      rect = rectAt(probe);
+    }
+    if (!rect) {
+      hi = mid - 1;
+      continue;
+    }
+    if (rect.bottom >= viewportTop) {
+      firstVisible = probe;
+      hi = mid - 1;
+    } else {
+      lo = probe + 1;
+    }
+  }
+
+  const measured: Array<{ change: BlockChange; domRect: DOMRect }> = [];
+  for (let i = firstVisible; i < changes.length; i += 1) {
+    const rect = rectAt(i);
+    if (!rect) continue;
+    measured.push({ change: changes[i], domRect: rect });
+    if (rect.top > viewportBottom) break;
+  }
+  return measured;
+}
+
 function layoutScrollMarkers() {
   try {
-    const scrollArea = document.getElementById('editor-scroll-area');
-    if (!scrollArea || !scrollMarkerOverlay || !leftMarkerOverlay || !scrollMarkerView) return;
+    if (!scrollMarkerOverlay || !leftMarkerOverlay || !scrollMarkerView || !scrollMarkerChanges.length) return;
+    const proseMirror = scrollMarkerView.dom as HTMLElement;
+    const scrollArea = proseMirror.closest('#editor-scroll-area') as HTMLElement | null;
+    if (!scrollArea || scrollArea.closest('[hidden]')) return;
 
     const rect = scrollArea.getBoundingClientRect();
-    const proseMirror = document.querySelector('#editor .ProseMirror') as HTMLElement | null;
     // Use the editor content edge as the rail anchor. The first child is not
     // stable for wide tables: its text may begin at an internal column, which
     // incorrectly places the version marker through the table body in full
     // width mode.
-    const leftRailX = proseMirror
-      ? Math.round(Math.max(rect.left, proseMirror.getBoundingClientRect().left - 6))
-      : Math.round(rect.left);
+    const leftRailX = Math.round(Math.max(rect.left, proseMirror.getBoundingClientRect().left - 6));
     const viewportHeight = Math.max(1, rect.height);
-    const scrollHeight = Math.max(1, scrollArea.scrollHeight);
     const renderedOverviewTops = new Set<number>();
-    // Read every block position before touching the DOM: interleaving reads with marker writes
-    // forces a full-page layout per change, which takes seconds on large table documents.
-    const measured = scrollMarkerChanges.flatMap((change) => {
-      const dom = scrollMarkerView!.nodeDOM(change.pos);
-      return dom instanceof HTMLElement ? [{ change, domRect: dom.getBoundingClientRect() }] : [];
-    });
+    const measured = measureVisibleScrollChanges(scrollMarkerChanges, scrollMarkerView, rect.top, rect.bottom);
     const overviewMarkers = document.createDocumentFragment();
     const leftMarkers = document.createDocumentFragment();
+    let lazyScrollTop: number | null = null;
+    let lazyScrollHeight: number | null = null;
+    let lazyDocSize: number | null = null;
+    const measuredByChange = new Map<BlockChange, DOMRect>();
 
     for (const { change, domRect } of measured) {
-      if (change.showOverview !== false) {
-        const documentTop = domRect.top - rect.top + scrollArea.scrollTop;
-        for (const sourceRatio of change.overviewRatios ?? [documentTop / scrollHeight]) {
-          const markerTop = Math.max(
-            1,
-            Math.min(viewportHeight - 5, Math.round(sourceRatio * viewportHeight))
-          );
-
-          if (!renderedOverviewTops.has(markerTop)) {
-            renderedOverviewTops.add(markerTop);
-            const marker = document.createElement('div');
-            marker.className = `ai-scroll-marker ${change.kind === 'added' ? 'added' : 'modified'}`;
-            marker.style.top = `${markerTop}px`;
-            overviewMarkers.appendChild(marker);
-          }
-        }
-      }
-
+      measuredByChange.set(change, domRect);
       const visibleTop = Math.max(0, domRect.top - rect.top);
       const visibleBottom = Math.min(viewportHeight, domRect.bottom - rect.top);
       if (visibleBottom > 0 && visibleTop < viewportHeight && visibleBottom > visibleTop) {
@@ -386,6 +419,41 @@ function layoutScrollMarkers() {
         leftMarker.style.top = `${visibleTop}px`;
         leftMarker.style.height = `${Math.max(6, visibleBottom - visibleTop)}px`;
         leftMarkers.appendChild(leftMarker);
+      }
+    }
+
+    for (const change of scrollMarkerChanges) {
+      if (change.showOverview === false) continue;
+      let ratios = change.overviewRatios;
+      if (!ratios) {
+        const domRect = measuredByChange.get(change) ?? (
+          scrollMarkerChanges.length <= 150
+            ? (scrollMarkerView.nodeDOM(change.pos) as HTMLElement | null)?.getBoundingClientRect?.() ?? null
+            : null
+        );
+        if (domRect) {
+          lazyScrollTop ??= scrollArea.scrollTop;
+          lazyScrollHeight ??= Math.max(1, scrollArea.scrollHeight);
+          const documentTop = domRect.top - rect.top + lazyScrollTop;
+          ratios = [documentTop / lazyScrollHeight];
+        } else {
+          lazyDocSize ??= Math.max(1, scrollMarkerView.state.doc.content.size);
+          ratios = [change.pos / lazyDocSize];
+        }
+      }
+      for (const sourceRatio of ratios) {
+        const markerTop = Math.max(
+          1,
+          Math.min(viewportHeight - 5, Math.round(sourceRatio * viewportHeight))
+        );
+
+        if (!renderedOverviewTops.has(markerTop)) {
+          renderedOverviewTops.add(markerTop);
+          const marker = document.createElement('div');
+          marker.className = `ai-scroll-marker ${change.kind === 'added' ? 'added' : 'modified'}`;
+          marker.style.top = `${markerTop}px`;
+          overviewMarkers.appendChild(marker);
+        }
       }
     }
 
@@ -403,11 +471,14 @@ function layoutScrollMarkers() {
 }
 
 export function refreshAiChangeMarkers(): void {
-  layoutScrollMarkers();
+  if (!scrollMarkerChanges.length) return;
+  scheduleScrollMarkerLayout();
 }
 
 function scheduleScrollMarkerLayout(): void {
-  if (scrollMarkerFrame) return;
+  if (scrollMarkerFrame || !scrollMarkerChanges.length || !scrollMarkerView) return;
+  const scrollArea = (scrollMarkerView.dom as HTMLElement).closest('#editor-scroll-area');
+  if (!scrollArea || scrollArea.closest('[hidden]')) return;
   scrollMarkerFrame = requestAnimationFrame(() => {
     scrollMarkerFrame = 0;
     layoutScrollMarkers();
@@ -443,7 +514,7 @@ function renderScrollMarkers(changes: BlockChange[], view: EditorView) {
     return;
   }
 
-  scrollMarkerChanges = changes;
+  scrollMarkerChanges = [...changes].sort((a, b) => a.pos - b.pos);
   scrollMarkerView = view;
 
   if (!scrollMarkerOverlay) {
@@ -480,8 +551,6 @@ function getIndicator(): HTMLElement {
 
 function showIndicator() {
   const el = getIndicator();
-  // Force reflow for animation
-  el.offsetHeight;
   el.classList.add('visible');
 }
 
@@ -592,7 +661,6 @@ function showSummaryToast(changes: BlockChange[], view: EditorView, revealChange
   close.addEventListener('click', hideSummaryToast);
   refresh();
 
-  el.offsetHeight;
   el.classList.add('visible');
 }
 

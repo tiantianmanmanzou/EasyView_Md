@@ -25,7 +25,7 @@ test('shows file and directory sizes in the tree and on hover', async () => {
     await page.getByTitle('设置', { exact: true }).click();
     await page.getByText('大小', { exact: true }).click();
     await page.getByText('悬停时显示大小', { exact: true }).click();
-    await page.getByRole('button', { name: '保存' }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     const file = page.locator('.workspace-entry[data-relative-path="notes.md"]');
     const folder = page.locator('.workspace-entry[data-relative-path="docs"]');
     await expect(file.locator('.workspace-entry-size')).toHaveText('5 B');
@@ -39,7 +39,7 @@ test('shows file and directory sizes in the tree and on hover', async () => {
     await expect(folder.locator('.workspace-entry-size')).toHaveText('10 B');
     await page.getByTitle('设置', { exact: true }).click();
     await page.getByText('大小', { exact: true }).click();
-    await page.getByRole('button', { name: '保存' }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(folder.locator('.workspace-entry-size')).toHaveCount(0);
     await folder.hover();
     await expect(page.locator('.workspace-timestamp-tooltip')).toContainText('大小：10 B');

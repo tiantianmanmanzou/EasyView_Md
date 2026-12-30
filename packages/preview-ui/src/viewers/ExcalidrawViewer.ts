@@ -18,6 +18,7 @@ import { clampZoom } from '../spreadsheet/spreadsheetZoom';
 import { getLocale } from '@easyview/contracts/i18n';
 import { tPreview } from '../preview.i18n';
 import { usePreviewUnsaved } from './usePreviewUnsaved';
+import { enqueuePreviewSave } from './previewSaveQueue';
 import { usePreviewAssets } from '../assets';
 import type { ExcalidrawEditorRef, ExcalidrawPersistFormat } from '@easyview/excalidraw-editor';
 
@@ -57,6 +58,7 @@ function ExcalidrawEditorViewer({
   const [dirty, setDirty] = React.useState(false);
   const [revision, setRevision] = React.useState(0);
   const revisionRef = React.useRef(0);
+  const saveChainRef = React.useRef(Promise.resolve());
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null);
   const [zoomPercent, setZoomPercent] = React.useState(100);
@@ -107,8 +109,7 @@ function ExcalidrawEditorViewer({
     return result;
   }, [descriptor.sessionId, host]);
 
-  const save = React.useCallback(async () => {
-    if (saving) return;
+  const save = React.useCallback(() => enqueuePreviewSave(saveChainRef, async () => {
     const saveRevision = revisionRef.current;
     setSaving(true);
     setSaveMessage(null);
@@ -122,7 +123,7 @@ function ExcalidrawEditorViewer({
     } finally {
       setSaving(false);
     }
-  }, [persist, saving]);
+  }), [persist]);
 
   usePreviewUnsaved(host, dirty, save, { autoSave: true, revision });
 

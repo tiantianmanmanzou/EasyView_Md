@@ -46,7 +46,7 @@ test('explorer can switch between list and icon views and browse folders as icon
     expect(dialogBox!.width).toBeGreaterThan(dialogBox!.height);
     await page.screenshot({ path: join(appDir, '../../test-results/desktop-workspace-menu.png') });
     const iconsChoice = dialog.getByRole('radio', { name: '图标' });
-    const save = dialog.getByRole('button', { name: '保存' });
+    const save = dialog.getByRole('button', { name: '保存', exact: true });
     await expect(dialog.getByRole('radio', { name: '列表' })).toHaveAttribute('aria-checked', 'true');
     await iconsChoice.click();
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();

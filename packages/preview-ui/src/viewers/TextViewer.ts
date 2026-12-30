@@ -16,6 +16,7 @@ import { tPreview } from '../preview.i18n';
 import { BasicPreviewShell } from '../BasicPreviewShell';
 import type { PreviewHost } from '../types';
 import { usePreviewUnsaved } from './usePreviewUnsaved';
+import { enqueuePreviewSave } from './previewSaveQueue';
 import { h, Loading, ViewerError, type ViewerProps } from './shared';
 import { languageExtensionForFile } from './textLanguage';
 import {
@@ -141,6 +142,7 @@ export function TextViewer({ descriptor, readText, writeBytes, host }: TextViewe
   const editableCompartment = React.useRef(new Compartment()).current;
   const dirtyRef = React.useRef(false);
   const revisionRef = React.useRef(0);
+  const saveChainRef = React.useRef(Promise.resolve());
   const savedContentRef = React.useRef<string>('');
   const contentRef = React.useRef<string>('');
   const truncatedRef = React.useRef(false);
@@ -178,9 +180,9 @@ export function TextViewer({ descriptor, readText, writeBytes, host }: TextViewe
   const canEdit = Boolean(writeBytes) && !truncated;
   const canSave = Boolean(writeBytes) && !truncated;
 
-  const performSave = React.useCallback(async () => {
+  const performSave = React.useCallback(() => enqueuePreviewSave(saveChainRef, async () => {
     const write = writeBytesRef.current;
-    if (!write || truncatedRef.current || saving) return;
+    if (!write || truncatedRef.current) return;
     const saveRevision = revisionRef.current;
     const text = viewRef.current ? viewRef.current.state.doc.toString() : contentRef.current;
     setSaving(true);
@@ -201,7 +203,7 @@ export function TextViewer({ descriptor, readText, writeBytes, host }: TextViewe
     } finally {
       setSaving(false);
     }
-  }, [saving]);
+  }), []);
 
   usePreviewUnsaved(host, dirty, performSave, { autoSave: true, revision });
 

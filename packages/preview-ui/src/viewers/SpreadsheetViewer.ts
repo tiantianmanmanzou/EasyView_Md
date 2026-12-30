@@ -68,6 +68,7 @@ import {
 import { tPreview } from '../preview.i18n';
 import { usePreviewAssets } from '../assets';
 import { usePreviewUnsaved } from './usePreviewUnsaved';
+import { enqueuePreviewSave } from './previewSaveQueue';
 import { openSpreadsheetWorker } from '../spreadsheet/spreadsheetWorker';
 
 /** x-data-spreadsheet hardcodes these when computing sheet viewHeight (data_proxy). */
@@ -167,6 +168,7 @@ function SpreadsheetEditor({ descriptor, host }: { descriptor: ViewerProps['desc
   const switching = React.useRef(false);
   const generationRef = React.useRef(0);
   const revisionRef = React.useRef(0);
+  const saveChainRef = React.useRef(Promise.resolve());
   const [error, setError] = React.useState<unknown>(null);
   const [loading, setLoading] = React.useState(true);
   const [dirty, setDirty] = React.useState(false);
@@ -510,8 +512,8 @@ html, body, .preview-root, .preview-shell, .preview-content {
     };
   }, [pinnedOpen, descriptor.sessionId]);
 
-  const save = React.useCallback(async () => {
-    if (!host.writeBytes || !sheetRef.current || saving) return;
+  const save = React.useCallback(() => enqueuePreviewSave(saveChainRef, async () => {
+    if (!host.writeBytes || !sheetRef.current) return;
     const spreadsheet = sheetRef.current;
     const generation = generationRef.current;
     const revision = revisionRef.current;
@@ -534,7 +536,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
     } finally {
       if (generationRef.current === generation) setSaving(false);
     }
-  }, [descriptor.sessionId, host, saving]);
+  }), [descriptor.sessionId, host]);
 
   usePreviewUnsaved(host, dirty, save, { autoSave: true, revision });
 

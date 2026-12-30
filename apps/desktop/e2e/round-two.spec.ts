@@ -42,8 +42,9 @@ test('lazily switches worksheets, retains edits, saves and preserves unopened sh
     const a1 = { x: 60 + 50, y: 20 + 10 };
     await overlay.dblclick({ position: a1 });
     const input = page.locator('.x-spreadsheet-editor textarea'); await expect(input).toBeVisible();
-    // Select existing cell text, then paste — Windows-proven clipboard path from xlsx-toolbar.spec.ts.
-    await input.press('ControlOrMeta+A');
+    // The editor paints before its textarea takes focus; select-all and paste must wait for that.
+    await expect(input).toBeFocused();
+    await input.selectText();
     await application!.evaluate(({ BrowserWindow, clipboard }) => {
       clipboard.writeText('Changed second');
       BrowserWindow.getAllWindows()[0].webContents.paste();

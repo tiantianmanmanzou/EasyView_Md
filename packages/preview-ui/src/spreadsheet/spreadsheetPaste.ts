@@ -111,10 +111,10 @@ function editorShortcut(event: KeyboardEvent, mount: HTMLElement): void {
   if (command && field.ownerDocument.execCommand(command)) event.preventDefault();
 }
 
-function insertIntoEditorField(field: HTMLTextAreaElement, text: string, atCaret: boolean): void {
+function insertIntoEditorField(field: HTMLTextAreaElement, text: string): void {
+  const start = field.selectionStart;
+  const end = field.selectionEnd;
   field.focus();
-  const start = atCaret ? field.selectionStart : field.value.length;
-  const end = atCaret ? field.selectionEnd : field.value.length;
   field.setRangeText(text, start, end, 'end');
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
@@ -139,7 +139,7 @@ export function attachSpreadsheetPaste(spreadsheet: XsSpreadsheetLike, mount: HT
         if (text) {
           event.preventDefault();
           event.stopPropagation();
-          insertIntoEditorField(target, text, true);
+          insertIntoEditorField(target, text);
           return;
         }
       }
@@ -155,7 +155,7 @@ export function attachSpreadsheetPaste(spreadsheet: XsSpreadsheetLike, mount: HT
       // The editor is open but focuses its textarea a tick later; paste goes into it, not the cells.
       event.preventDefault();
       event.stopPropagation();
-      insertIntoEditorField(field, text, field.ownerDocument.activeElement === field);
+      insertIntoEditorField(field, text);
       return;
     }
     if (matchesInternalClipboard(data, text)) return;

@@ -27,7 +27,7 @@ test('shows directory child counts in the tree and on hover', async () => {
     await page.getByTitle('设置', { exact: true }).click();
     await page.getByText('数量', { exact: true }).click();
     await page.getByText('悬停时显示数量', { exact: true }).click();
-    await page.getByRole('button', { name: '保存' }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     const folder = page.locator('.workspace-entry[data-relative-path="docs"]');
     const file = page.locator('.workspace-entry[data-relative-path="notes.md"]');
     await expect(folder.locator('.workspace-entry-count')).toHaveText('3 / 4');
@@ -39,11 +39,11 @@ test('shows directory child counts in the tree and on hover', async () => {
       .toMatchObject({ showCount: true, showCountHover: true });
     await page.getByTitle('设置', { exact: true }).click();
     await page.getByText('以点开头的文件和文件夹', { exact: true }).click();
-    await page.getByRole('button', { name: '保存' }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(folder.locator('.workspace-entry-count')).toHaveText('2 / 3');
     await page.getByTitle('设置', { exact: true }).click();
     await page.getByText('数量', { exact: true }).click();
-    await page.getByRole('button', { name: '保存' }).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(folder.locator('.workspace-entry-count')).toHaveCount(0);
     await expect.poll(async () => JSON.parse(await readFile(join(workspace, '.easyview/tree-order.json'), 'utf8')))
       .toMatchObject({ showCount: false, showCountHover: true });

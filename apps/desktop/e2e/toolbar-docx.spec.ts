@@ -148,15 +148,20 @@ test('docx toolbar: every control applies, and formatting survives Save', async 
     await expect(page.locator('[data-e2e-revealed]')).not.toHaveCount(0);
     await page.keyboard.press('Escape');
 
-    // Save writes the formatting into the .docx.
+    // Save writes the formatting into the .docx. Wait until every applied mark is on disk:
+    // autosave can finish an earlier snapshot after Bold is already present.
     await page.getByRole('button', { name: '保存', exact: true }).click();
-    await expect.poll(async () => fixtureParagraph(await documentXml(ws)), { timeout: 20_000 }).toContain('<w:b');
-    const xml = await documentXml(ws); const p = fixtureParagraph(xml);
-    for (const tag of ['<w:b', '<w:i', '<w:u ', '<w:strike', '<w:color ', '<w:shd ', '<w:vertAlign w:val="subscript"', '<w:sz w:val="40"', 'Georgia', '<w:spacing', '<w:ind ']) expect(p, tag).toContain(tag);
-    expect(p).toMatch(/<w:jc w:val="(center|right|both)"/);
-    expect(p).toContain('<w:hyperlink');
-    expect(xml).toMatch(/<w:pStyle w:val="(Heading1|heading1|Heading 1)"/);
-    expect(xml).toContain('<w:numPr>');
+    const persistedFormatting = async () => {
+      const xml = await documentXml(ws);
+      const p = fixtureParagraph(xml);
+      const missing = ['<w:b', '<w:i', '<w:u ', '<w:strike', '<w:color ', '<w:shd ', '<w:vertAlign w:val="subscript"', '<w:sz w:val="40"', 'Georgia', '<w:spacing', '<w:ind ', '<w:hyperlink']
+        .filter((tag) => !p.includes(tag));
+      if (!/<w:jc w:val="(center|right|both)"/.test(p)) missing.push('jc');
+      if (!/<w:pStyle w:val="(Heading1|heading1|Heading 1)"/.test(xml)) missing.push('pStyle');
+      if (!xml.includes('<w:numPr>')) missing.push('numPr');
+      return missing;
+    };
+    await expect.poll(persistedFormatting, { timeout: 20_000 }).toEqual([]);
 
     // Export downloads a .docx; Print renders into a print window.
     const before = await readdir(ws.downloads);

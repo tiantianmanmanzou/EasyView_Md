@@ -81,6 +81,7 @@ it('lets the cell editor receive the paste and ignores an unfocused sheet', () =
   const dispose = attachSpreadsheetPaste(sheet.spreadsheet, mount);
   let reachedLibrary = false;
   window.addEventListener('paste', () => { reachedLibrary = true; }, { once: true });
+  field.setSelectionRange(field.value.length, field.value.length);
   expect(paste(field, '+x').defaultPrevented).toBe(true);
   expect(field.value).toBe('14+x');
   expect(reachedLibrary).toBe(false);
@@ -134,11 +135,26 @@ it('pastes into an open cell editor that has not taken focus yet', () => {
   mount.innerHTML = '<div class="x-spreadsheet-editor" style="display:block"><textarea>14</textarea></div>';
   document.body.append(mount);
   const field = mount.querySelector('textarea')!;
+  field.setSelectionRange(field.value.length, field.value.length);
   const inputs: string[] = [];
   field.addEventListener('input', () => inputs.push(field.value));
   const dispose = attachSpreadsheetPaste(sheet.spreadsheet, mount);
   expect(paste(document.body, '+x').defaultPrevented).toBe(true);
   expect(inputs).toEqual(['14+x']);
+  expect(sheet.cells).toEqual({});
+  dispose();
+});
+
+it('replaces the cell editor selection even when paste lands outside the textarea', () => {
+  const sheet = fakeSheet();
+  const mount = document.createElement('div');
+  mount.innerHTML = '<div class="x-spreadsheet-editor" style="display:block"><textarea>Second</textarea></div>';
+  document.body.append(mount);
+  const field = mount.querySelector('textarea')!;
+  field.setSelectionRange(0, field.value.length);
+  const dispose = attachSpreadsheetPaste(sheet.spreadsheet, mount);
+  expect(paste(document.body, 'Changed second').defaultPrevented).toBe(true);
+  expect(field.value).toBe('Changed second');
   expect(sheet.cells).toEqual({});
   dispose();
 });

@@ -11,7 +11,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab, redo } from '@cod
 import { syntaxHighlighting, syntaxTree, HighlightStyle, bracketMatching } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { closeBrackets } from '@codemirror/autocomplete';
-import { clipboardImage, requestImagePaste } from './ImagePaste';
+import { bindMacCtrlVPaste, clipboardImage, requestImagePaste } from './ImagePaste';
 import { findHorizontalRuleLines } from '@easyview/markdown-core/horizontal-rule';
 import { EASYVIEW_MONOSPACE_FONT_FAMILY } from '@easyview/contracts';
 
@@ -1025,6 +1025,7 @@ export function createSourceEditor(options: SourceEditorOptions) {
     }),
     parent: options.parent,
   });
+  const unbindMacCtrlVPaste = bindMacCtrlVPaste(view.contentDOM);
 
   return {
     view,
@@ -1091,6 +1092,7 @@ export function createSourceEditor(options: SourceEditorOptions) {
         clearTimeout(previewTimeoutId);
         previewTimeoutId = null;
       }
+      unbindMacCtrlVPaste();
       view.destroy();
     },
 

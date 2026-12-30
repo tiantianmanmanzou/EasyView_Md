@@ -43,7 +43,9 @@ import {
   closeDesktopTerminalSession,
   openDesktopTerminalSession,
   openExternalTerminal,
+  pauseDesktopTerminalSession,
   resizeDesktopTerminalSession,
+  resumeDesktopTerminalSession,
   writeDesktopTerminalSession,
 } from '../../application/terminal/desktopTerminalWorkflow';
 import {
@@ -299,6 +301,12 @@ export function registerDesktopIpc(): void {
     if (typeof value !== 'string') return failure('INVALID_ARGUMENT', tIpc('clipboard.invalidContent'));
     clipboard.writeText(value);
     return success(true);
+  });
+
+  registerHandle('clipboard.hasImage', (event) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    return success(!clipboard.readImage().isEmpty());
   });
 
   registerHandle('app.getTheme', (event) => {
@@ -810,7 +818,22 @@ export function registerDesktopIpc(): void {
       return failure('INVALID_ARGUMENT', tIpc('preview.invalidWriteRequest'));
     }
     tabRegistry.setPreviewDirty(request.relativePath, request.dirty);
+    if (!request.dirty) {
+      const { cancelPreviewAutoSave } = await import('../../application/document/documentWorkflow');
+      cancelPreviewAutoSave(request.relativePath);
+    }
     syncTabState();
+    return success(true);
+  });
+
+  registerHandle('preview.notifyEdit', async (event, request: unknown) => {
+    const denied = assertTrustedRenderer(event);
+    if (denied) return denied;
+    if (!isRecord(request) || typeof request.relativePath !== 'string') {
+      return failure('INVALID_ARGUMENT', tIpc('preview.invalidWriteRequest'));
+    }
+    const { schedulePreviewAutoSave } = await import('../../application/document/documentWorkflow');
+    schedulePreviewAutoSave(request.relativePath);
     return success(true);
   });
 
@@ -1328,6 +1351,18 @@ export function registerDesktopIpc(): void {
     if (!trustedRenderer(event) || !isRecord(value)) return;
     if (typeof value.sessionId !== 'string' || !Number.isInteger(value.cols) || !Number.isInteger(value.rows)) return;
     resizeDesktopTerminalSession(value.sessionId, value.cols as number, value.rows as number);
+  });
+
+  registerEvent('terminal.pause', (event, value: unknown) => {
+    if (!trustedRenderer(event) || !isRecord(value)) return;
+    if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) return;
+    pauseDesktopTerminalSession(value.sessionId);
+  });
+
+  registerEvent('terminal.resume', (event, value: unknown) => {
+    if (!trustedRenderer(event) || !isRecord(value)) return;
+    if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) return;
+    resumeDesktopTerminalSession(value.sessionId);
   });
 
   registerHandle('terminal.close', (event, sessionId: unknown) => {

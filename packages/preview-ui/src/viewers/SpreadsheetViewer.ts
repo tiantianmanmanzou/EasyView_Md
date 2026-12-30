@@ -170,6 +170,7 @@ function SpreadsheetEditor({ descriptor, host }: { descriptor: ViewerProps['desc
   const [error, setError] = React.useState<unknown>(null);
   const [loading, setLoading] = React.useState(true);
   const [dirty, setDirty] = React.useState(false);
+  const [revision, setRevision] = React.useState(0);
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null);
   const [chromeSlot, setChromeSlot] = React.useState<HTMLElement | null>(null);
@@ -246,6 +247,7 @@ function SpreadsheetEditor({ descriptor, host }: { descriptor: ViewerProps['desc
       setDirty(false);
       setSaving(false);
       revisionRef.current = 0;
+      setRevision(0);
       setSaveMessage(null);
       setChromeSlot(null);
       setSelectionStats(null);
@@ -373,6 +375,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
         spreadsheet.change(() => {
           if (disposed || switching.current) return;
           revisionRef.current++;
+          setRevision(revisionRef.current);
           setDirty(true);
           refreshSheetRowCount(spreadsheet);
         });
@@ -533,7 +536,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
     }
   }, [descriptor.sessionId, host, saving]);
 
-  usePreviewUnsaved(host, dirty, save);
+  usePreviewUnsaved(host, dirty, save, { autoSave: true, revision });
 
   const switchSheet = async (index: number): Promise<void> => {
     const workbook = workbookRef.current, spreadsheet = sheetRef.current;
@@ -663,6 +666,7 @@ html, body, .preview-root, .preview-shell, .preview-content {
     spreadsheet?.sheet?.table?.render?.();
     spreadsheet?.reRender?.();
     revisionRef.current++;
+    setRevision(revisionRef.current);
     setDirty(true);
     refreshSheetRowCount();
   }, [refreshSheetRowCount]);

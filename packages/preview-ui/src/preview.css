@@ -319,8 +319,15 @@ body:not([data-mdpre-accent='default'])[data-mdpre-accent] .preview-root {
   opacity: 1;
 }
 
-.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded .preview-chrome-btn:hover {
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded .preview-chrome-btn:hover:not(:disabled) {
   background: var(--file-viewer-button-hover-bg, var(--vscode-toolbar-hoverBackground));
+}
+
+.preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded .preview-chrome-btn:disabled {
+  color: var(--file-viewer-button-disabled-color, var(--file-viewer-button-color, var(--icon-fill-color, var(--vscode-foreground))));
+  opacity: 0.38;
+  cursor: default;
+  background: transparent;
 }
 
 .preview-excalidraw-editor .App-toolbar .preview-document-chrome--embedded > [role='group'],

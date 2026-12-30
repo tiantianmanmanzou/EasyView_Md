@@ -55,6 +55,8 @@ function ExcalidrawEditorViewer({
   const [error, setError] = React.useState<unknown>(null);
   const [loading, setLoading] = React.useState(true);
   const [dirty, setDirty] = React.useState(false);
+  const [revision, setRevision] = React.useState(0);
+  const revisionRef = React.useRef(0);
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null);
   const [zoomPercent, setZoomPercent] = React.useState(100);
@@ -69,6 +71,8 @@ function ExcalidrawEditorViewer({
       setLoading(true);
       setError(null);
       setDirty(false);
+      revisionRef.current = 0;
+      setRevision(0);
       setSaveMessage(null);
       setBytes(null);
       try {
@@ -94,22 +98,24 @@ function ExcalidrawEditorViewer({
     return () => { disposed = true; };
   }, [descriptor.contentUrl, descriptor.sessionId]);
 
-  const persist = React.useCallback(async (data: Uint8Array) => {
+  const persist = React.useCallback(async (data: Uint8Array, saveRevision: number) => {
     if (!host.writeBytes) throw new Error(tPreview('excalidraw.saveUnavailable'));
     const result = await host.writeBytes(descriptor.sessionId, data);
-    setDirty(false);
+    editorRef.current?.markSaved?.();
+    if (revisionRef.current === saveRevision) setDirty(false);
     setSaveMessage(tPreview('common.savedSize', { size: (result.size / 1024).toFixed(result.size >= 10240 ? 0 : 1) }));
     return result;
   }, [descriptor.sessionId, host]);
 
   const save = React.useCallback(async () => {
     if (saving) return;
+    const saveRevision = revisionRef.current;
     setSaving(true);
     setSaveMessage(null);
     try {
       const data = await editorRef.current?.save();
       if (!data) throw new Error(tPreview('excalidraw.notReadyToSave'));
-      await persist(data);
+      await persist(data, saveRevision);
     } catch (reason) {
       setSaveMessage(reason instanceof Error ? reason.message : tPreview('common.saveFailed'));
       throw reason;
@@ -118,7 +124,7 @@ function ExcalidrawEditorViewer({
     }
   }, [persist, saving]);
 
-  usePreviewUnsaved(host, dirty, save);
+  usePreviewUnsaved(host, dirty, save, { autoSave: true, revision });
 
   // Mod+S for desktop host (no requestHostSave)
   React.useEffect(() => {
@@ -217,6 +223,7 @@ function ExcalidrawEditorViewer({
             readOnly?: boolean;
             onZoomChange?: (percent: number) => void;
             onDirtyChange?: (dirty: boolean) => void;
+            onContentChange?: () => void;
             onError?: (error: Error) => void;
           }>, {
             ref: editorRef,
@@ -233,6 +240,10 @@ function ExcalidrawEditorViewer({
             readOnly: false,
             onZoomChange: setZoomPercent,
             onDirtyChange: setDirty,
+            onContentChange: () => {
+              revisionRef.current += 1;
+              setRevision(revisionRef.current);
+            },
             onError: (err: Error) => setError(err),
           }),
     ),

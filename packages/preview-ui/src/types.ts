@@ -31,6 +31,11 @@ export interface PreviewHost {
    */
   setDirty?(dirty: boolean): void;
   /**
+   * Notify the host that writable preview content changed (even while already
+   * dirty) so debounced auto-save timers can reset.
+   */
+  notifyEdit?(): void;
+  /**
    * Register the active viewer's save implementation. Hosts call it when the
    * user chooses Save in an unsaved-changes dialog. Returns a disposer.
    */

@@ -45,6 +45,7 @@ interface TerminalSession {
   info: DesktopTerminalSessionInfo;
   pty: IPty;
   closed: boolean;
+  paused: boolean;
 }
 
 const DEFAULT_COLS = 100;
@@ -191,7 +192,7 @@ export class DesktopTerminalService {
       rows,
       platform: this.platform,
     };
-    const session: TerminalSession = { info, pty, closed: false };
+    const session: TerminalSession = { info, pty, closed: false, paused: false };
     this.sessions.set(info.sessionId, session);
 
     pty.onData((data) => {
@@ -208,6 +209,7 @@ export class DesktopTerminalService {
     pty.onExit(({ exitCode, signal }) => {
       if (session.closed) return;
       session.closed = true;
+      session.paused = false;
       this.sessions.delete(info.sessionId);
       for (const listener of this.exitListeners) {
         try {
@@ -239,10 +241,32 @@ export class DesktopTerminalService {
     session.info.rows = nextRows;
   }
 
+  pause(sessionId: string): void {
+    const session = this.getActiveSession(sessionId);
+    if (!session || session.paused) return;
+    if (typeof session.pty.pause !== 'function') return;
+    session.pty.pause();
+    session.paused = true;
+  }
+
+  resume(sessionId: string): void {
+    const session = this.sessions.get(sessionId);
+    if (!session || !session.paused) return;
+    session.paused = false;
+    if (typeof session.pty.resume !== 'function') return;
+    try {
+      session.pty.resume();
+    } catch {
+      // PTY may already have exited.
+    }
+  }
+
   close(sessionId: string): void {
     const session = this.sessions.get(sessionId);
     if (!session || session.closed) return;
+    this.resume(sessionId);
     session.closed = true;
+    session.paused = false;
     this.sessions.delete(sessionId);
     try {
       session.pty.kill();

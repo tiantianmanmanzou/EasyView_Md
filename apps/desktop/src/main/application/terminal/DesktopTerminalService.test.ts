@@ -8,6 +8,8 @@ function createFakePty() {
   const pty = {
     write: vi.fn(),
     resize: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
     kill: vi.fn(),
     onData: vi.fn((cb: (data: string) => void) => {
       dataHandler = cb;
@@ -99,5 +101,30 @@ describe('DesktopTerminalService', () => {
     service.disposeAll();
     expect(ptyA.pty.kill).toHaveBeenCalledTimes(1);
     expect(ptyB.pty.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses and resumes a session, and clears pause state on close', () => {
+    const fake = createFakePty();
+    const spawn = vi.fn().mockReturnValue(fake.pty);
+    const service = new DesktopTerminalService({
+      defaultCwd: '/workspace',
+      platform: 'darwin',
+      env: { SHELL: '/bin/zsh' },
+      nodePty: { spawn } as unknown as typeof import('node-pty'),
+      isDirectory: (dir) => dir === '/workspace',
+      exists: () => false,
+    });
+
+    const session = service.open({ cwd: '/workspace', cols: 80, rows: 24 });
+    service.pause(session.sessionId);
+    service.pause(session.sessionId);
+    expect(fake.pty.pause).toHaveBeenCalledTimes(1);
+
+    service.close(session.sessionId);
+    expect(fake.pty.resume).toHaveBeenCalledTimes(1);
+    expect(fake.pty.kill).toHaveBeenCalledTimes(1);
+
+    service.resume(session.sessionId);
+    expect(fake.pty.resume).toHaveBeenCalledTimes(1);
   });
 });

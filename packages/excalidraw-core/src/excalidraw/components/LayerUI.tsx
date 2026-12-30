@@ -85,6 +85,7 @@ interface LayerUIProps {
   langCode: Language["code"];
   renderTopRightUI?: ExcalidrawProps["renderTopRightUI"];
   renderCustomStats?: ExcalidrawProps["renderCustomStats"];
+  renderToolbarControls?: ExcalidrawProps["renderToolbarControls"];
   UIOptions: AppProps["UIOptions"];
   onExportImage: AppClassProperties["onExportImage"];
   renderWelcomeScreen: boolean;
@@ -215,6 +216,7 @@ const LayerUI = ({
   showExitZenModeBtn,
   renderTopRightUI,
   renderCustomStats,
+  renderToolbarControls,
   UIOptions,
   onExportImage,
   renderWelcomeScreen,
@@ -389,7 +391,7 @@ const LayerUI = ({
                                 />
                               </>
                             )}
-                            {app.props.renderToolbarControls?.(appState)}
+                            {renderToolbarControls?.(appState)}
                           </Stack.Row>
                         </Island>
                         {isCollaborating && (

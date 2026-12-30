@@ -126,6 +126,10 @@ class ExtensionPreviewHost implements PreviewHost {
     vscode?.postMessage({ type: 'setDirty', dirty });
   };
 
+  notifyEdit = (): void => {
+    vscode?.postMessage({ type: 'previewEdit' });
+  };
+
   registerSaveHandler = (save: () => Promise<void>): (() => void) => {
     this.saveHandler = save;
     return () => {

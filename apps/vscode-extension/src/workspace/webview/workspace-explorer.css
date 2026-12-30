@@ -46,10 +46,18 @@ body {
 }
 .workspace-focus-crumb-exit {
   margin-inline-start: auto;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
   color: var(--vscode-descriptionForeground, inherit);
   opacity: .8;
 }
-.workspace-focus-crumb-exit:hover { opacity: 1; }
+.workspace-focus-crumb-exit svg { width: 14px; height: 14px; display: block; }
+.workspace-focus-crumb-exit:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground); }
 
 .workspace-explorer {
   position: relative;

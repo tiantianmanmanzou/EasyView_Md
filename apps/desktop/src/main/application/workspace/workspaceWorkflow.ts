@@ -73,8 +73,10 @@ import {
   forceDetachTab,
   loadEditorTab,
   openWorkspaceEntryTab,
+  refreshVisibleGitChanges,
   registerPreviewTab,
   releasePreviewTabs,
+  reloadOpenDocumentsInCurrentWindow,
   resolveWorkspaceFilePath,
   stopWatcher,
   watchDocumentSession,
@@ -388,6 +390,16 @@ export function startWorkspaceWatcher(rootPath: string): void {
         void previewSessions.staleRelativePaths(relativePaths).then((stale) => {
           if (stale.length) runInWindowContext(context, () => sendToWindow('preview.fileChanged', stale));
         }).catch((error) => console.warn('[Preview]', error));
+        // `.git` metadata changes (index, HEAD, refs) alter Git status without touching the document.
+        if (relativePaths === null || relativePaths.some((relativePath) => /(^|[\\/])\.git([\\/]|$)/.test(relativePath))) {
+          refreshVisibleGitChanges();
+        }
+        const markdownPaths = relativePaths === null
+          ? undefined
+          : relativePaths.filter((relativePath) => isMarkdownFilePath(relativePath)).map((relativePath) => path.join(rootPath, relativePath));
+        if (markdownPaths === undefined || markdownPaths.length > 0) {
+          reloadOpenDocumentsInCurrentWindow({ filePaths: markdownPaths });
+        }
         for (const relativePath of relativePaths ?? []) if (isMarkdownFilePath(relativePath)) void captureDesktopHistoryPath(path.join(rootPath, relativePath)).catch((error) => { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[Timeline]', error); });
       });
     },

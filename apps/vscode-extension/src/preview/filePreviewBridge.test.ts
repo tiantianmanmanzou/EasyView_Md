@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   watchers: [] as Array<{ change: WatchListener[]; create: WatchListener[] }>,
   externalChoice: 'keep' as 'keep' | 'reload',
   warningCalls: 0,
+  autoSaveMode: 'afterDelay',
+  autoSaveDelay: 100,
+  savedUris: [] as string[],
 }));
 
 vi.mock('vscode', () => {
@@ -30,6 +33,7 @@ vi.mock('vscode', () => {
     RelativePattern: class { constructor(readonly base: unknown, readonly pattern: string) {} },
     window: {
       registerCustomEditorProvider: vi.fn(),
+      onDidChangeWindowState: () => ({ dispose() {} }),
       showWarningMessage: async (_message: string, _options: unknown, reload: string, _keep: string) => {
         mocks.warningCalls += 1;
         return mocks.externalChoice === 'reload' ? reload : _keep;
@@ -37,6 +41,17 @@ vi.mock('vscode', () => {
     },
     commands: { executeCommand: vi.fn(async () => undefined) },
     workspace: {
+      getConfiguration: () => ({
+        get: (key: string, fallback: unknown) => {
+          if (key === 'autoSave') return mocks.autoSaveMode;
+          if (key === 'autoSaveDelay') return mocks.autoSaveDelay;
+          return fallback;
+        },
+      }),
+      save: async (u: { fsPath: string }) => {
+        mocks.savedUris.push(u.fsPath);
+        return u;
+      },
       getWorkspaceFolder: () => ({ uri: uri('/ws') }),
       asRelativePath: (u: { fsPath: string }) => u.fsPath.replace('/ws/', ''),
       createFileSystemWatcher: () => {
@@ -245,5 +260,20 @@ describe('VS Code preview lifecycle', () => {
       onCancellationRequested: () => ({ dispose() {} }),
     } as any);
     expect(preview.panel.webview.html).toContain('book.xlsx?v=9999');
+  });
+
+  it('auto-saves after delay when previewEdit arrives under files.autoSave=afterDelay', async () => {
+    mocks.savedUris.length = 0;
+    mocks.autoSaveMode = 'afterDelay';
+    mocks.autoSaveDelay = 100;
+    await seedBook();
+    const preview = await open('book.xlsx');
+    await preview.send({ type: 'previewEdit' });
+    await settle(60);
+    await preview.send({ type: 'previewEdit' });
+    await settle(60);
+    expect(mocks.savedUris).toEqual([]);
+    await settle(80);
+    expect(mocks.savedUris).toEqual(['/ws/book.xlsx']);
   });
 });

@@ -12,4 +12,6 @@ export interface EasyViewEditorHostActions {
   toggleAiChat?(): void;
   setAiChatVisible?(visible: boolean): void;
   addWorkspaceFileRefs?(relativePaths: string[]): void;
+  /** Desktop shell-owned terminal panel. When set, the editor does not open its own terminal modal. */
+  toggleTerminal?(): void;
 }

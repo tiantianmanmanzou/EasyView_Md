@@ -599,8 +599,9 @@ export class WorkspaceExplorerView {
     const exit = document.createElement('button');
     exit.type = 'button';
     exit.className = 'workspace-focus-crumb-exit';
-    exit.textContent = tExplorer('focus.exit');
+    exit.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H6"/><path d="M10.5 11l3-3-3-3"/><path d="M13.5 8H6.5"/></svg>';
     exit.title = tExplorer('focus.exit');
+    exit.setAttribute('aria-label', tExplorer('focus.exit'));
     exit.addEventListener('click', (event) => {
       event.stopPropagation();
       this.clearFolderFocus();

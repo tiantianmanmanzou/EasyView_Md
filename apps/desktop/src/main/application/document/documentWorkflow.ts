@@ -1,7 +1,7 @@
 import { releaseHistoryComparison, clearHistoryComparisons } from '../timeline/desktopTimeline';
 import { captureDesktopHistory, desktopHistory } from './desktopHistory';
 import { app, dialog } from 'electron';
-import { promises as fs, watch } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isLocalHtmlPath } from '../browser/browserPolicy';
@@ -33,6 +33,7 @@ import {
   sendEditorMessage,
   sendToWindow,
   sessionIsActive,
+  sessionIsVisible,
   setWorkspaceState,
   shell,
   success,
@@ -44,13 +45,102 @@ import {
   runInWindowContext,
 } from '../host/desktopRuntime';
 import { DesktopDocumentAdapter } from './desktopDocumentAdapter';
+import { AutoSaveScheduler } from './autoSaveScheduler';
+import { watchDocumentFile } from './documentFileWatcher';
 import { flushDesktopEditors } from './flushDesktopEditors';
 import { recentFolderStore } from '../workspace/recentFolders';
+import { AUTO_SAVE_DELAY_MS, isAutoSaveEnabled } from '../settings/autoSaveSettings';
 import type { DocumentSession } from './DocumentSessionService';
 import { toOperationResult } from './DocumentSessionService';
 import { tDocument } from './document.i18n';
 
+const autoSaveScheduler = new AutoSaveScheduler(AUTO_SAVE_DELAY_MS);
+
+export function cancelAutoSave(sessionId: string): void {
+  autoSaveScheduler.cancel(sessionId);
+}
+
+export function clearAllAutoSaves(): void {
+  autoSaveScheduler.clear();
+}
+
+async function performSilentAutoSave(sessionId: string): Promise<void> {
+  if (!isAutoSaveEnabled()) return;
+  const session = documentSessions.get(sessionId);
+  if (!session || !session.dirty || !session.filePath || session.externalConflict) return;
+  await saveSession(sessionId, session.content).catch(() => undefined);
+}
+
+export function scheduleAutoSave(sessionId: string): void {
+  if (!isAutoSaveEnabled()) return;
+  const session = documentSessions.get(sessionId);
+  if (!session || !session.dirty || !session.filePath || session.externalConflict) {
+    autoSaveScheduler.cancel(sessionId);
+    return;
+  }
+  const context = getWindowContext();
+  autoSaveScheduler.schedule(sessionId, () => runInWindowContext(context, () => performSilentAutoSave(sessionId)));
+}
+
+const PREVIEW_AUTO_SAVE_PREFIX = 'preview:';
+
+export function cancelPreviewAutoSave(relativePath: string): void {
+  autoSaveScheduler.cancel(`${PREVIEW_AUTO_SAVE_PREFIX}${relativePath}`);
+}
+
+async function performSilentPreviewAutoSave(relativePath: string): Promise<void> {
+  if (!isAutoSaveEnabled()) return;
+  const dirtyTab = tabRegistry.dirtyPreviewTabs().find((tab) => tab.relativePath === relativePath);
+  if (!dirtyTab) return;
+  const saved = await requestPreviewSave(relativePath).catch(() => false);
+  if (saved) {
+    tabRegistry.setPreviewDirty(relativePath, false);
+    syncTabState();
+  }
+}
+
+export function schedulePreviewAutoSave(relativePath: string): void {
+  if (!isAutoSaveEnabled()) return;
+  const context = getWindowContext();
+  autoSaveScheduler.schedule(
+    `${PREVIEW_AUTO_SAVE_PREFIX}${relativePath}`,
+    () => runInWindowContext(context, () => performSilentPreviewAutoSave(relativePath)),
+  );
+}
+
+export async function flushAutoSaveInCurrentWindow(): Promise<void> {
+  if (!isAutoSaveEnabled()) return;
+  const sessions = [...documentSessions.values()].filter((s) => s.filePath && !s.externalConflict);
+  if (sessions.length > 0) {
+    await flushDesktopEditors(getWindowContext(), sessions).catch(() => undefined);
+    for (const session of sessions) {
+      autoSaveScheduler.cancel(session.tabId);
+      if (session.dirty && session.filePath && !session.externalConflict) {
+        await saveSession(session.tabId, session.content).catch(() => undefined);
+      }
+    }
+  }
+  const dirtyPreviews = tabRegistry.dirtyPreviewTabs();
+  for (const preview of dirtyPreviews) {
+    cancelPreviewAutoSave(preview.relativePath);
+    const saved = await requestPreviewSave(preview.relativePath).catch(() => false);
+    if (saved) tabRegistry.setPreviewDirty(preview.relativePath, false);
+  }
+  if (dirtyPreviews.length > 0) syncTabState();
+}
+
+const reloadTimers = new WeakMap<DocumentSession, NodeJS.Timeout>();
+const reloadInFlight = new WeakSet<DocumentSession>();
+const reloadPending = new WeakSet<DocumentSession>();
+const MARKDOWN_DIALOG_EXTENSIONS = MARKDOWN_FILE_EXTENSIONS.map((extension) => extension.slice(1));
+
 export async function stopWatcher(session: DocumentSession): Promise<void> {
+  const pending = reloadTimers.get(session);
+  if (pending) {
+    clearTimeout(pending);
+    reloadTimers.delete(session);
+  }
+  reloadPending.delete(session);
   session.watcher?.close();
   session.watcher = undefined;
 }
@@ -60,13 +150,19 @@ export async function watchDocumentSession(session: DocumentSession): Promise<bo
   if (!session.filePath) return true;
   const context = getWindowContext();
   try {
-    session.watcher = watch(session.filePath, { persistent: false }, () => {
-      runInWindowContext(context, () => {
-        void reloadIfChanged(session).catch((error) => {
-          console.warn('[EasyView_Md] File change check failed:', error);
+    session.watcher = watchDocumentFile(
+      session.filePath,
+      () => {
+        runInWindowContext(context, () => {
+          void reloadIfChanged(session).catch((error) => {
+            console.warn('[EasyView_Md] File change check failed:', error);
+          });
         });
-      });
-    });
+      },
+      (error) => {
+        console.warn('[EasyView_Md] File watcher error:', error);
+      },
+    );
     return true;
   } catch (error) {
     session.watcher = undefined;
@@ -75,72 +171,129 @@ export async function watchDocumentSession(session: DocumentSession): Promise<bo
   }
 }
 
-const reloadTimers = new Map<string, NodeJS.Timeout>();
-const MARKDOWN_DIALOG_EXTENSIONS = MARKDOWN_FILE_EXTENSIONS.map((extension) => extension.slice(1));
-export async function reloadIfChanged(session: DocumentSession): Promise<void> {
-  if (!session.filePath) return;
-  const previous = reloadTimers.get(session.tabId);
-  if (previous) clearTimeout(previous);
-  const timer = setTimeout(async () => {
-    reloadTimers.delete(session.tabId);
-    if (!session.filePath || !documentSessions.has(session.tabId)) return;
-    try {
-      const stats = await fs.stat(session.filePath);
-      const raw = await fs.readFile(session.filePath, 'utf8');
-      const rawHash = hashContent(raw);
-      if (rawHash !== session.diskContentHash) void captureDesktopHistory(session.filePath, raw, tDocument('history.externalChange')).catch((error) => console.warn('[Timeline]', error));
-      // mtime is only a cheap watcher hint. Content hash is the source of
-      // truth because sync folders and coarse filesystems can preserve mtime.
-      if (rawHash === session.diskContentHash) {
-        session.diskMtimeMs = stats.mtimeMs;
-        return;
-      }
-      if (session.dirty && session.externalConflict?.contentHash) {
-        const alreadySeen = rawHash === session.externalConflict.contentHash;
-        if (alreadySeen) return;
-      }
-      const externalAdapter = new DesktopDocumentAdapter(raw);
-      if (!session.dirty) {
-        const previousContent = session.content;
-        const externalPatch = minimalTextPatch(previousContent, externalAdapter.content);
-        session.documentAdapter.replaceRaw(raw);
-        session.rawContent = raw;
-        session.content = externalAdapter.content;
-        session.diskContent = externalAdapter.content;
-        session.lineEnding = externalAdapter.lineEnding;
-        session.diskMtimeMs = stats.mtimeMs;
-        session.diskContentHash = rawHash;
-        session.externalConflict = null;
-        const nextRevision = session.sync.snapshot.revision + 1;
-        session.sync.applySnapshot(session.content, nextRevision);
-        if (sessionIsActive(session)) {
-          sendToWindow('document.changed', documentResult(session));
-          sendEditorMessage({
-            type: 'documentPatched', documentId: session.documentId,
-            baseRevision: nextRevision - 1, revision: nextRevision,
-            edits: externalPatch, resultHash: hashContent(session.content), source: 'external',
-            skipAutoScroll: true,
-          });
-          void notifyActiveGitChanges(session);
-        }
-      } else {
-        documentSessions.markExternalConflict(session, raw, rawHash);
-        sendToWindow('document.externalChange', { filePath: session.filePath });
-        if (sessionIsActive(session)) {
-          sendEditorMessage({
-            type: 'resyncRequired', documentId: session.documentId,
-            revision: session.sync.snapshot.revision,
-            reason: 'External modification conflicts with unsaved local edits',
-          });
-          await resolveExternalConflict(session, raw, stats.mtimeMs);
-        }
-      }
-    } catch {
-      if (session.dirty) session.externalConflict ??= { contentHash: null, content: '' };
-      sendToWindow('document.externalChange', { filePath: session.filePath });
+async function executeReloadIfChanged(session: DocumentSession): Promise<void> {
+  if (!session.filePath || !documentSessions.has(session.tabId)) return;
+  if (reloadInFlight.has(session)) {
+    reloadPending.add(session);
+    return;
+  }
+  reloadInFlight.add(session);
+  try {
+    await runReloadIfChangedOnce(session);
+  } finally {
+    reloadInFlight.delete(session);
+    if (reloadPending.delete(session) && session.filePath && documentSessions.has(session.tabId)) {
+      await executeReloadIfChanged(session);
     }
+  }
+}
+
+async function runReloadIfChangedOnce(session: DocumentSession): Promise<void> {
+  if (!session.filePath || !documentSessions.has(session.tabId)) return;
+  try {
+    const stats = await fs.stat(session.filePath);
+    const raw = await fs.readFile(session.filePath, 'utf8');
+    const rawHash = hashContent(raw);
+    if (rawHash !== session.diskContentHash) void captureDesktopHistory(session.filePath, raw, tDocument('history.externalChange')).catch((error) => console.warn('[Timeline]', error));
+    // mtime is only a cheap watcher hint. Content hash is the source of
+    // truth because sync folders and coarse filesystems can preserve mtime.
+    if (rawHash === session.diskContentHash) {
+      session.diskMtimeMs = stats.mtimeMs;
+      return;
+    }
+    if (session.dirty && session.externalConflict?.contentHash) {
+      const alreadySeen = rawHash === session.externalConflict.contentHash;
+      if (alreadySeen) return;
+    }
+    const externalAdapter = new DesktopDocumentAdapter(raw);
+    if (!session.dirty) {
+      const previousContent = session.content;
+      const externalPatch = minimalTextPatch(previousContent, externalAdapter.content);
+      session.documentAdapter.replaceRaw(raw);
+      session.rawContent = raw;
+      session.content = externalAdapter.content;
+      session.diskContent = externalAdapter.content;
+      session.lineEnding = externalAdapter.lineEnding;
+      session.diskMtimeMs = stats.mtimeMs;
+      session.diskContentHash = rawHash;
+      session.externalConflict = null;
+      const nextRevision = session.sync.snapshot.revision + 1;
+      session.sync.applySnapshot(session.content, nextRevision);
+      if (sessionIsActive(session)) sendToWindow('document.changed', documentResult(session));
+      // Visible split panes need the patch and Git state too, not only the focused tab.
+      if (sessionIsVisible(session)) {
+        sendEditorMessage({
+          type: 'documentPatched', documentId: session.documentId,
+          baseRevision: nextRevision - 1, revision: nextRevision,
+          edits: externalPatch, resultHash: hashContent(session.content), source: 'external',
+          skipAutoScroll: true,
+        });
+        void notifyActiveGitChanges(session);
+      }
+    } else {
+      documentSessions.markExternalConflict(session, raw, rawHash);
+      sendToWindow('document.externalChange', { filePath: session.filePath });
+      if (sessionIsActive(session)) {
+        sendEditorMessage({
+          type: 'resyncRequired', documentId: session.documentId,
+          revision: session.sync.snapshot.revision,
+          reason: 'External modification conflicts with unsaved local edits',
+        });
+        await resolveExternalConflict(session, raw, stats.mtimeMs);
+      }
+    }
+  } catch {
+    if (session.dirty) session.externalConflict ??= { contentHash: null, content: '' };
+    sendToWindow('document.externalChange', { filePath: session.filePath });
+  }
+}
+
+export async function reloadIfChanged(
+  session: DocumentSession,
+  options: { immediate?: boolean } = {},
+): Promise<void> {
+  if (!session.filePath) return;
+  const previous = reloadTimers.get(session);
+  if (previous) {
+    clearTimeout(previous);
+    reloadTimers.delete(session);
+  }
+  if (options.immediate) {
+    await executeReloadIfChanged(session);
+    return;
+  }
+  const timer = setTimeout(() => {
+    reloadTimers.delete(session);
+    void executeReloadIfChanged(session);
   }, 350);
-  reloadTimers.set(session.tabId, timer);
+  reloadTimers.set(session, timer);
+}
+
+/** Git state can change outside EasyView (terminal add/commit/checkout); re-query every visible document. */
+export function refreshVisibleGitChanges(): void {
+  for (const session of documentSessions.values()) {
+    if (session.filePath && sessionIsVisible(session)) void notifyActiveGitChanges(session);
+  }
+}
+
+export function reloadOpenDocumentsInCurrentWindow(
+  options: { immediate?: boolean; filePaths?: readonly string[] } = {},
+): void {
+  const targets = new Set<DocumentSession>();
+  if (options.filePaths) {
+    for (const filePath of options.filePaths) {
+      for (const session of documentSessions.findByFilePath(filePath)) targets.add(session);
+    }
+  } else {
+    for (const session of documentSessions.values()) {
+      if (session.filePath) targets.add(session);
+    }
+  }
+  for (const session of targets) {
+    void reloadIfChanged(session, { immediate: options.immediate }).catch((error) => {
+      console.warn('[EasyView_Md] File change check failed:', error);
+    });
+  }
 }
 
 export async function resolveExternalConflict(
@@ -371,6 +524,7 @@ export async function saveSession(
     return saveAsSession(sessionId, content, session.fileName, session.lineEnding);
   }
   if (outcome.kind !== 'saved') await watchDocumentSession(session);
+  else autoSaveScheduler.cancel(sessionId);
   return publishSaveOutcome(sessionId, outcome);
 }
 
@@ -425,6 +579,7 @@ export async function confirmCloseSession(session: DocumentSession): Promise<boo
 
 /** Ask Save / Don't Save / Cancel for one preview file (used when switching away). */
 export async function confirmUnsavedPreview(fileName: string): Promise<'save' | 'discard' | 'cancel'> {
+  if (isAutoSaveEnabled()) return 'save';
   const response = await dialog.showMessageBox(getMainWindow()!, {
     type: 'warning',
     buttons: [tDocument('close.save'), tDocument('close.dontSave'), tDocument('close.cancel')],
@@ -466,6 +621,20 @@ export function completePreviewSave(requestId: string, ok: boolean): void {
 }
 
 export async function confirmClosePreview(relativePath: string, fileName: string): Promise<boolean> {
+  cancelPreviewAutoSave(relativePath);
+  if (isAutoSaveEnabled()) {
+    const saved = await requestPreviewSave(relativePath);
+    if (saved) {
+      tabRegistry.setPreviewDirty(relativePath, false);
+      syncTabState();
+      return true;
+    }
+    await dialog.showMessageBox(getMainWindow()!, {
+      type: 'error',
+      message: tDocument('save.failed'),
+    });
+    return false;
+  }
   const action = await confirmUnsavedPreview(fileName);
   if (action === 'cancel') return false;
   if (action === 'discard') {

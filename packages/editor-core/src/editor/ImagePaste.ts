@@ -11,6 +11,48 @@ export interface ImagePasteRequest {
 }
 
 /** Read the same image payloads in both editor modes. Tables retain their own paste path. */
+export function isApplePlatform(platform = globalThis.navigator?.platform ?? '', userAgent = globalThis.navigator?.userAgent ?? ''): boolean {
+  return /Mac|iPhone|iPad|iPod/i.test(platform) || /Mac OS X|iPhone|iPad/i.test(userAgent);
+}
+
+/** Read the system clipboard into the same DataTransfer shape a paste event provides. */
+export async function readClipboardDataTransfer(): Promise<DataTransfer> {
+  const data = new DataTransfer();
+  try {
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      for (const type of item.types) {
+        if (type !== 'text/plain' && type !== 'text/html' && !type.startsWith('image/')) continue;
+        const blob = await item.getType(type);
+        if (type.startsWith('image/')) data.items.add(new File([blob], 'image.png', { type }));
+        else data.setData(type, await blob.text());
+      }
+    }
+  } catch {
+    // Clipboard read can be denied; plain text is still enough for a normal paste.
+  }
+  if (!data.getData('text/plain') && data.files.length === 0 && data.items.length === 0) {
+    const text = await navigator.clipboard.readText().catch(() => '');
+    if (text) data.setData('text/plain', text);
+  }
+  return data;
+}
+
+/** macOS does not fire paste for Ctrl+V. Replay that chord as the same paste event Cmd+V uses. */
+export function bindMacCtrlVPaste(target: HTMLElement): () => void {
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (!isApplePlatform() || event.isComposing) return;
+    if (event.key.toLowerCase() !== 'v' || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void readClipboardDataTransfer().then((data) => {
+      target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }).catch(() => undefined);
+  };
+  target.addEventListener('keydown', onKeyDown);
+  return () => target.removeEventListener('keydown', onKeyDown);
+}
+
 export function clipboardImage(data: DataTransfer | null): Promise<ClipboardImage> | null {
   const text = data?.getData('text/plain') ?? '';
   const html = data?.getData('text/html') ?? '';

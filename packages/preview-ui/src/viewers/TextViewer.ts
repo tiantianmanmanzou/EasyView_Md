@@ -129,6 +129,7 @@ export function TextViewer({ descriptor, readText, writeBytes, host }: TextViewe
   const [truncated, setTruncated] = React.useState(false);
   const [error, setError] = React.useState<unknown>(null);
   const [dirty, setDirty] = React.useState(false);
+  const [revision, setRevision] = React.useState(0);
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null);
   const [viewMode, setViewMode] = React.useState<ViewMode>('code');
@@ -139,6 +140,8 @@ export function TextViewer({ descriptor, readText, writeBytes, host }: TextViewe
   const languageCompartment = React.useRef(new Compartment()).current;
   const editableCompartment = React.useRef(new Compartment()).current;
   const dirtyRef = React.useRef(false);
+  const revisionRef = React.useRef(0);
+  const savedContentRef = React.useRef<string>('');
   const contentRef = React.useRef<string>('');
   const truncatedRef = React.useRef(false);
   const writeBytesRef = React.useRef(writeBytes);
@@ -154,11 +157,14 @@ export function TextViewer({ descriptor, readText, writeBytes, host }: TextViewe
     setContent(null);
     setError(null);
     setDirty(false);
+    revisionRef.current = 0;
+    setRevision(0);
     setSaveMessage(null);
     setViewMode('code');
     dirtyRef.current = false;
     void readText(descriptor.sessionId).then((value) => {
       if (disposed) return;
+      savedContentRef.current = value.content;
       setContent(value.content);
       setTruncated(value.truncated);
       contentRef.current = value.content;
@@ -175,16 +181,19 @@ export function TextViewer({ descriptor, readText, writeBytes, host }: TextViewe
   const performSave = React.useCallback(async () => {
     const write = writeBytesRef.current;
     if (!write || truncatedRef.current || saving) return;
+    const saveRevision = revisionRef.current;
     const text = viewRef.current ? viewRef.current.state.doc.toString() : contentRef.current;
     setSaving(true);
     setSaveMessage(null);
     try {
       const bytes = new TextEncoder().encode(text);
       const result = await write(sessionIdRef.current, bytes);
+      savedContentRef.current = text;
       contentRef.current = text;
-      dirtyRef.current = false;
-      setDirty(false);
-      setContent(text);
+      if (revisionRef.current === saveRevision) {
+        dirtyRef.current = false;
+        setDirty(false);
+      }
       setSaveMessage(tPreview('common.savedSize', { size: (result.size / 1024).toFixed(1) }));
     } catch (reason) {
       setSaveMessage(reason instanceof Error ? reason.message : tPreview('common.saveFailed'));
@@ -194,7 +203,7 @@ export function TextViewer({ descriptor, readText, writeBytes, host }: TextViewe
     }
   }, [saving]);
 
-  usePreviewUnsaved(host, dirty, performSave);
+  usePreviewUnsaved(host, dirty, performSave, { autoSave: true, revision });
 
   const runSave = React.useCallback(() => {
     if (host?.requestHostSave) host.requestHostSave();
@@ -244,9 +253,13 @@ export function TextViewer({ descriptor, readText, writeBytes, host }: TextViewe
         if (!update.docChanged) return;
         const next = update.state.doc.toString();
         contentRef.current = next;
-        const isDirty = next !== content;
+        const isDirty = next !== savedContentRef.current;
         dirtyRef.current = isDirty;
         setDirty(isDirty);
+        if (isDirty) {
+          revisionRef.current += 1;
+          setRevision(revisionRef.current);
+        }
       }),
     ];
 

@@ -241,8 +241,8 @@ export class DesktopEditorInstanceRegistry {
           session.listeners.forEach((listener) => listener(message));
         }
         this.evictIfNeeded();
-        return;
       }
+      return;
     }
     if (message.type.startsWith('aiChat.') && 'requestId' in message) {
       const owner = this.aiRequestOwners.get(message.requestId);

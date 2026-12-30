@@ -326,12 +326,35 @@ describe('FileHeader lifecycle', () => {
     expect(document.querySelector('.file-header-dropdown')?.textContent).toContain('Export PDF');
   });
 
+  it('disables the save button when clean, lights up when dirty, and shows saved feedback', () => {
+    const saveHandler = vi.fn();
+    const header = createHeader({}, { toolbarOnly: true });
+    header.setSaveHandler(saveHandler);
+    document.body.appendChild(header.el);
+
+    const saveBtn = header.el.querySelector<HTMLButtonElement>('[data-group="save"] .file-header-save-btn');
+    expect(saveBtn?.title).toMatch(/\(Ctrl\/⌘\+S\)$/);
+    expect(saveBtn?.disabled).toBe(true);
+    expect(saveBtn?.classList.contains('is-dirty')).toBe(false);
+
+    header.syncSaveState(true);
+    expect(saveBtn?.disabled).toBe(false);
+    expect(saveBtn?.classList.contains('is-dirty')).toBe(true);
+
+    saveBtn?.click();
+    expect(saveHandler).toHaveBeenCalledTimes(1);
+
+    header.syncSaveState(false);
+    header.showSavedFeedback();
+    expect(saveBtn?.classList.contains('is-saved')).toBe(true);
+  });
+
   it('shows every toolbar action inline in ordered groups', () => {
     const header = createHeader({}, { toolbarOnly: true });
     document.body.appendChild(header.el);
 
     const groups = Array.from(header.el.querySelectorAll<HTMLElement>(':scope > .file-header-group'));
-    expect(groups.map((group) => group.dataset.group)).toEqual(['view', 'zoom', 'navigate', 'git', 'tools', 'output', 'preferences', 'chrome']);
+    expect(groups.map((group) => group.dataset.group)).toEqual(['view', 'zoom', 'navigate', 'git', 'save', 'tools', 'output', 'preferences', 'chrome']);
     const more = header.el.querySelector<HTMLElement>(':scope > .file-header-more');
     expect(more?.hidden).toBe(true);
     expect(more?.querySelector('.file-header-dropdown')?.children).toHaveLength(0);

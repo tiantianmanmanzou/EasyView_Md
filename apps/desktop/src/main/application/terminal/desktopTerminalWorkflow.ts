@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { activeSession, getWindowContext, sendToWindow, workspaceRoot } from '../host/desktopRuntime';
 import { DesktopTerminalService, type DesktopTerminalSessionInfo, type OpenDesktopTerminalOptions } from './DesktopTerminalService';
+import { TerminalOutputCoalescer } from './terminalOutputCoalescer';
 
 export interface ExternalTerminalLaunchSpec {
   command: string;
@@ -93,17 +94,24 @@ export function resolveExternalTerminalLaunch(
   };
 }
 
+const desktopTerminalOutputCoalescers = new WeakMap<DesktopTerminalService, TerminalOutputCoalescer>();
+
 function ensureDesktopTerminalService(): DesktopTerminalService {
   const context = getWindowContext();
   if (context.desktopTerminalService) return context.desktopTerminalService;
+  const coalescer = new TerminalOutputCoalescer((sessionId, data) => {
+    sendToWindow('terminal.data', { sessionId, data });
+  });
   const service = new DesktopTerminalService({
     onData: (sessionId, data) => {
-      sendToWindow('terminal.data', { sessionId, data });
+      coalescer.push(sessionId, data);
     },
     onExit: (sessionId, exitCode, signal) => {
+      coalescer.flush(sessionId);
       sendToWindow('terminal.exit', { sessionId, exitCode, signal: signal ?? null });
     },
   });
+  desktopTerminalOutputCoalescers.set(service, coalescer);
   context.desktopTerminalService = service;
   return service;
 }
@@ -122,15 +130,27 @@ export function openDesktopTerminalSession(options: OpenDesktopTerminalOptions =
 }
 
 export function writeDesktopTerminalSession(sessionId: string, data: string): void {
-  ensureDesktopTerminalService().write(sessionId, data);
+  const service = ensureDesktopTerminalService();
+  desktopTerminalOutputCoalescers.get(service)?.notifyInput(sessionId);
+  service.write(sessionId, data);
 }
 
 export function resizeDesktopTerminalSession(sessionId: string, cols: number, rows: number): void {
   ensureDesktopTerminalService().resize(sessionId, cols, rows);
 }
 
+export function pauseDesktopTerminalSession(sessionId: string): void {
+  ensureDesktopTerminalService().pause(sessionId);
+}
+
+export function resumeDesktopTerminalSession(sessionId: string): void {
+  ensureDesktopTerminalService().resume(sessionId);
+}
+
 export function closeDesktopTerminalSession(sessionId: string): void {
-  ensureDesktopTerminalService().close(sessionId);
+  const service = ensureDesktopTerminalService();
+  desktopTerminalOutputCoalescers.get(service)?.dispose(sessionId);
+  service.close(sessionId);
 }
 
 export function openExternalTerminal(requestedCwd?: string): void {

@@ -53,9 +53,15 @@ export class SourceModeController {
   private readonly dom: EditorDomContext;
   private disposed = false;
   private sourceContainer: HTMLElement | null = null;
+  private chatInputHadFocus = false;
+  private readonly rememberChatFocus = (): void => {
+    this.chatInputHadFocus = Boolean(this.dom.document.activeElement?.closest('.ai-chat-panel .ai-chat-input'));
+  };
 
   constructor(private readonly deps: SourceModeControllerDeps) {
     this.dom = deps.dom ?? createEditorDomContext();
+    this.dom.document.addEventListener('pointerdown', this.rememberChatFocus, true);
+    this.dom.document.addEventListener('keydown', this.rememberChatFocus, true);
   }
 
   dispose(): void {
@@ -75,6 +81,8 @@ export class SourceModeController {
     this.sourceContainer = null;
     this.deps.fileHeader.getSourceBtn().classList.remove('active');
     this.deps.setSourceMode(false);
+    this.dom.document.removeEventListener('pointerdown', this.rememberChatFocus, true);
+    this.dom.document.removeEventListener('keydown', this.rememberChatFocus, true);
   }
 
   getSourcePosition(): { line: number; character: number } {
@@ -111,6 +119,7 @@ export class SourceModeController {
 
   toggleSourceMode(): void {
     if (this.disposed) return;
+    if (this.dom.document.activeElement?.closest('.ai-chat-input')) this.chatInputHadFocus = true;
     const scrollArea = this.dom.getById('editor-scroll-area');
     const editorElement = this.dom.getById('editor');
     if (!scrollArea || !editorElement) return;
@@ -178,7 +187,7 @@ export class SourceModeController {
     if (!sourceEditor) return;
     if (sourceEditor.getContent() !== rawMarkdown) sourceEditor.setContent(rawMarkdown);
     this.deps.updateTocStatus();
-    sourceEditor.focus();
+    this.focusAfterModeSwitch(() => sourceEditor.focus());
     requestAnimationFrame(() => {
       sourceEditor.view.requestMeasure();
       const scroller = sourceEditor.view.scrollDOM;
@@ -258,13 +267,25 @@ export class SourceModeController {
     });
     this.deps.toc.sourceClickHandler = null;
     this.deps.toc.exitSourceMode();
-    view.focus();
+    this.focusAfterModeSwitch(() => view.focus());
     this.deps.setSourceMode(false);
     this.deps.updateTocStatus();
     this.deps.scheduleWysiwygGhost(view);
     this.deps.setHasEditedInCurrentMode(false);
     this.deps.setModeEntryContent(markdown);
     this.deps.fileHeader.getSourceBtn().classList.remove('active');
+  }
+
+  private focusAfterModeSwitch(focusEditor: () => void): void {
+    const chatInput = this.chatInputHadFocus
+      ? this.dom.document.querySelector<HTMLElement>('.ai-chat-panel:not(.hidden) .ai-chat-input')
+      : null;
+    this.chatInputHadFocus = false;
+    if (chatInput) {
+      chatInput.focus();
+      return;
+    }
+    focusEditor();
   }
 
   private handleSourceHistory(direction: 'undo' | 'redo'): boolean {

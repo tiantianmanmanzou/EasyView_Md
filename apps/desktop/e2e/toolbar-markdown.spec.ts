@@ -118,12 +118,11 @@ test('markdown header: git (changes, stage, commit), terminal, history, export, 
     await expect(backdrop).toBeHidden();
 
     await byTitle(page, '打开内置终端').click();
-    const termModal = page.locator('.easyview-terminal-modal.visible');
-    await expect(termModal).toBeVisible();
-    await byTitle(page, '打开内置终端').click().catch(() => undefined);
-    if (await termModal.isVisible()) await page.keyboard.press('Escape');
-    if (await termModal.isVisible()) await page.locator('.easyview-terminal-modal [class*="close" i]').first().click();
-    await expect(termModal).toBeHidden();
+    const termPanel = page.locator('.desktop-terminal-panel:not(.hidden)');
+    await expect(termPanel).toBeVisible();
+    await expect(page.locator('.easyview-terminal-modal.visible')).toHaveCount(0);
+    await byTitle(page, '打开内置终端').click();
+    await expect(termPanel).toBeHidden();
     // History panel: opened by the header button, closed by the button again or the panel's close.
     const hb = header(page).locator('[title^="切换历史面板"]').first();
     const histOpen = () => page.evaluate(() => [...document.querySelectorAll('.history-panel')].some((e) => !e.classList.contains('hidden')));

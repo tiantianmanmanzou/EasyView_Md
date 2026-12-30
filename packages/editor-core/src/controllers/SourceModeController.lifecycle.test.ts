@@ -119,4 +119,25 @@ describe('SourceModeController lifecycle', () => {
     expect(isSourceMode()).toBe(false);
     expect(toc.exitSourceMode).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the AI chat input focused when source mode starts from that input', () => {
+    const scrollArea = document.createElement('div');
+    scrollArea.id = 'editor-scroll-area';
+    const editorElement = document.createElement('div');
+    editorElement.id = 'editor';
+    const panel = document.createElement('div');
+    panel.className = 'ai-chat-panel';
+    const input = document.createElement('textarea');
+    input.className = 'ai-chat-input';
+    panel.append(input);
+    document.body.append(scrollArea, editorElement, panel);
+    input.focus();
+
+    const { controller, sourceEditor } = createController();
+    controller.toggleSourceMode();
+
+    expect(document.activeElement).toBe(input);
+    expect(sourceEditor.focus).not.toHaveBeenCalled();
+    controller.dispose();
+  });
 });

@@ -92,7 +92,7 @@ export {
 import { installOverlayScrollbarReveal } from './ui/overlayScrollbarReveal';
 import { HistoryPanel } from './ui/HistoryPanel';
 import { createStickyNoteModal } from './ui/StickyNoteModal';
-import { createLazyTerminalModal, type TerminalAppearance } from './ui/lazyTerminalModal';
+import { createLazyTerminalModal, type TerminalAppearance, type TerminalModal } from './ui/lazyTerminalModal';
 import { createLazyAiChatPanel } from './ui/lazyAiChatPanel';
 export { createLazyAiChatPanel, type AiChatPanel } from './ui/lazyAiChatPanel';
 import type { EditorHostTransport, EditorSourceDocumentRequest, GitRefreshStatus, HostToEditorMessage } from '@easyview/contracts';
@@ -155,8 +155,11 @@ export interface EasyViewEditorThemeState {
 
 export interface EasyViewEditorInstance {
   executeCommand(command: EasyViewEditorCommand): void;
+  setDirty?(dirty: boolean): void;
   setOutlineVisible(visible: boolean): void;
   setAiChatVisible(visible: boolean): void;
+  /** Desktop shell-owned terminal panel. No-op when this editor owns its terminal modal. */
+  setTerminalVisible?(visible: boolean): void;
   addWorkspaceFileRefs(relativePaths: string[]): void;
   /** Current markdown body for a host-owned AI panel (Agent edits). */
   getDocumentContent(): string;
@@ -224,9 +227,11 @@ let currentOutlinePosition = outlinePosition;
 let setOutlinePositionImpl: (position: 'left' | 'right') => void = (position) => { currentOutlinePosition = position; };
 const uiStateListeners = new Set<(state: EasyViewEditorUiState) => void>();
 let executeCommandImpl: (command: EasyViewEditorCommand) => void = () => undefined;
+let setDirtyImpl: (dirty: boolean) => void = () => undefined;
 let pendingAiChatVisible = false;
 let isAiChatOpen = (): boolean => pendingAiChatVisible;
 let setAiChatVisibleImpl: (visible: boolean) => void = (visible) => { pendingAiChatVisible = visible; };
+let setTerminalVisibleImpl: (visible: boolean) => void = () => undefined;
 let addWorkspaceFileRefsImpl: (relativePaths: string[]) => void = () => undefined;
 let getDocumentContentImpl: () => string = () => currentContent;
 let getDocumentFilePathImpl: () => string = () => currentFilePath;
@@ -1332,6 +1337,7 @@ function postEdit(content: string, edits?: import('@easyview/editor-sync').TextO
     console.debug('[EasyView_Md] Suppressed pre-snapshot edit sync', { length: content.length });
     return;
   }
+  setDirtyImpl(true);
   editorSync.applyLocalContent(content, 'local', edits);
 }
 
@@ -1721,11 +1727,28 @@ function initEditor() {
   };
   console.log(`[EasyView_Md perf] create UI (FileHeader+Toolbar): ${(performance.now() - tUI).toFixed(1)}ms`);
   let stickyNote: StickyNoteFacade = createNoopStickyNote();
-  const terminalModal = createLazyTerminalModal({
-    postMessage: (msg) => host.postMessage(msg),
-    appearance: terminalAppearance,
-    onVisibilityChange: (visible) => fileHeader.syncTerminalState(visible),
-  });
+  const hostOwnsTerminal = typeof hostActions.toggleTerminal === 'function';
+  let hostTerminalVisible = false;
+  const terminalModal: TerminalModal = hostOwnsTerminal
+    ? {
+      toggle: () => { hostActions.toggleTerminal?.(); },
+      open: () => { if (!hostTerminalVisible) hostActions.toggleTerminal?.(); },
+      close: () => { if (hostTerminalVisible) hostActions.toggleTerminal?.(); },
+      isOpen: () => hostTerminalVisible,
+      updateAppearance: () => undefined,
+      handleMessage: () => false,
+      destroy: () => undefined,
+    }
+    : createLazyTerminalModal({
+      postMessage: (msg) => host.postMessage(msg),
+      appearance: terminalAppearance,
+      onVisibilityChange: (visible) => fileHeader.syncTerminalState(visible),
+    });
+  setTerminalVisibleImpl = (visible) => {
+    if (!hostOwnsTerminal) return;
+    hostTerminalVisible = visible;
+    fileHeader.syncTerminalState(visible);
+  };
 
   const runNativeWysiwygTab = (pmView: EditorView, backwards = false): boolean => {
     if (goToNextCell(backwards ? -1 : 1)(pmView.state, pmView.dispatch)) {
@@ -1752,6 +1775,8 @@ function initEditor() {
       },
       'Mod-s': () => {
         editor.flushSync();
+        fileHeader.syncSaveState(false);
+        fileHeader.showSavedFeedback();
         host.postMessage({ type: 'save' });
         return true;
       },
@@ -2428,6 +2453,14 @@ function initEditor() {
   // 5. Wire file header handlers
   fileHeader.setScrollTopHandler(() => layoutController.scrollTop());
   fileHeader.setScrollBottomHandler(() => layoutController.scrollBottom());
+
+  setDirtyImpl = (dirty) => fileHeader.syncSaveState(dirty);
+  fileHeader.setSaveHandler(() => {
+    editor.flushSync();
+    fileHeader.syncSaveState(false);
+    fileHeader.showSavedFeedback();
+    host.postMessage({ type: 'save' });
+  });
 
   fileHeader.setStageHandler(() => {
     editor.flushSync();
@@ -3133,6 +3166,7 @@ function initEditor() {
 
   return {
     executeCommand: (command: EasyViewEditorCommand) => executeCommandImpl(command),
+    setDirty: (dirty: boolean) => setDirtyImpl(dirty),
     setOutlineVisible: (visible: boolean) => setOutlineVisibleImpl(visible),
     setAiChatVisible: (visible: boolean) => setAiChatVisibleImpl(visible),
     addWorkspaceFileRefs: (relativePaths: string[]) => addWorkspaceFileRefsImpl(relativePaths),
@@ -3241,8 +3275,10 @@ function initEditor() {
 
   return {
     executeCommand: (command: EasyViewEditorCommand) => executeCommandImpl(command),
+    setDirty: (dirty: boolean) => setDirtyImpl(dirty),
     setOutlineVisible: (visible: boolean) => setOutlineVisibleImpl(visible),
     setAiChatVisible: (visible: boolean) => setAiChatVisibleImpl(visible),
+    setTerminalVisible: (visible: boolean) => setTerminalVisibleImpl(visible),
     addWorkspaceFileRefs: (relativePaths: string[]) => addWorkspaceFileRefsImpl(relativePaths),
     getDocumentContent: () => getDocumentContentImpl(),
     getDocumentFilePath: () => getDocumentFilePathImpl(),

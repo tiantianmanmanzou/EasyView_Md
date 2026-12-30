@@ -37,8 +37,8 @@ interface BlockChange {
   size: number;
   kind: ChangeKind;
   startLine?: number;
-  showOverview?: boolean;
-  overviewRatios?: number[];
+  /** Overview-track [start, end] ratios in [0, 1], one per changed source range. */
+  overviewSpans?: Array<[start: number, end: number]>;
 }
 
 export interface GitLineRange {
@@ -237,20 +237,12 @@ function intersects(a: { startLine: number; endLine: number }, b: { startLine: n
   return a.startLine <= b.endLine && b.startLine <= a.endLine;
 }
 
-function isPreciseOverviewRange(range: GitLineRange, totalLines: number): boolean {
-  const safeTotalLines = Math.max(1, totalLines);
-  const changedLines = Math.max(1, range.endLine - range.startLine + 1);
-
-  // Untracked files and fallback Git diffs can report the whole document as changed.
-  // Rendering that on the right overview rail collapses into a permanent bright top marker.
-  if (range.startLine <= 1 && range.endLine >= safeTotalLines) return false;
-  if (changedLines / safeTotalLines >= 0.8) return false;
-
-  return true;
-}
-
-function getOverviewRatio(range: GitLineRange, totalLines: number): number {
-  return (Math.max(1, range.startLine) - 1) / Math.max(1, totalLines - 1);
+/** Maps a changed source range onto the overview track; whole-document ranges span the full track. */
+function getOverviewSpan(range: GitLineRange, totalLines: number): [number, number] {
+  const denominator = Math.max(1, totalLines - 1);
+  const start = (Math.max(1, range.startLine) - 1) / denominator;
+  const end = (Math.min(Math.max(1, totalLines), range.endLine) - 1) / denominator;
+  return [start, Math.max(start, end)];
 }
 
 export function computeGitBlockChanges(
@@ -275,14 +267,14 @@ export function computeGitBlockChanges(
     let hasMatch = false;
     let allAdded = true;
     let firstChangedLine: number | undefined;
-    const overviewRanges: GitLineRange[] = [];
+    const overviewSpans: Array<[number, number]> = [];
     while (probe < normalizedRanges.length && normalizedRanges[probe].startLine <= block.endLine) {
       const range = normalizedRanges[probe];
       if (intersects(block, range)) {
         hasMatch = true;
         firstChangedLine ??= Math.max(block.startLine, Math.min(block.endLine, range.startLine));
         allAdded = allAdded && range.kind === 'added';
-        if (isPreciseOverviewRange(range, index.totalLines)) overviewRanges.push(range);
+        overviewSpans.push(getOverviewSpan(range, index.totalLines));
       }
       probe += 1;
     }
@@ -292,8 +284,7 @@ export function computeGitBlockChanges(
       size: block.size,
       kind: allAdded ? 'added' : 'modified',
       startLine: firstChangedLine,
-      showOverview: overviewRanges.length > 0,
-      overviewRatios: overviewRanges.map((range) => getOverviewRatio(range, index.totalLines)),
+      overviewSpans,
     });
   }
 
@@ -308,29 +299,27 @@ let toastEl: HTMLElement | null = null;
 let toastRequested = false;
 let fadeTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let debounceTimeoutId: ReturnType<typeof setTimeout> | null = null;
-let scrollMarkerOverlay: HTMLElement | null = null;
-let leftMarkerOverlay: HTMLElement | null = null;
-let scrollMarkerChanges: BlockChange[] = [];
-let scrollMarkerView: EditorView | null = null;
-let scrollMarkerBound = false;
-let scrollMarkerLayoutObserver: ResizeObserver | null = null;
-let scrollMarkerFrame = 0;
+const scrollMarkerLayers = new Set<ScrollMarkerLayer>();
+let scrollMarkerWindowBound = false;
 
-function clearScrollMarkers() {
-  if (scrollMarkerFrame) {
-    cancelAnimationFrame(scrollMarkerFrame);
-    scrollMarkerFrame = 0;
-  }
-  if (scrollMarkerOverlay) {
-    scrollMarkerOverlay.remove();
-    scrollMarkerOverlay = null;
-  }
-  if (leftMarkerOverlay) {
-    leftMarkerOverlay.remove();
-    leftMarkerOverlay = null;
-  }
-  scrollMarkerChanges = [];
-  scrollMarkerView = null;
+/** Change markers for one editor view. Each split pane / tab owns its own overlays and listeners. */
+interface ScrollMarkerLayer {
+  render(changes: BlockChange[]): void;
+  schedule(): void;
+  dispose(): void;
+}
+
+function scheduleAllScrollMarkerLayouts(): void {
+  for (const layer of scrollMarkerLayers) layer.schedule();
+}
+
+function bindWindowScrollMarkerListeners(): void {
+  if (scrollMarkerWindowBound) return;
+  scrollMarkerWindowBound = true;
+  window.addEventListener('resize', scheduleAllScrollMarkerLayouts);
+  window.addEventListener('easyview-toc-layout-change', scheduleAllScrollMarkerLayouts);
+  window.addEventListener('easyview-table-wrap-layout-change', scheduleAllScrollMarkerLayouts);
+  window.addEventListener('easyview-editor-layout-change', scheduleAllScrollMarkerLayouts);
 }
 
 function measureVisibleScrollChanges(
@@ -352,7 +341,6 @@ function measureVisibleScrollChanges(
   };
 
   // Binary search the first change whose bottom reaches the viewport top.
-  // Overview markers use `overviewRatios`, so offscreen changes need no DOM layout reads.
   let lo = 0;
   let hi = changes.length - 1;
   let firstVisible = changes.length;
@@ -386,150 +374,132 @@ function measureVisibleScrollChanges(
   return measured;
 }
 
-function layoutScrollMarkers() {
-  try {
-    if (!scrollMarkerOverlay || !leftMarkerOverlay || !scrollMarkerView || !scrollMarkerChanges.length) return;
-    const proseMirror = scrollMarkerView.dom as HTMLElement;
-    const scrollArea = proseMirror.closest('#editor-scroll-area') as HTMLElement | null;
-    if (!scrollArea || scrollArea.closest('[hidden]')) return;
+function createScrollMarkerLayer(view: EditorView): ScrollMarkerLayer {
+  bindWindowScrollMarkerListeners();
+  const proseMirror = view.dom as HTMLElement;
+  const scrollArea = proseMirror.closest<HTMLElement>('#editor-scroll-area');
+  const overviewOverlay = document.createElement('div');
+  overviewOverlay.className = 'ai-scroll-markers';
+  const leftOverlay = document.createElement('div');
+  leftOverlay.className = 'ai-left-markers';
+  let changes: BlockChange[] = [];
+  let frame = 0;
+  let mounted = false;
 
-    const rect = scrollArea.getBoundingClientRect();
-    // Use the editor content edge as the rail anchor. The first child is not
-    // stable for wide tables: its text may begin at an internal column, which
-    // incorrectly places the version marker through the table body in full
-    // width mode.
-    const leftRailX = Math.round(Math.max(rect.left, proseMirror.getBoundingClientRect().left - 6));
-    const viewportHeight = Math.max(1, rect.height);
-    const renderedOverviewTops = new Set<number>();
-    const measured = measureVisibleScrollChanges(scrollMarkerChanges, scrollMarkerView, rect.top, rect.bottom);
-    const overviewMarkers = document.createDocumentFragment();
-    const leftMarkers = document.createDocumentFragment();
-    let lazyScrollTop: number | null = null;
-    let lazyScrollHeight: number | null = null;
-    let lazyDocSize: number | null = null;
-    const measuredByChange = new Map<BlockChange, DOMRect>();
+  const mount = () => {
+    if (mounted) return;
+    document.body.append(overviewOverlay, leftOverlay);
+    mounted = true;
+  };
+  const unmount = () => {
+    overviewOverlay.remove();
+    leftOverlay.remove();
+    mounted = false;
+  };
 
-    for (const { change, domRect } of measured) {
-      measuredByChange.set(change, domRect);
-      const visibleTop = Math.max(0, domRect.top - rect.top);
-      const visibleBottom = Math.min(viewportHeight, domRect.bottom - rect.top);
-      if (visibleBottom > 0 && visibleTop < viewportHeight && visibleBottom > visibleTop) {
-        const leftMarker = document.createElement('div');
-        leftMarker.className = `ai-left-marker ${change.kind === 'added' ? 'added' : 'modified'}`;
-        leftMarker.style.top = `${visibleTop}px`;
-        leftMarker.style.height = `${Math.max(6, visibleBottom - visibleTop)}px`;
-        leftMarkers.appendChild(leftMarker);
-      }
+  const layout = () => {
+    frame = 0;
+    // A hidden tab (or a pane without changes) must not leave its markers on screen.
+    if (!scrollArea || !changes.length || scrollArea.closest('[hidden]')) {
+      unmount();
+      return;
     }
-
-    for (const change of scrollMarkerChanges) {
-      if (change.showOverview === false) continue;
-      let ratios = change.overviewRatios;
-      if (!ratios) {
-        const domRect = measuredByChange.get(change) ?? (
-          scrollMarkerChanges.length <= 150
-            ? (scrollMarkerView.nodeDOM(change.pos) as HTMLElement | null)?.getBoundingClientRect?.() ?? null
-            : null
-        );
-        if (domRect) {
-          lazyScrollTop ??= scrollArea.scrollTop;
-          lazyScrollHeight ??= Math.max(1, scrollArea.scrollHeight);
-          const documentTop = domRect.top - rect.top + lazyScrollTop;
-          ratios = [documentTop / lazyScrollHeight];
-        } else {
-          lazyDocSize ??= Math.max(1, scrollMarkerView.state.doc.content.size);
-          ratios = [change.pos / lazyDocSize];
+    try {
+      const rect = scrollArea.getBoundingClientRect();
+      // Anchor the left rail to the editor content edge. The first child is not
+      // stable for wide tables, so it cannot be used as the rail anchor.
+      const leftRailX = Math.round(Math.max(rect.left, proseMirror.getBoundingClientRect().left - 6));
+      const viewportHeight = Math.max(1, rect.height);
+      const measured = measureVisibleScrollChanges(changes, view, rect.top, rect.bottom);
+      const leftMarkers = document.createDocumentFragment();
+      for (const { change, domRect } of measured) {
+        const visibleTop = Math.max(0, domRect.top - rect.top);
+        const visibleBottom = Math.min(viewportHeight, domRect.bottom - rect.top);
+        if (visibleBottom > 0 && visibleTop < viewportHeight && visibleBottom > visibleTop) {
+          const leftMarker = document.createElement('div');
+          leftMarker.className = `ai-left-marker ${change.kind === 'added' ? 'added' : 'modified'}`;
+          leftMarker.style.top = `${visibleTop}px`;
+          leftMarker.style.height = `${Math.max(6, visibleBottom - visibleTop)}px`;
+          leftMarkers.appendChild(leftMarker);
         }
       }
-      for (const sourceRatio of ratios) {
-        const markerTop = Math.max(
-          1,
-          Math.min(viewportHeight - 5, Math.round(sourceRatio * viewportHeight))
-        );
 
-        if (!renderedOverviewTops.has(markerTop)) {
-          renderedOverviewTops.add(markerTop);
+      // Each changed source range becomes a track segment, so whole-document
+      // changes render as a full-height band instead of disappearing.
+      const overviewMarkers = document.createDocumentFragment();
+      const renderedSegments = new Set<string>();
+      for (const change of changes) {
+        for (const [startRatio, endRatio] of change.overviewSpans ?? []) {
+          const top = Math.max(1, Math.min(viewportHeight - 5, Math.round(startRatio * viewportHeight)));
+          const height = Math.max(5, Math.min(Math.round((endRatio - startRatio) * viewportHeight), viewportHeight - top));
+          const key = `${top}:${height}`;
+          if (renderedSegments.has(key)) continue;
+          renderedSegments.add(key);
           const marker = document.createElement('div');
           marker.className = `ai-scroll-marker ${change.kind === 'added' ? 'added' : 'modified'}`;
-          marker.style.top = `${markerTop}px`;
+          marker.style.top = `${top}px`;
+          marker.style.height = `${height}px`;
           overviewMarkers.appendChild(marker);
         }
       }
-    }
 
-    scrollMarkerOverlay.style.left = `${rect.right - 10}px`;
-    scrollMarkerOverlay.style.top = `${rect.top}px`;
-    scrollMarkerOverlay.style.height = `${rect.height}px`;
-    scrollMarkerOverlay.replaceChildren(overviewMarkers);
-    leftMarkerOverlay.style.left = `${leftRailX}px`;
-    leftMarkerOverlay.style.top = `${rect.top}px`;
-    leftMarkerOverlay.style.height = `${rect.height}px`;
-    leftMarkerOverlay.replaceChildren(leftMarkers);
-  } catch {
-    // Marker rendering should never interrupt editor updates.
+      mount();
+      overviewOverlay.style.left = `${rect.right - 10}px`;
+      overviewOverlay.style.top = `${rect.top}px`;
+      overviewOverlay.style.height = `${rect.height}px`;
+      overviewOverlay.replaceChildren(overviewMarkers);
+      leftOverlay.style.left = `${leftRailX}px`;
+      leftOverlay.style.top = `${rect.top}px`;
+      leftOverlay.style.height = `${rect.height}px`;
+      leftOverlay.replaceChildren(leftMarkers);
+    } catch {
+      // Marker rendering should never interrupt editor updates.
+    }
+  };
+
+  const schedule = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(layout);
+  };
+
+  const render = (next: BlockChange[]) => {
+    changes = [...next].sort((a, b) => a.pos - b.pos);
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+    layout();
+  };
+
+  scrollArea?.addEventListener('scroll', schedule, { passive: true });
+  let resizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(schedule);
+    const observed = [scrollArea, scrollArea?.parentElement, document.querySelector('.toc-sidebar'), document.querySelector('.history-panel')];
+    for (const target of observed) {
+      if (target instanceof HTMLElement) resizeObserver.observe(target);
+    }
   }
+
+  const layer: ScrollMarkerLayer = {
+    render,
+    schedule,
+    dispose() {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      scrollArea?.removeEventListener('scroll', schedule);
+      resizeObserver?.disconnect();
+      scrollMarkerLayers.delete(layer);
+      unmount();
+      changes = [];
+    },
+  };
+  scrollMarkerLayers.add(layer);
+  return layer;
 }
 
 export function refreshAiChangeMarkers(): void {
-  if (!scrollMarkerChanges.length) return;
-  scheduleScrollMarkerLayout();
-}
-
-function scheduleScrollMarkerLayout(): void {
-  if (scrollMarkerFrame || !scrollMarkerChanges.length || !scrollMarkerView) return;
-  const scrollArea = (scrollMarkerView.dom as HTMLElement).closest('#editor-scroll-area');
-  if (!scrollArea || scrollArea.closest('[hidden]')) return;
-  scrollMarkerFrame = requestAnimationFrame(() => {
-    scrollMarkerFrame = 0;
-    layoutScrollMarkers();
-  });
-}
-
-function bindScrollMarkerLayoutListeners(): void {
-  if (scrollMarkerBound) return;
-  scrollMarkerBound = true;
-
-  window.addEventListener('resize', scheduleScrollMarkerLayout);
-  window.addEventListener('easyview-toc-layout-change', scheduleScrollMarkerLayout);
-  window.addEventListener('easyview-table-wrap-layout-change', scheduleScrollMarkerLayout);
-  window.addEventListener('easyview-editor-layout-change', scheduleScrollMarkerLayout);
-  document.getElementById('editor-scroll-area')?.addEventListener('scroll', scheduleScrollMarkerLayout, { passive: true });
-
-  if (typeof ResizeObserver === 'undefined') return;
-
-  scrollMarkerLayoutObserver = new ResizeObserver(scheduleScrollMarkerLayout);
-  const scrollArea = document.getElementById('editor-scroll-area');
-  const editorBody = document.getElementById('editor-body');
-  const tocSidebar = document.querySelector('.toc-sidebar');
-  const historyPanel = document.querySelector('.history-panel');
-  if (scrollArea) scrollMarkerLayoutObserver.observe(scrollArea);
-  if (editorBody) scrollMarkerLayoutObserver.observe(editorBody);
-  if (tocSidebar instanceof HTMLElement) scrollMarkerLayoutObserver.observe(tocSidebar);
-  if (historyPanel instanceof HTMLElement) scrollMarkerLayoutObserver.observe(historyPanel);
-}
-
-function renderScrollMarkers(changes: BlockChange[], view: EditorView) {
-  if (!changes.length) {
-    clearScrollMarkers();
-    return;
-  }
-
-  scrollMarkerChanges = [...changes].sort((a, b) => a.pos - b.pos);
-  scrollMarkerView = view;
-
-  if (!scrollMarkerOverlay) {
-    scrollMarkerOverlay = document.createElement('div');
-    scrollMarkerOverlay.className = 'ai-scroll-markers';
-    document.body.appendChild(scrollMarkerOverlay);
-  }
-  if (!leftMarkerOverlay) {
-    leftMarkerOverlay = document.createElement('div');
-    leftMarkerOverlay.className = 'ai-left-markers';
-    document.body.appendChild(leftMarkerOverlay);
-  }
-
-  layoutScrollMarkers();
-  bindScrollMarkerLayoutListeners();
+  scheduleAllScrollMarkerLayouts();
 }
 
 function getIndicator(): HTMLElement {
@@ -931,12 +901,13 @@ function createAiChangesPlugin(shouldShowJumpToast: () => boolean, revealChange:
 
     view(view) {
       activeView = view;
+      const scrollMarkers = createScrollMarkerLayer(view);
       return {
         update(view, previousState) {
           const state = pluginKey.getState(view.state);
           const previous = pluginKey.getState(previousState);
           if (state && (state.changes !== previous?.changes || state.gitChanges !== previous?.gitChanges || view.state.doc !== previousState.doc)) {
-            renderScrollMarkers(state.gitChanges, view);
+            scrollMarkers.render(state.gitChanges);
           }
           if (state && state.gitChanges !== previous?.gitChanges
             && toastRequested && shouldShowJumpToast()) {
@@ -957,7 +928,7 @@ function createAiChangesPlugin(shouldShowJumpToast: () => boolean, revealChange:
             toastEl = null;
           }
           toastRequested = false;
-          clearScrollMarkers();
+          scrollMarkers.dispose();
         },
       };
     },

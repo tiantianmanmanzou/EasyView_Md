@@ -1059,7 +1059,7 @@ export class TableView extends ProsemirrorTableView {
       overlay.className = 'easyview-sticky-table-header';
       overlay.contentEditable = 'false';
       overlay.setAttribute('aria-hidden', 'true');
-      document.body.appendChild(overlay);
+      this.resolveStickyHeaderHost(this.editorScrollArea).appendChild(overlay);
       this.stickyHeaderOverlay = overlay;
       this.stickyHeaderObserver = new MutationObserver(() => this.scheduleStickyHeaderLayout(true));
       this.stickyHeaderObserver.observe(this.table, { childList: true, subtree: true, characterData: true });
@@ -1211,11 +1211,22 @@ export class TableView extends ProsemirrorTableView {
     });
   }
 
+  private resolveStickyHeaderHost(scrollArea: HTMLElement | null): HTMLElement {
+    return this.dom.closest<HTMLElement>('#editor') ?? scrollArea?.parentElement ?? document.body;
+  }
+
   private layoutStickyHeader(): void {
     const overlay = this.stickyHeaderOverlay;
     const scrollArea = this.bindEditorScrollArea();
     const firstRow = this.getDirectRows()[0];
     if (!overlay || !scrollArea || !firstRow) return;
+
+    // Keep the overlay inside the owning editor container so hiding a background tab
+    // session, switching files, or entering source mode hides it automatically.
+    const host = this.resolveStickyHeaderHost(scrollArea);
+    if (overlay.parentElement !== host) {
+      host.appendChild(overlay);
+    }
 
     const scrollRect = scrollArea.getBoundingClientRect();
     const tableRect = this.table.getBoundingClientRect();
@@ -1227,10 +1238,22 @@ export class TableView extends ProsemirrorTableView {
     }
 
     overlay.style.display = 'block';
-    overlay.style.left = `${tableRect.left}px`;
-    overlay.style.top = `${scrollRect.top}px`;
     overlay.style.width = `${tableRect.width}px`;
     overlay.style.height = `${rowRect.height}px`;
+    overlay.style.left = `${tableRect.left}px`;
+    overlay.style.top = `${scrollRect.top}px`;
+    // When hosted inside a container with CSS containment (e.g. .desktop-editor-session
+    // uses `contain: strict`), `position: fixed` is positioned relative to that containing
+    // block rather than the viewport. Compensate for any containing-block offset.
+    const actualRect = overlay.getBoundingClientRect();
+    if (actualRect.width > 0 || actualRect.height > 0) {
+      const offsetX = actualRect.left - tableRect.left;
+      const offsetY = actualRect.top - scrollRect.top;
+      if (Math.abs(offsetX) > 0.5 || Math.abs(offsetY) > 0.5) {
+        overlay.style.left = `${tableRect.left - offsetX}px`;
+        overlay.style.top = `${scrollRect.top - offsetY}px`;
+      }
+    }
     const clipLeft = Math.max(0, scrollRect.left - tableRect.left);
     const clipRight = Math.max(0, tableRect.right - scrollRect.right);
     // clip-path trims the overlay to the editor viewport; keep overflow visible so

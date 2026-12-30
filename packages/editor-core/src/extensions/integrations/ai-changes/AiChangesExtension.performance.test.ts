@@ -46,7 +46,7 @@ describe('AiChangesExtension derived Git state', () => {
     const changes = computeGitBlockChanges([8, 13, 15].map((line) => ({ startLine: line, endLine: line, kind: 'modified' })), doc, markdown);
     expect(changes.map((change) => doc.nodeAt(change.pos)?.type.name)).toEqual(['code_block', 'table', 'paragraph']);
     expect(changes.map((change) => change.startLine)).toEqual([8, 13, 15]);
-    expect(changes.map((change) => change.overviewRatios)).toEqual([[7 / 14], [12 / 14], [1]]);
+    expect(changes.map((change) => change.overviewSpans)).toEqual([[[7 / 14, 7 / 14]], [[12 / 14, 12 / 14]], [[1, 1]]]);
   });
 
   it('preserves multiple overview locations within one code block', () => {
@@ -54,7 +54,15 @@ describe('AiChangesExtension derived Git state', () => {
     const doc = parseMarkdown(markdown, createParser())!;
     const changes = computeGitBlockChanges([4, 6].map((line) => ({ startLine: line, endLine: line, kind: 'modified' })), doc, markdown);
     expect(changes).toHaveLength(1);
-    expect(changes[0].overviewRatios).toEqual([3 / 8, 5 / 8]);
+    expect(changes[0].overviewSpans).toEqual([[3 / 8, 3 / 8], [5 / 8, 5 / 8]]);
+  });
+
+  it('keeps a whole-document change visible as a full-height overview span', () => {
+    const markdown = 'Line one\n\nLine two\n\nLine three';
+    const doc = parseMarkdown(markdown, createParser())!;
+    const changes = computeGitBlockChanges([{ startLine: 1, endLine: 5, kind: 'added' }], doc, markdown);
+    expect(changes.length).toBeGreaterThan(0);
+    for (const change of changes) expect(change.overviewSpans).toEqual([[0, 1]]);
   });
 
   it('keeps frontmatter and HTML table source ranges aligned with parsed blocks', () => {

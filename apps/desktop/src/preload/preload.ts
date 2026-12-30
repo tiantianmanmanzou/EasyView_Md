@@ -125,6 +125,7 @@ const api: EasyViewDesktopApi = {
       assertString(text, 'text');
       return ipcRenderer.invoke('clipboard.writeText', text) as Promise<OperationResult<boolean>>;
     },
+    hasImage: () => ipcRenderer.invoke('clipboard.hasImage') as Promise<OperationResult<boolean>>,
   },
   app: {
     getTheme: () => ipcRenderer.invoke('app.getTheme') as Promise<OperationResult<DesktopThemeMode>>,
@@ -405,6 +406,10 @@ const api: EasyViewDesktopApi = {
     setDirty: (relativePath: string, dirty: boolean) => {
       assertRelativePath(relativePath);
       return ipcRenderer.invoke('preview.setDirty', { relativePath, dirty: !!dirty });
+    },
+    notifyEdit: (relativePath: string) => {
+      assertRelativePath(relativePath);
+      return ipcRenderer.invoke('preview.notifyEdit', { relativePath });
     },
     confirmUnsaved: async (fileName: string) => {
       assertString(fileName, 'fileName');
@@ -693,6 +698,14 @@ const api: EasyViewDesktopApi = {
       assertString(sessionId, 'sessionId');
       if (!Number.isInteger(cols) || cols < 1 || !Number.isInteger(rows) || rows < 1) return;
       ipcRenderer.send('terminal.resize', { sessionId, cols, rows });
+    },
+    pause: (sessionId: string) => {
+      assertString(sessionId, 'sessionId');
+      ipcRenderer.send('terminal.pause', { sessionId });
+    },
+    resume: (sessionId: string) => {
+      assertString(sessionId, 'sessionId');
+      ipcRenderer.send('terminal.resume', { sessionId });
     },
     close: (sessionId: string) => {
       assertString(sessionId, 'sessionId');

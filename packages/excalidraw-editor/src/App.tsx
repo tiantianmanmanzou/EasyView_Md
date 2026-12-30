@@ -1,5 +1,5 @@
 // i18n-ignore-file — toolbar chrome labels stay in product Chinese until editor i18n lands.
-import { useEffect, useState, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
 import {
   CaptureUpdateAction,
   Excalidraw,
@@ -508,7 +508,7 @@ export default function App(props: {
     persistPropsPanelPref(true);
   };
 
-  const collapseLeftToolbar = () => setLeftToolbarExpanded(false);
+  const collapseLeftToolbar = useCallback(() => setLeftToolbarExpanded(false), []);
   const expandLeftToolbar = () => setLeftToolbarExpanded(true);
 
   const toggleLeftToolbar = () => {
@@ -690,6 +690,18 @@ export default function App(props: {
       : {}),
   };
 
+  const renderToolbarControls = useCallback(
+    () => (
+      <>
+        {props.toolbarExtra}
+        {toolbarExpanded ? (
+          <LeftToolbarCollapseButton onCollapse={collapseLeftToolbar} />
+        ) : null}
+      </>
+    ),
+    [props.toolbarExtra, toolbarExpanded, collapseLeftToolbar],
+  );
+
   return (
     <div
       ref={wrapperRef}
@@ -706,14 +718,7 @@ export default function App(props: {
       <Excalidraw
         excalidrawAPI={(api) => setExcalidrawAPI(api)}
         customTools={CUSTOM_TOOLS}
-        renderToolbarControls={() => (
-          <>
-            {props.toolbarExtra}
-            {toolbarExpanded ? (
-              <LeftToolbarCollapseButton onCollapse={collapseLeftToolbar} />
-            ) : null}
-          </>
-        )}
+        renderToolbarControls={renderToolbarControls}
         renderSidePanelFooter={() =>
           propsPanelExpanded ? (
             <div className="props-panel-footer">

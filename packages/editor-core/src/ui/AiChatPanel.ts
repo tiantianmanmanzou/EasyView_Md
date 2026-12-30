@@ -46,6 +46,7 @@ import {
   replaceActiveMention,
   type ActiveMentionQuery,
 } from './aiChatMentions';
+import { aiChatClipboardImages, isAiChatPasteShortcut, isApplePlatform, readAiChatClipboardData } from './aiChatClipboard';
 
 const PANEL_WIDTH_STORAGE_KEY = 'easyview-ai-chat-width';
 const COMPOSER_HEIGHT_STORAGE_KEY = 'easyview-ai-chat-composer-height';
@@ -2869,28 +2870,57 @@ export function createAiChatPanel(deps: AiChatPanelDeps): AiChatPanel {
   inputEl.addEventListener('blur', () => inputWrapEl.classList.remove('is-selecting'));
   document.addEventListener('selectionchange', syncInputSelectingState);
 
+  const applyChatPaste = (data: DataTransfer | null): boolean => {
+    const pasted = aiChatClipboardImages(data);
+    if (pasted.files.length === 0 && !pasted.embedded) return false;
+    if (pasted.files.length > 0) {
+      if (!aiChatImagesWithinBudget([...pendingAttachments.map(aiChatAttachmentBytes), ...pasted.files.map(file => file.size)])) {
+        messages.push({ id: createRequestId(), role: 'assistant', content: '', error: tAiChat('attachment.tooLarge'), badge: 'error' });
+        renderMessages();
+        return true;
+      }
+      for (const file of pasted.files) {
+        const reader = new FileReader();
+        reader.addEventListener('load', () => {
+          if (disposed) return;
+          addAttachment({ source: 'upload', name: file.name || 'image.png', url: String(reader.result) });
+        });
+        reader.readAsDataURL(file);
+      }
+      return true;
+    }
+    void pasted.embedded!.then((image) => {
+      if (disposed) return;
+      addAttachment({ source: 'upload', name: image.name || 'image.png', url: image.dataUrl });
+    }).catch(() => undefined);
+    return true;
+  };
+
+  const insertChatPasteText = (text: string): void => {
+    if (!text) return;
+    const start = inputEl.selectionStart ?? inputEl.value.length;
+    const end = inputEl.selectionEnd ?? start;
+    inputEl.setRangeText(text, start, end, 'end');
+    inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
   inputEl.addEventListener('paste', (event) => {
-    const files = event.clipboardData?.files;
-    if (!files || files.length === 0) return;
-    const images = Array.from(files).filter(file => file.type.startsWith('image/'));
-    if (!aiChatImagesWithinBudget([...pendingAttachments.map(aiChatAttachmentBytes), ...images.map(file => file.size)])) {
-      event.preventDefault();
-      messages.push({ id: createRequestId(), role: 'assistant', content: '', error: tAiChat('attachment.tooLarge'), badge: 'error' });
-      renderMessages(); return;
-    }
-    let handled = false;
-    for (const file of images) {
-      if (!file.type.startsWith('image/')) continue;
-      event.preventDefault();
-      handled = true;
-      const reader = new FileReader();
-      reader.addEventListener('load', () => {
-        if (disposed) return;
-        addAttachment({ source: 'upload', name: file.name, url: String(reader.result) });
-      });
-      reader.readAsDataURL(file);
-    }
-    if (handled) event.stopPropagation();
+    if (!applyChatPaste(event.clipboardData)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+
+  // macOS does not turn Ctrl+V into a paste event. Cmd+V already does, so only
+  // the Control chord is filled in, and only on Apple platforms.
+  inputEl.addEventListener('keydown', (event) => {
+    if (!isApplePlatform() || !event.ctrlKey || event.metaKey || !isAiChatPasteShortcut(event) || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void readAiChatClipboardData().then((data) => {
+      if (disposed) return;
+      if (applyChatPaste(data)) return;
+      insertChatPasteText(data.getData('text/plain'));
+    }).catch(() => undefined);
   });
 
   // ------------------------------------------------------------- actions

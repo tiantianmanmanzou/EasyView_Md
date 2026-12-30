@@ -257,7 +257,41 @@ export class FilePreviewProvider implements vscode.CustomEditorProvider<FilePrev
     };
     render();
 
+    let autoSaveTimer: NodeJS.Timeout | undefined;
+    const readAutoSaveConfig = (): { mode: string; delayMs: number } => {
+      const filesConfig = vscode.workspace.getConfiguration('files', document.uri);
+      const mode = filesConfig.get<string>('autoSave', 'afterDelay');
+      const rawDelay = filesConfig.get<number>('autoSaveDelay', 1000);
+      const delayMs = typeof rawDelay === 'number' && Number.isFinite(rawDelay) ? Math.max(100, rawDelay) : 1000;
+      return { mode, delayMs };
+    };
+    const cancelAutoSave = () => {
+      if (autoSaveTimer) {
+        clearTimeout(autoSaveTimer);
+        autoSaveTimer = undefined;
+      }
+    };
+    const flushAutoSave = () => {
+      cancelAutoSave();
+      if (!document.isDirty()) return;
+      void Promise.resolve(vscode.workspace.save(document.uri)).catch(() => undefined);
+    };
+    const scheduleAutoSave = () => {
+      const { mode, delayMs } = readAutoSaveConfig();
+      if (mode !== 'afterDelay') return;
+      cancelAutoSave();
+      autoSaveTimer = setTimeout(() => {
+        autoSaveTimer = undefined;
+        if (!document.isDirty()) return;
+        void Promise.resolve(vscode.workspace.save(document.uri)).catch(() => undefined);
+      }, delayMs);
+    };
+
     const viewStateSub = webviewPanel.onDidChangeViewState(() => {
+      if (!webviewPanel.active && document.isDirty()) {
+        const { mode } = readAutoSaveConfig();
+        if (mode === 'afterDelay' || mode === 'onFocusChange') flushAutoSave();
+      }
       if (KEEP_ALIVE_ROUTES.has(route.route)) return;
       if (!webviewPanel.visible && !released) {
         released = true;
@@ -265,6 +299,13 @@ export class FilePreviewProvider implements vscode.CustomEditorProvider<FilePrev
       } else if (webviewPanel.visible && released) {
         released = false;
         render();
+      }
+    });
+    const windowStateSub = vscode.window.onDidChangeWindowState((state) => {
+      if (state.focused || !document.isDirty()) return;
+      const { mode } = readAutoSaveConfig();
+      if (mode === 'afterDelay' || mode === 'onFocusChange' || mode === 'onWindowChange') {
+        flushAutoSave();
       }
     });
 
@@ -354,6 +395,12 @@ export class FilePreviewProvider implements vscode.CustomEditorProvider<FilePrev
       if (!message || typeof message !== 'object') return;
       if (message.type === 'setDirty' && typeof message.dirty === 'boolean') {
         document.notifyDirty(message.dirty);
+        if (!message.dirty) cancelAutoSave();
+        return;
+      }
+      if (message.type === 'previewEdit') {
+        document.notifyDirty(true);
+        scheduleAutoSave();
         return;
       }
       if (message.type === 'requestSave') {
@@ -446,11 +493,13 @@ export class FilePreviewProvider implements vscode.CustomEditorProvider<FilePrev
 
     webviewPanel.onDidDispose(() => {
       document.setReloader(undefined);
+      cancelAutoSave();
       if (externalChangeTimer) clearTimeout(externalChangeTimer);
       htmlServer?.dispose();
       themePanelSub.dispose();
       messageSub.dispose();
       viewStateSub.dispose();
+      windowStateSub.dispose();
       fileChangeSub.dispose();
       fileCreateSub.dispose();
       fileWatcher.dispose();

@@ -21,6 +21,7 @@ import {
   type Transaction,
 } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
+import { bindMacCtrlVPaste } from './ImagePaste';
 import {
   history,
   undo,
@@ -82,6 +83,7 @@ export class EditorCore {
   private readonly pasteParser;
   private config: EditorCoreConfig;
   private imageManager: EditorImageManager;
+  private unbindMacCtrlVPaste: (() => void) | null = null;
 
   // Content state
   private _isUpdatingFromExtension = false;
@@ -192,6 +194,7 @@ export class EditorCore {
     );
 
     const t3 = performance.now();
+    this.unbindMacCtrlVPaste = bindMacCtrlVPaste(this._view.dom);
     this.manager.initAll(this._view);
     // Composition finishes in this task; let initial NodeView corrections settle without edits or undo entries.
     queueMicrotask(() => { this._initializing = false; });
@@ -243,6 +246,8 @@ export class EditorCore {
   }
 
   destroy(): void {
+    this.unbindMacCtrlVPaste?.();
+    this.unbindMacCtrlVPaste = null;
     this.manager.destroyAll();
     this._view?.destroy();
     this._view = null;

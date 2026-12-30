@@ -474,6 +474,8 @@ export interface DesktopTerminalApi {
   open(options?: DesktopTerminalOpenRequest): Promise<import('@easyview/contracts').OperationResult<DesktopTerminalSession>>;
   write(sessionId: string, data: string): void;
   resize(sessionId: string, cols: number, rows: number): void;
+  pause(sessionId: string): void;
+  resume(sessionId: string): void;
   close(sessionId: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   openExternal(cwd?: string): Promise<import('@easyview/contracts').OperationResult<boolean>>;
   onData(listener: (event: DesktopTerminalDataEvent) => void): { unsubscribe(): void };

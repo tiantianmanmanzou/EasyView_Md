@@ -44,10 +44,14 @@ import {
   WINDOW_ZOOM_LEVEL_MIN,
 } from '../document/appState';
 import {
+  clearAllAutoSaves,
   confirmCloseAll,
   closeTab,
+  flushAutoSaveInCurrentWindow,
   importDocument,
   openFromMenu,
+  refreshVisibleGitChanges,
+  reloadOpenDocumentsInCurrentWindow,
   requestOpenDocument,
   saveFromMenu,
   showOperationError,
@@ -92,6 +96,7 @@ import { DESKTOP_ACCENTS, DESKTOP_APPEARANCE_MODES, DESKTOP_DOCUMENT_FONTS, DESK
 import type { DesktopAccent, DesktopAppearanceMode, DesktopDocumentFont, DesktopMenuCommand, DesktopThemeDepthStep } from '../../../contracts';
 import { getLocale, type LocalePreference } from '@easyview/contracts';
 import { getSelectedLanguagePreference, saveLanguagePreference } from '../settings/languageSettings';
+import { isAutoSaveEnabled, saveAutoSavePreference } from '../settings/autoSaveSettings';
 import { tMenu } from './windowService.i18n';
 import {
   disposeBrowserViews,
@@ -393,6 +398,24 @@ export function createMenu(): void {
         { label: tMenu('file.importPdf'), click: inContext(() => { void importDocument(['pdf'], tMenu('file.pdfFilter')); }) },
         { label: tMenu('file.save'), accelerator: 'CmdOrCtrl+S', enabled: menuState.hasActiveDocument, click: inContext(() => { void saveFromMenu(false); }) },
         { label: tMenu('file.saveAs'), accelerator: 'CmdOrCtrl+Shift+S', enabled: menuState.hasActiveDocument, click: inContext(() => { void saveFromMenu(true); }) },
+        {
+          label: tMenu('file.autoSave'),
+          type: 'checkbox',
+          checked: isAutoSaveEnabled(),
+          click: () => {
+            const next = !isAutoSaveEnabled();
+            void saveAutoSavePreference(app.getPath('userData'), next).then(async () => {
+              if (next) {
+                for (const session of windowSessions.values()) {
+                  await runInWindowContext(session.context, () => flushAutoSaveInCurrentWindow());
+                }
+              } else {
+                clearAllAutoSaves();
+              }
+              createMenu();
+            });
+          },
+        },
         { label: tMenu('file.closeTab'), accelerator: DESKTOP_TAB_CLOSE_SHORTCUT.accelerator, enabled: !!tabRegistry.active(), click: closeActiveTab },
         ...(process.platform === 'win32' ? [{ label: tMenu('file.closeTab'), accelerator: DESKTOP_TAB_CLOSE_SHORTCUT.windowsSecondary, visible: false, acceleratorWorksWhenHidden: true, enabled: !!tabRegistry.active(), click: closeActiveTab }] : []),
         { type: 'separator' },
@@ -661,7 +684,14 @@ export function createWindow(context: DesktopWindowContext = getWindowContext())
   });
   window.on('focus', () => {
     setActiveWindowContext(context);
-    runInWindowContext(context, () => createMenu());
+    runInWindowContext(context, () => {
+      createMenu();
+      reloadOpenDocumentsInCurrentWindow({ immediate: true });
+      refreshVisibleGitChanges();
+    });
+  });
+  window.on('blur', () => {
+    if (isAutoSaveEnabled()) void runInWindowContext(context, () => flushAutoSaveInCurrentWindow());
   });
   const rememberWindowBounds = () => {
     if (window.isDestroyed() || window.isMinimized()) return;
@@ -938,6 +968,7 @@ export async function persistOpenWindowSessionForQuit(): Promise<void> {
     if (!store) continue;
     try {
       await runInWindowContext(session.context, async () => {
+        if (isAutoSaveEnabled()) await flushAutoSaveInCurrentWindow();
         if (window && !window.isDestroyed() && !window.isMinimized()) {
           store.setWindowBounds(captureWindowBounds(window));
         }

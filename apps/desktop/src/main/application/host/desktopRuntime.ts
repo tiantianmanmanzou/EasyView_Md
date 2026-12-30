@@ -374,6 +374,12 @@ export function sessionIsActive(session: DocumentSession): boolean {
   return Boolean(active && documentSessions.get(active.id) === session);
 }
 
+export function sessionIsVisible(session: DocumentSession): boolean {
+  return tabSnapshot().groups.some((group) => (
+    group.activeTabId !== null && documentSessions.get(group.activeTabId) === session
+  ));
+}
+
 export function activeSession(): DocumentSession | undefined {
   const tab = activeEditorTab();
   return tab ? documentSessions.get(tab.id) : undefined;
@@ -431,7 +437,7 @@ export async function notifyActiveGitChanges(session: DocumentSession): Promise<
   const revision = session.sync.snapshot.revision;
   const contentHash = hashContent(session.content);
   const result = await documentSessions.getChangeSnapshot(session.tabId);
-  if (!result.ok || !sessionIsActive(session) || gitChangeTasks.get(session.documentId) !== taskId
+  if (!result.ok || !sessionIsVisible(session) || gitChangeTasks.get(session.documentId) !== taskId
     || session.sync.snapshot.revision !== revision || hashContent(session.content) !== contentHash
     || result.value.currentContentHash !== contentHash) return;
   sendEditorMessage({

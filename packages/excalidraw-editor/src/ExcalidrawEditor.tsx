@@ -21,6 +21,8 @@ export type { ExcalidrawPersistFormat };
 export interface ExcalidrawEditorRef {
   /** Serialize the current scene; JSON includes excalidrawEditorViewport. */
   save(format?: ExcalidrawPersistFormat): Promise<Uint8Array>;
+  /** Advance the clean baseline after the host persists the scene. */
+  markSaved(): void;
   /** Current canvas zoom as percent (100 = 1:1). */
   getZoomPercent(): number;
   /** Set canvas zoom (percent), keeping the viewport center fixed. */
@@ -52,6 +54,8 @@ export interface ExcalidrawEditorProps {
   onZoomChange?: (percent: number) => void;
   /** Only when element hash or BinaryFiles change — not pan/zoom. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Fired on every element/file content change while dirty (for debounced auto-save). */
+  onContentChange?: () => void;
   onLinkOpen?: (url: string) => void;
   onError?: (error: Error) => void;
 }
@@ -124,6 +128,7 @@ export const ExcalidrawEditor = React.forwardRef<
     toolbarExtra,
     onZoomChange,
     onDirtyChange,
+    onContentChange,
     onLinkOpen,
     onError,
   },
@@ -137,6 +142,10 @@ export const ExcalidrawEditor = React.forwardRef<
 
   const baseHashRef = React.useRef(0);
   const baseFilesSigRef = React.useRef("");
+  const lastHashRef = React.useRef(0);
+  const lastFilesSigRef = React.useRef("");
+  const pendingSavedHashRef = React.useRef<number | null>(null);
+  const pendingSavedFilesSigRef = React.useRef<string | null>(null);
   const dirtyRef = React.useRef(false);
   /** Excalidraw mutates the scene once on mount; that must not count as user edits. */
   const baselineReadyRef = React.useRef(false);
@@ -202,6 +211,8 @@ export const ExcalidrawEditor = React.forwardRef<
       const elements = api.getSceneElements();
       const appState = api.getAppState();
       const files = api.getFiles();
+      pendingSavedHashRef.current = hashElementsVersion(elements as never);
+      pendingSavedFilesSigRef.current = filesSignature(files);
       const fmt = saveFormat ?? format;
       switch (fmt) {
         case "svg":
@@ -211,6 +222,19 @@ export const ExcalidrawEditor = React.forwardRef<
         default:
           return serializeToJson(elements, appState, files);
       }
+    },
+    markSaved() {
+      const api = apiRef.current;
+      if (!api) return;
+      const currentHash = hashElementsVersion(api.getSceneElements() as never);
+      const currentFilesSig = filesSignature(api.getFiles());
+      baseHashRef.current = pendingSavedHashRef.current ?? currentHash;
+      baseFilesSigRef.current = pendingSavedFilesSigRef.current ?? currentFilesSig;
+      pendingSavedHashRef.current = null;
+      pendingSavedFilesSigRef.current = null;
+      const stillDirty =
+        currentHash !== baseHashRef.current || currentFilesSig !== baseFilesSigRef.current;
+      dirtyRef.current = stillDirty;
     },
     getZoomPercent() {
       const api = apiRef.current;
@@ -253,20 +277,29 @@ export const ExcalidrawEditor = React.forwardRef<
         baselineReadyRef.current = true;
         baseHashRef.current = nextHash;
         baseFilesSigRef.current = nextFilesSig;
+        lastHashRef.current = nextHash;
+        lastFilesSigRef.current = nextFilesSig;
         if (dirtyRef.current) {
           dirtyRef.current = false;
           onDirtyChange?.(false);
         }
         return;
       }
+      const contentChanged =
+        nextHash !== lastHashRef.current || nextFilesSig !== lastFilesSigRef.current;
+      lastHashRef.current = nextHash;
+      lastFilesSigRef.current = nextFilesSig;
       const nowDirty =
         nextHash !== baseHashRef.current || nextFilesSig !== baseFilesSigRef.current;
       if (nowDirty !== dirtyRef.current) {
         dirtyRef.current = nowDirty;
         onDirtyChange?.(nowDirty);
       }
+      if (contentChanged && nowDirty) {
+        onContentChange?.();
+      }
     },
-    [onDirtyChange, onZoomChange],
+    [onContentChange, onDirtyChange, onZoomChange],
   );
 
   if (loadError) {

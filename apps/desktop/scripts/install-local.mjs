@@ -6,6 +6,7 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,7 +43,29 @@ function quitInstalledApp() {
   return !isInstalledAppRunning();
 }
 
-run('npm', ['run', 'package:desktop']);
+function findCachedElectronZipDir() {
+  if (process.env.EASYVIEW_ELECTRON_ZIP_DIR) return process.env.EASYVIEW_ELECTRON_ZIP_DIR;
+  try {
+    const pkgPath = path.join(workspaceRoot, 'node_modules', 'electron', 'package.json');
+    const { version } = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    const zipName = `electron-v${version}-darwin-${arch}.zip`;
+    const cacheRoot = path.join(os.homedir(), 'Library', 'Caches', 'electron');
+    if (fs.existsSync(path.join(cacheRoot, zipName))) return cacheRoot;
+    for (const entry of fs.readdirSync(cacheRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const candidate = path.join(cacheRoot, entry.name);
+      if (fs.existsSync(path.join(candidate, zipName))) return candidate;
+    }
+  } catch {
+    // Fall back to default @electron/get download when cache is unavailable.
+  }
+  return undefined;
+}
+
+const cachedElectronZipDir = findCachedElectronZipDir();
+run('npm', ['run', 'package:desktop'], cachedElectronZipDir
+  ? { env: { ...process.env, EASYVIEW_ELECTRON_ZIP_DIR: cachedElectronZipDir } }
+  : {});
 
 if (!fs.existsSync(packagedApp)) {
   console.error(`[easyview-desktop] Packaged app missing: ${packagedApp}`);

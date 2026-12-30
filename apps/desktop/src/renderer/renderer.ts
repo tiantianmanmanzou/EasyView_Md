@@ -45,11 +45,11 @@ import { installBrowserLinkMenu } from './browser/browserLinkMenu';
 import { installCommandPalette, type PaletteCommand } from './browser/commandPalette';
 import {
   createDesktopTerminalPanel,
-  createRightPanelModeSwitcher,
-  updateRightPanelModeSwitcher,
+  TERMINAL_ICON_SVG,
   type DesktopTerminalPanel,
   type RightPanelMode,
 } from './terminal/DesktopTerminalPanel';
+import { resolveRightPanelDisplay } from './terminal/rightPanelDisplay';
 import '@easyview/preview-ui/toolbar-styles';
 
 interface WindowWithDesktopApi extends Window {
@@ -102,6 +102,7 @@ window.__easyviewPdfFonts = {
 const isMacPlatform = navigator.platform.toLowerCase().includes('mac');
 const explorerShortcut = isMacPlatform ? '⌘B' : 'Ctrl+B';
 const aiChatShortcut = isMacPlatform ? '⌥⌘B' : 'Ctrl+Alt+B';
+const terminalShortcut = 'Alt+T';
 
 function localizeShell(): void {
   const explorerToggleButton = document.getElementById('workspace-toggle');
@@ -114,7 +115,12 @@ function localizeShell(): void {
   if (aiChatToggleButton) aiChatToggleButton.innerHTML = AI_CHAT_ICON_HTML;
   const aiChatLabel = `${tDesktop('shell.aiChatToggle')} (${aiChatShortcut})`;
   aiChatToggleButton?.setAttribute('title', aiChatLabel);
-  aiChatToggleButton?.setAttribute('aria-label', tDesktop('shell.aiChat'));
+  aiChatToggleButton?.setAttribute('aria-label', aiChatLabel);
+  const terminalToggleButton = document.getElementById('terminal-toggle');
+  if (terminalToggleButton) terminalToggleButton.innerHTML = TERMINAL_ICON_SVG;
+  const terminalLabel = `${tDesktop('shell.terminalToggle')} (${terminalShortcut})`;
+  terminalToggleButton?.setAttribute('title', terminalLabel);
+  terminalToggleButton?.setAttribute('aria-label', terminalLabel);
   document.getElementById('desktop-tab-bar')?.setAttribute('aria-label', tDesktop('shell.openTabs'));
   document.getElementById('desktop-welcome')?.setAttribute('aria-label', tDesktop('shell.welcome'));
   document.getElementById('desktop-ai-chat-host')?.setAttribute('aria-label', tDesktop('shell.aiChat'));
@@ -160,6 +166,8 @@ function rememberPanelVisibility(key: string, visibility: TabPanelVisibility): v
 function applyAiChatVisible(visible: boolean): void {
   updateAiChatVisible(visible);
   for (const instance of editors.all()) instance.setAiChatVisible(visible);
+  if (visible) persistRightPanelMode('ai');
+  else if (terminalPanelVisible) persistRightPanelMode('terminal');
   syncStandaloneAiChat();
 }
 
@@ -249,10 +257,9 @@ const editors = new DesktopEditorInstanceRegistry({
     hostActions: {
       openInBuiltinBrowser: (url) => { void api.browser.open(url); },
       toggleAiChat: () => toggleAiChat(),
+      toggleTerminal: () => toggleDesktopTerminalPanel(),
       setAiChatVisible: (visible) => {
-        updateAiChatVisible(visible);
-        syncStandaloneAiChat();
-        for (const instance of editors.all()) instance.setAiChatVisible(visible);
+        applyAiChatVisible(visible);
       },
       addWorkspaceFileRefs: (relativePaths) => attachWorkspaceFilesToAiChat(relativePaths),
     },
@@ -277,6 +284,7 @@ function applyPanelLayout(layout: DesktopPanelLayout): void {
   panelLayout = layout;
   applyWorkbenchPanelLayout(panelDockElements, layout);
   applyTitleBarToggles(layout, titleBarToggleElements);
+  placeTerminalToggleBesideAiChat();
   for (const editor of editors.all()) editor.setOutlinePosition(layout.outline);
 }
 applyPanelLayout(panelLayout);
@@ -367,8 +375,8 @@ let rightPanelMode: RightPanelMode = (() => {
   }
 })();
 
-let aiHeaderModeSwitcher: HTMLElement | null = null;
 let desktopTerminalPanel: DesktopTerminalPanel | null = null;
+let terminalPanelVisible = false;
 
 function resolveCurrentTerminalThemeMode(): DesktopThemeMode {
   return document.body.classList.contains('vscode-dark') || document.documentElement.dataset.theme === 'dark'
@@ -383,73 +391,86 @@ function getDesktopTerminalPanel(): DesktopTerminalPanel {
     terminalApi: api.terminal,
     openExternalUrl: (url) => { void api.external.open(url); },
     copyText: (text) => { void api.clipboard.writeText(text); },
+    hasClipboardImage: async () => {
+      const result = await api.clipboard.hasImage();
+      return result.ok && result.value;
+    },
     getThemeMode: resolveCurrentTerminalThemeMode,
     isMac: isMacPlatform,
-    onSwitchMode: (mode) => setRightPanelMode(mode),
-    onWidthChange: (width) => {
-      const aiPanelEl = panelDockElements.panels.aiChat.querySelector<HTMLElement>('.ai-chat-panel');
-      if (aiPanelEl) aiPanelEl.style.width = `${width}px`;
-    },
+    onClose: () => closeDesktopTerminalPanel(),
   });
   return desktopTerminalPanel;
 }
 
-function ensureAiHeaderModeSwitcher(): void {
-  if (aiHeaderModeSwitcher && aiHeaderModeSwitcher.isConnected) {
-    updateRightPanelModeSwitcher(aiHeaderModeSwitcher, rightPanelMode);
-    return;
-  }
-  const header = panelDockElements.panels.aiChat.querySelector<HTMLElement>('.ai-chat-header');
-  if (!header) return;
-  const switcher = createRightPanelModeSwitcher(rightPanelMode, (mode) => setRightPanelMode(mode));
-  const grip = header.querySelector('.ai-chat-dock-grip');
-  if (grip) grip.after(switcher);
-  else header.prepend(switcher);
-  aiHeaderModeSwitcher = switcher;
+function placeTerminalToggleBesideAiChat(): void {
+  const terminalToggle = document.getElementById('terminal-toggle');
+  const aiChatToggleButton = document.getElementById('ai-chat-toggle');
+  if (!terminalToggle || !aiChatToggleButton) return;
+  if (terminalToggle.nextElementSibling !== aiChatToggleButton) aiChatToggleButton.before(terminalToggle);
 }
 
-const aiHostObserver = new MutationObserver(() => {
-  ensureAiHeaderModeSwitcher();
-});
-aiHostObserver.observe(panelDockElements.panels.aiChat, { childList: true, subtree: true });
-
-function setRightPanelMode(mode: RightPanelMode): void {
+function persistRightPanelMode(mode: RightPanelMode): void {
   rightPanelMode = mode;
   try {
     localStorage.setItem(RIGHT_PANEL_MODE_STORAGE_KEY, mode);
   } catch {
     // Ignore storage write errors.
   }
-  panelDockElements.panels.aiChat.dataset.panelMode = mode;
-  if (aiHeaderModeSwitcher) updateRightPanelModeSwitcher(aiHeaderModeSwitcher, mode);
-  desktopTerminalPanel?.setModeIndicator(mode);
-  syncRightPanelDisplay();
 }
 
 function syncRightPanelDisplay(): void {
-  panelDockElements.panels.aiChat.dataset.panelMode = rightPanelMode;
-  if (!aiChatVisible) {
-    desktopTerminalPanel?.setVisible(false);
-    return;
-  }
-  if (rightPanelMode === 'terminal') {
+  const display = resolveRightPanelDisplay({
+    aiChatVisible: aiChatVisible && !aiChatSuppressed(),
+    terminalVisible: terminalPanelVisible,
+    mode: rightPanelMode,
+  });
+  panelDockElements.panels.aiChat.dataset.panelMode = display.mode;
+  document.body.classList.toggle('desktop-terminal-open', display.showTerminal);
+  for (const instance of editors.all()) instance.setTerminalVisible?.(display.showTerminal);
+  syncRightPanelToggle();
+  if (display.showTerminal) {
     const term = getDesktopTerminalPanel();
     term.setTheme(resolveCurrentTerminalThemeMode());
-    term.setModeIndicator('terminal');
     term.setVisible(true);
   } else {
     desktopTerminalPanel?.setVisible(false);
-    ensureAiHeaderModeSwitcher();
   }
 }
 
+function openDesktopTerminalPanel(): void {
+  terminalPanelVisible = true;
+  persistRightPanelMode('terminal');
+  if (welcomeCoversWorkspace) document.body.classList.add('desktop-terminal-open');
+  syncRightPanelDisplay();
+}
+
+function closeDesktopTerminalPanel(): void {
+  terminalPanelVisible = false;
+  document.body.classList.remove('desktop-terminal-open');
+  if (aiChatVisible) persistRightPanelMode('ai');
+  syncRightPanelDisplay();
+}
+
+function currentRightPanelDisplay() {
+  return resolveRightPanelDisplay({
+    aiChatVisible: aiChatVisible && !aiChatSuppressed(),
+    terminalVisible: terminalPanelVisible,
+    mode: rightPanelMode,
+  });
+}
+
+function toggleDesktopTerminalPanel(): void {
+  if (currentRightPanelDisplay().showTerminal) closeDesktopTerminalPanel();
+  else openDesktopTerminalPanel();
+}
+
 function syncStandaloneAiChat(): void {
-  if (!standaloneAiChat && !aiChatVisible) return;
-  const panel = getStandaloneAiChat();
-  panel.setSuspended(false);
-  syncStandaloneDocumentContext();
-  if (aiChatVisible) panel.open(); else panel.close();
-  ensureAiHeaderModeSwitcher();
+  if (standaloneAiChat || aiChatVisible) {
+    const panel = getStandaloneAiChat();
+    panel.setSuspended(false);
+    syncStandaloneDocumentContext();
+    if (aiChatVisible) panel.open(); else panel.close();
+  }
   syncRightPanelDisplay();
 }
 
@@ -485,19 +506,33 @@ function aiChatSuppressed(): boolean {
 }
 
 function toggleAiChat(): void {
+  if (currentRightPanelDisplay().showAi) {
+    if (welcomeCoversWorkspace) {
+      aiChatOnWelcome = false;
+      document.body.classList.remove('desktop-ai-chat-on-welcome');
+    }
+    applyAiChatVisible(false);
+    return;
+  }
   if (aiChatSuppressed()) {
     aiChatOnWelcome = true;
     document.body.classList.add('desktop-ai-chat-on-welcome');
-    if (aiChatVisible) { syncAiChatToggle(true); return; }
   }
-  applyAiChatVisible(!aiChatVisible);
+  applyAiChatVisible(true);
 }
 
-function syncAiChatToggle(requested: boolean): void {
-  const visible = requested && !aiChatSuppressed();
-  const toggle = document.getElementById('ai-chat-toggle');
-  toggle?.classList.toggle('active', visible);
-  toggle?.setAttribute('aria-pressed', String(visible));
+function syncRightPanelToggle(): void {
+  const display = currentRightPanelDisplay();
+  const aiToggle = document.getElementById('ai-chat-toggle');
+  aiToggle?.classList.toggle('active', display.showAi);
+  aiToggle?.setAttribute('aria-pressed', String(display.showAi));
+  const terminalToggle = document.getElementById('terminal-toggle');
+  terminalToggle?.classList.toggle('active', display.showTerminal);
+  terminalToggle?.setAttribute('aria-pressed', String(display.showTerminal));
+}
+
+function syncAiChatToggle(_requested: boolean): void {
+  syncRightPanelToggle();
 }
 
 const timelineClient = new RpcTimelineClient({
@@ -595,6 +630,7 @@ function syncWelcome(snapshot: DesktopTabSnapshot): void {
   document.body.classList.toggle('desktop-welcome-active', showWelcome);
   document.body.classList.toggle('desktop-welcome-full', welcomeCoversWorkspace);
   document.body.classList.toggle('desktop-ai-chat-on-welcome', aiChatOnWelcome);
+  document.body.classList.toggle('desktop-terminal-open', terminalPanelVisible);
   syncAiChatToggle(aiChatVisible);
   welcomePage.setVisible(showWelcome);
   applyGuardVisibility();
@@ -730,7 +766,9 @@ function bindVisibleEditors(snapshot: { groups: Array<{ id: string; tabs: Deskto
   editors.setVisible(visible, mounts);
   if (focused?.kind === 'editor') {
     editors.focus(focused.id);
-    bindActiveEditor(editors.active());
+    const active = editors.active();
+    active?.setDirty?.(focused.dirty);
+    bindActiveEditor(active);
   } else {
     editors.clearActive();
     bindActiveEditor(null);
@@ -817,6 +855,7 @@ const disposeWindowChrome = installWindowChrome({
 });
 const aiChatToggle = document.getElementById('ai-chat-toggle');
 aiChatToggle?.addEventListener('click', toggleAiChat);
+document.getElementById('terminal-toggle')?.addEventListener('click', toggleDesktopTerminalPanel);
 api.document.onChanged((documentState) => {
   if (currentTab?.kind !== 'editor') return;
   workspaceExplorer.setActiveDocument(documentState.filePath);
@@ -873,7 +912,7 @@ const commandPalette = installCommandPalette({
         });
       },
     },
-    { id: 'openTerminal', title: tDesktop('palette.terminal'), keywords: 'terminal', run: () => { activeEditor()?.executeCommand('openTerminal'); } },
+    { id: 'openTerminal', title: tDesktop('palette.terminal'), keywords: 'terminal', run: () => { openDesktopTerminalPanel(); } },
     { id: 'toggleAiChat', title: tDesktop('palette.aiChat'), shortcut: aiChatShortcut, keywords: 'ai chat', run: () => { toggleAiChat(); } },
     { id: 'toggleExplorer', title: tDesktop('palette.explorer'), shortcut: explorerShortcut, keywords: 'index explorer', run: () => { workspaceExplorer.toggle(); } },
   ],
@@ -930,6 +969,10 @@ api.menu.onCommand((command) => {
     toggleAiChat();
     return;
   }
+  if (command === 'openTerminal') {
+    openDesktopTerminalPanel();
+    return;
+  }
   activeEditor()?.executeCommand(command);
 });
 
@@ -959,6 +1002,7 @@ void workspaceExplorer.initialize().then(async (state) => {
   activeEditor()?.setOutlineVisible(state.outlineVisible);
   activeEditor()?.setOutlineWidth(state.outlineWidth);
   aiChatVisible = state.aiChatVisible === true;
+  if (rightPanelMode === 'terminal' && aiChatVisible) terminalPanelVisible = true;
   activeEditor()?.setAiChatVisible(aiChatVisible);
   syncStandaloneAiChat();
   syncAiChatToggle(aiChatVisible);

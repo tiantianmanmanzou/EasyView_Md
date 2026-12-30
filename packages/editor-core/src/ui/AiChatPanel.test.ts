@@ -612,4 +612,46 @@ describe('AI conversation lifetime', () => {
     expect(document.querySelector('.ai-chat-msg.user .ai-chat-bubble')?.textContent).not.toContain('docs/');
     panel.destroy();
   });
+
+  it('attaches a copied document image instead of pasting its Markdown text', async () => {
+    const { panel } = setup();
+    const input = document.querySelector<HTMLTextAreaElement>('.ai-chat-input')!;
+    const data = new DataTransfer();
+    data.setData('text/plain', '![shot](./shot.png)');
+    data.setData('text/html', '<img src="data:image/png;base64,AA==">');
+    const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+    input.dispatchEvent(event);
+    await expect.poll(() => document.querySelector('.ai-chat-pending-attachment img')?.getAttribute('src')).toBe('data:image/png;base64,AA==');
+    expect(event.defaultPrevented).toBe(true);
+    expect(input.value).toBe('');
+    panel.destroy();
+  });
+
+  it('pastes a copied document image with Ctrl+V the same way as the paste event', async () => {
+    const platform = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform')
+      ?? Object.getOwnPropertyDescriptor(navigator, 'platform');
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'MacIntel' });
+    const clipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        read: async () => [{
+          types: ['text/plain', 'text/html'],
+          getType: async (type: string) => new Blob(
+            [type === 'text/html' ? '<img src="data:image/png;base64,AA==">' : '![shot](./shot.png)'],
+            { type },
+          ),
+        }],
+        readText: async () => '![shot](./shot.png)',
+      },
+    });
+    const { panel } = setup();
+    const input = document.querySelector<HTMLTextAreaElement>('.ai-chat-input')!;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true }));
+    await expect.poll(() => document.querySelector('.ai-chat-pending-attachment img')?.getAttribute('src')).toBe('data:image/png;base64,AA==');
+    expect(input.value).toBe('');
+    panel.destroy();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    if (platform) Object.defineProperty(navigator, 'platform', platform);
+  });
 });

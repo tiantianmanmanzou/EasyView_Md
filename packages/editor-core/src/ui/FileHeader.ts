@@ -420,6 +420,23 @@ function ensureFileHeaderCompactStyles(): void {
       padding: 0 4.8px;
       font-size: 13.2px;
     }
+    .file-header-save-btn:disabled {
+      opacity: 0.36;
+      cursor: default;
+    }
+    .file-header-save-btn.is-dirty {
+      color: var(--mdpre-accent, var(--vscode-focusBorder, #4080d0));
+    }
+    .file-header-save-btn.is-saved {
+      color: var(--vscode-testing-iconPassed, #3fb950) !important;
+      opacity: 1 !important;
+      animation: fileHeaderSavePulse 0.32s ease-out;
+    }
+    @keyframes fileHeaderSavePulse {
+      0% { transform: scale(0.85); }
+      50% { transform: scale(1.15); }
+      100% { transform: scale(1); }
+    }
     .file-header-btn svg {
       width: 16.8px;
       height: 16.8px;
@@ -748,14 +765,6 @@ function ensureCommitModalStyles(): void {
       color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground, inherit));
       background: var(--vscode-button-secondaryBackground, rgba(127, 127, 127, 0.15));
     }
-    .file-header-commit-btn.primary {
-      color: var(--vscode-button-foreground, #fff);
-      background: var(--mdpre-accent, var(--vscode-button-background, #0e639c));
-    }
-    .file-header-commit-btn.sync {
-      color: var(--vscode-button-foreground, #fff);
-      background: var(--vscode-gitDecoration-addedResourceForeground, #22c55e);
-    }
     .file-header-commit-btn:disabled {
       cursor: not-allowed;
       opacity: 0.55;
@@ -778,6 +787,9 @@ export interface FileHeader {
   setSourceHandler: (handler: () => void) => void;
   setScrollTopHandler: (handler: () => void) => void;
   setScrollBottomHandler: (handler: () => void) => void;
+  setSaveHandler: (handler: () => void) => void;
+  syncSaveState: (dirty: boolean) => void;
+  showSavedFeedback: () => void;
   setStageHandler: (handler: () => void) => void;
   setCommitHandler: (handler: () => void) => void;
   setCommitConfirmHandler: (handler: (message: string) => void) => void;
@@ -929,9 +941,46 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
     );
   };
 
-  // Left group (TOC, collapse, width buttons)
+  // Left group (save, TOC, collapse, width buttons)
   const leftGroup = document.createElement('div');
   leftGroup.className = 'file-header-actions file-header-actions-left';
+
+  const SAVE_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>';
+  const SAVE_CHECK_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  let saveDirty = false;
+  let savedFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'file-header-btn file-header-save-btn';
+  saveBtn.title = tFileHeader('toolbar.save');
+  saveBtn.innerHTML = SAVE_ICON_SVG;
+  saveBtn.disabled = true;
+  leftGroup.appendChild(saveBtn);
+
+  const syncSaveState = (dirty: boolean): void => {
+    saveDirty = dirty;
+    saveBtn.classList.toggle('is-dirty', dirty);
+    if (!saveBtn.classList.contains('is-saved')) {
+      saveBtn.disabled = !dirty;
+    }
+  };
+
+  const showSavedFeedback = (): void => {
+    if (savedFeedbackTimer !== null) clearTimeout(savedFeedbackTimer);
+    saveBtn.innerHTML = SAVE_CHECK_ICON_SVG;
+    saveBtn.classList.remove('is-saved');
+    // Force reflow so rapid consecutive saves replay the pulse animation.
+    void saveBtn.offsetWidth;
+    saveBtn.classList.add('is-saved');
+    saveBtn.disabled = false;
+    savedFeedbackTimer = setTimeout(() => {
+      savedFeedbackTimer = null;
+      saveBtn.classList.remove('is-saved');
+      saveBtn.innerHTML = SAVE_ICON_SVG;
+      saveBtn.disabled = !saveDirty;
+    }, 1200);
+  };
 
   const tocBtn = document.createElement('button');
   tocBtn.className = 'file-header-btn active';
@@ -1598,9 +1647,9 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
         <div class="file-header-commit-status"></div>
       </div>
       <div class="file-header-commit-actions">
-        <button class="file-header-commit-btn" type="button" data-action="cancel">${escapeHtml(tFileHeader('commit.cancel'))}</button>
-        <button class="file-header-commit-btn primary" type="button" data-action="commit">${escapeHtml(tFileHeader('commit.commit'))}</button>
-        <button class="file-header-commit-btn sync" type="button" data-action="sync">${escapeHtml(tFileHeader('commit.sync'))}</button>
+        <button class="file-header-commit-btn" type="button" data-action="cancel">${escapeHtml(tFileHeader('commit.close'))}</button>
+        <button class="file-header-commit-btn" type="button" data-action="commit">${escapeHtml(tFileHeader('commit.commit'))}</button>
+        <button class="file-header-commit-btn" type="button" data-action="sync">${escapeHtml(tFileHeader('commit.sync'))}</button>
       </div>
     </div>
   `;
@@ -1823,6 +1872,7 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
     const label = (button: HTMLElement, key: Parameters<typeof tFileHeader>[0]): void => {
       button.setAttribute('aria-label', button.title || tFileHeader(key));
     };
+    label(saveBtn, 'toolbar.save');
     label(tocBtn, 'toolbar.outline');
     label(sourceBtn, 'toolbar.source');
     label(widthBtn, 'toolbar.fullWidth');
@@ -1839,7 +1889,8 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
       { name: 'zoom', priority: 4, items: [zoomGroup] },
       { name: 'navigate', priority: 2, items: [scrollTopBtn, scrollBottomBtn] },
       { name: 'git', priority: 5, items: [viewChangesBtn, stageBtn, commitBtn] },
-      { name: 'tools', priority: 3, items: [terminalBtn, historyBtn, stickyNoteBtn, externalFollowBtn, changeMarkerVisibilityBtn] },
+      { name: 'save', priority: 0, items: [historyBtn, saveBtn] },
+      { name: 'tools', priority: 3, items: [terminalBtn, stickyNoteBtn, externalFollowBtn, changeMarkerVisibilityBtn] },
       // Theme stays out of ··· (Word/Excel chrome pattern); export can still overflow.
       { name: 'output', priority: 6, items: [exportWrapper] },
       { name: 'preferences', priority: 1, items: accentWrap ? [accentWrap, settingsBtn] : [settingsBtn] },
@@ -1995,6 +2046,9 @@ export function createFileHeader(deps: FileHeaderDeps): FileHeader {
     setSourceHandler(handler: () => void) { sourceBtn.addEventListener('click', handler); },
     setScrollTopHandler(handler: () => void) { scrollTopBtn.addEventListener('click', handler); },
     setScrollBottomHandler(handler: () => void) { scrollBottomBtn.addEventListener('click', handler); },
+    setSaveHandler(handler: () => void) { saveBtn.addEventListener('click', handler); },
+    syncSaveState,
+    showSavedFeedback,
     setStageHandler(handler: () => void) { stageBtn.addEventListener('click', handler); },
     setCommitHandler(handler: () => void) {
       if (capabilities.aiCommitMessage) {

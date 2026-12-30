@@ -2,6 +2,7 @@ import { disposeDesktopHistory } from '../../application/document/desktopHistory
 import { app, BrowserWindow, nativeTheme, protocol } from 'electron';
 import { resolveLocalePreference, setLocale } from '@easyview/contracts';
 import { loadLanguagePreference } from '../../application/settings/languageSettings';
+import { loadAutoSavePreference } from '../../application/settings/autoSaveSettings';
 import { createAppStateStore } from '../../application/document/appState';
 import { createDesktopAiChatHost } from '../../application/ai/createDesktopAiChatHost';
 import { initRecentFolderStore } from '../../application/workspace/recentFolders';
@@ -60,6 +61,7 @@ import { ensureOpenWithRegistration } from './fileAssociations';
 registerPreviewScheme();
 
 const languagePreference = loadLanguagePreference(app.getPath('userData'));
+loadAutoSavePreference(app.getPath('userData'));
 if (languagePreference !== 'system') app.commandLine.appendSwitch('lang', languagePreference);
 
 let startupComplete = false;

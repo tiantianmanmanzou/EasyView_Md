@@ -58,6 +58,7 @@ export interface EasyViewDesktopApi {
   };
   clipboard: {
     writeText(text: string): Promise<OperationResult<boolean>>;
+    hasImage(): Promise<OperationResult<boolean>>;
   };
   app: {
     getTheme(): Promise<OperationResult<DesktopThemeMode>>;
@@ -92,6 +93,8 @@ export interface EasyViewDesktopApi {
     decompileJava(sessionId: string): Promise<OperationResult<JavaDecompileResult>>;
     /** Report unsaved state for tab dots / quit prompts. */
     setDirty(relativePath: string, dirty: boolean): Promise<OperationResult<boolean>>;
+    /** Notify main that a writable preview changed so debounced auto-save can reschedule. */
+    notifyEdit(relativePath: string): Promise<OperationResult<boolean>>;
     /** Save / Don't Save / Cancel while leaving a dirty preview. */
     confirmUnsaved(fileName: string): Promise<'save' | 'discard' | 'cancel'>;
     /** Main asks the renderer to save a dirty preview during close-all. */

@@ -15,11 +15,13 @@ import { hashContent } from '@easyview/editor-sync';
 import type { EditorToHostMessage } from '@easyview/contracts';
 import { getAiChatHost } from '../ai/createDesktopAiChatHost';
 import {
+  cancelAutoSave,
   chooseExportPath,
   documentDirectory,
   renameCurrent,
   requireDocumentPath,
   saveSession,
+  scheduleAutoSave,
   showExportCompleted,
   showOperationError,
 } from '../document/documentWorkflow';
@@ -223,6 +225,8 @@ export async function handleEditorMessage(message: EditorToHostMessage): Promise
       }
       tabRegistry.setEditorDirty(session.tabId, session.dirty);
       if (applied.value.dirtyChanged) syncTabState();
+      if (session.dirty) scheduleAutoSave(session.tabId);
+      else cancelAutoSave(session.tabId);
       sendEditorMessage({ type: 'editsApplied', documentId: session.documentId, clientEditId: message.clientEditId, revision: applied.value.revision, resultHash: applied.value.resultHash });
       await applied.value.assetsUpdated;
       void notifyActiveGitChanges(session);

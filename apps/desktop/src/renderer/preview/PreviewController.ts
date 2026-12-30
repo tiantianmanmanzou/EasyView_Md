@@ -29,6 +29,11 @@ export class PreviewController implements PreviewHost {
     if (path) void this.api.preview.setDirty(path, dirty);
   };
 
+  notifyEdit = (): void => {
+    const path = this.relativePath ?? this.state.descriptor?.relativePath;
+    if (path) void this.api.preview.notifyEdit(path);
+  };
+
   registerSaveHandler = (save: () => Promise<void>): (() => void) => {
     this.saveHandler = save;
     return () => {

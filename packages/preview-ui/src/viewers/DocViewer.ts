@@ -73,6 +73,8 @@ function WordEditor({ descriptor, host }: { descriptor: ViewerProps['descriptor'
   const [error, setError] = React.useState<unknown>(null);
   const [loading, setLoading] = React.useState(true);
   const [dirty, setDirty] = React.useState(false);
+  const [revision, setRevision] = React.useState(0);
+  const revisionRef = React.useRef(0);
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null);
   const { themeMode, themeDepth, cycleTheme, setThemeDepth, viewerVars } = useDocumentRouteTheme(descriptor.relativePath);
@@ -204,6 +206,8 @@ function WordEditor({ descriptor, host }: { descriptor: ViewerProps['descriptor'
       setLoading(true);
       setError(null);
       setDirty(false);
+      revisionRef.current = 0;
+      setRevision(0);
       setSaveMessage(null);
       setBuffer(null);
       try {
@@ -349,22 +353,23 @@ html, body, .preview-root, .preview-shell, .preview-content, .preview-word-edito
     return () => window.clearTimeout(timer);
   }, [buffer, loading, themeMode]);
 
-  const persist = React.useCallback(async (bytes: ArrayBuffer) => {
+  const persist = React.useCallback(async (bytes: ArrayBuffer, saveRevision: number) => {
     if (!host.writeBytes) throw new Error(tPreview('word.saveUnavailable'));
     const result: PreviewWriteResult = await host.writeBytes(descriptor.sessionId, new Uint8Array(bytes));
-    setDirty(false);
+    if (revisionRef.current === saveRevision) setDirty(false);
     setSaveMessage(tPreview('common.savedSize', { size: (result.size / 1024).toFixed(result.size >= 10240 ? 0 : 1) }));
     return result;
   }, [descriptor.sessionId, host]);
 
   const save = React.useCallback(async () => {
     if (saving) return;
+    const saveRevision = revisionRef.current;
     setSaving(true);
     setSaveMessage(null);
     try {
       const bytes = await editorRef.current?.save();
       if (!bytes) throw new Error(tPreview('word.notReadyToSave'));
-      await persist(bytes);
+      await persist(bytes, saveRevision);
     } catch (reason) {
       setSaveMessage(reason instanceof Error ? reason.message : tPreview('common.saveFailed'));
       throw reason;
@@ -373,7 +378,7 @@ html, body, .preview-root, .preview-shell, .preview-content, .preview-word-edito
     }
   }, [persist, saving]);
 
-  usePreviewUnsaved(host, dirty, save);
+  usePreviewUnsaved(host, dirty, save, { autoSave: true, revision });
 
   const exportDocx = React.useCallback(async () => {
     try {
@@ -562,15 +567,18 @@ html, body, .preview-root, .preview-shell, .preview-content, .preview-word-edito
             commentsSidebarOpen,
             onCommentsSidebarOpenChange,
             onChange: () => {
+              revisionRef.current += 1;
+              setRevision(revisionRef.current);
               setDirty(true);
               notifyOutline();
             },
             onSave: (next: ArrayBuffer) => {
               void (async () => {
+                const saveRevision = revisionRef.current;
                 setSaving(true);
                 setSaveMessage(null);
                 try {
-                  await persist(next);
+                  await persist(next, saveRevision);
                 } catch (reason) {
                   setSaveMessage(reason instanceof Error ? reason.message : tPreview('common.saveFailed'));
                 } finally {

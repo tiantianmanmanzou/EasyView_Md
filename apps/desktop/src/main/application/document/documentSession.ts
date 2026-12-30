@@ -1,4 +1,4 @@
-import type { FSWatcher } from 'node:fs';
+import type { DocumentFileWatcher } from './documentFileWatcher';
 import { randomUUID } from 'node:crypto';
 import { DocumentImageAssets } from '@easyview/node-runtime';
 import path from 'node:path';
@@ -25,7 +25,7 @@ export interface DocumentSession {
   diskMtimeMs: number | null;
   dirty: boolean;
   restoreGeneration?: number;
-  watcher?: FSWatcher;
+  watcher?: DocumentFileWatcher;
   externalConflict: DocumentExternalConflict | null;
   readonly documentId: string;
   readonly documentAdapter: DesktopDocumentAdapter;

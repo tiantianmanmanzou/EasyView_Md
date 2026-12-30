@@ -39,6 +39,14 @@ test('sticky table header clone keeps its text fully visible, also with several 
     expect(sizes.cellHeight).toBeLessThanOrEqual(sizes.overlayHeight + 1);
     expect(sizes.textTop).toBeGreaterThanOrEqual(0);
     expect(sizes.textBottom).toBeLessThanOrEqual(sizes.overlayHeight);
+
+    // Switching to another file must hide the sticky header of the background tab.
+    await ws.page.evaluate(async () => { await (window as any).easyViewDesktop.tabs.openWorkspaceEntry('notes.md'); });
+    await expect(overlay).toBeHidden();
+
+    // Switching back restores the sticky header.
+    await ws.page.evaluate(async () => { await (window as any).easyViewDesktop.tabs.openWorkspaceEntry('sticky.md'); });
+    await expect(overlay).toBeVisible();
   } finally {
     await ws.dispose();
   }

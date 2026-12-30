@@ -57,9 +57,11 @@ try {
 
   await page.locator('.ProseMirror p').last().click();
   await page.keyboard.press('Alt+t');
-  const terminal = page.locator('.easyview-terminal-modal');
+  // Desktop hosts the terminal in the right panel; the editor-core modal is not mounted.
+  const terminal = page.locator('.desktop-terminal-panel:not(.hidden)');
   await expect(terminal).toBeVisible();
   const terminalInput = terminal.locator('.xterm-helper-textarea');
+  await expect(terminalInput).toBeAttached();
   await terminalInput.focus();
   await page.keyboard.type(
     process.platform === 'win32'
@@ -71,7 +73,7 @@ try {
     'EASYVIEW_PACKAGED_TERMINAL_OK',
     { timeout: 10_000 },
   );
-  await terminal.locator('[data-action="close"]').click({ force: true });
+  await terminal.locator('[data-action="close-panel"]').click();
 
   const paragraph = page.locator('.ProseMirror p').last();
   await paragraph.click();

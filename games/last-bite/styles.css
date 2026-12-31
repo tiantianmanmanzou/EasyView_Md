@@ -1,0 +1,200 @@
+:root {
+  --ink: #2a2118;
+  --muted: #6d5c48;
+  --paper: #f4ead8;
+  --leaf: #3f8f3a;
+  --gold: #e2a93a;
+  --blush: #ef8aa0;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #e7dcc6;
+  color: var(--ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+
+#stage.dragging { cursor: grabbing; }
+
+.hidden { display: none !important; }
+
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  padding: max(18px, env(safe-area-inset-top)) 22px max(18px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.hud-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  letter-spacing: 0.16em;
+  font-size: 12px;
+  color: var(--muted);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+h1, h2 { margin: 0; font-weight: 650; letter-spacing: -0.03em; }
+
+h1 { font-size: clamp(42px, 8vw, 76px); line-height: 0.95; }
+
+h2 { font-size: clamp(26px, 4vw, 36px); }
+
+.hud-stats {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+#percent { font-size: 28px; min-width: 4.2ch; text-align: right; }
+
+#dew-count { color: var(--muted); font-size: 14px; }
+
+.story-line {
+  margin: 8px auto 0;
+  max-width: 36rem;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: rgba(255, 250, 241, 0.72);
+  text-align: center;
+  font-size: clamp(15px, 2.2vw, 19px);
+  line-height: 1.55;
+  min-height: 3.1em;
+  color: #3d3126;
+}
+
+.hint {
+  margin: auto auto 0;
+  text-align: center;
+  color: var(--muted);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  min-height: 1.2em;
+}
+
+#bite-btn {
+  pointer-events: auto;
+  margin: 0 auto;
+}
+
+.hud.night,
+.hud.night h2,
+.hud.night .story-line,
+.hud.night #percent {
+  color: #f6efe4;
+}
+
+.hud.night .eyebrow,
+.hud.night .hint,
+.hud.night #dew-count {
+  color: #e4d3c0;
+}
+
+.hud.night .story-line {
+  background: rgba(28, 24, 40, 0.62);
+  color: #f6efe4;
+}
+
+.panel {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100% - 36px));
+  padding: 28px 28px 24px;
+  border-radius: 28px;
+  background: rgba(255, 250, 241, 0.86);
+  box-shadow: 0 24px 60px rgba(70, 48, 20, 0.16);
+  backdrop-filter: blur(10px);
+  text-align: center;
+}
+
+.title-panel { top: 5%; transform: translate(-50%, 0); }
+
+.card-panel {
+  top: auto;
+  bottom: 7%;
+  transform: translate(-50%, 0);
+}
+
+.lede {
+  margin: 14px 0 20px;
+  color: #4d4032;
+  line-height: 1.7;
+  font-size: 16px;
+}
+
+.fine {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+button {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 12px 22px;
+  background: #2f6b32;
+  color: #f7f3e8;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+  box-shadow: 0 10px 20px rgba(47, 107, 50, 0.22);
+}
+
+button:hover { background: #275c2a; }
+button:focus-visible { outline: 3px solid #e2a93a; outline-offset: 3px; }
+
+.end-stats {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #4d4032;
+}
+
+@media (max-width: 640px) {
+  .panel { padding: 22px 18px 18px; }
+  .title-panel { top: 4%; }
+  .card-panel { bottom: 4%; }
+  .story-line { font-size: 15px; padding: 8px 12px; }
+  #percent { font-size: 22px; }
+}

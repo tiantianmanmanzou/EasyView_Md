@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>最后一口 · 叶子上的夏天</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='34' r='18' fill='%23f0c14a'/%3E%3Ccircle cx='26' cy='32' r='3' fill='%23241c14'/%3E%3Ccircle cx='38' cy='32' r='3' fill='%23241c14'/%3E%3Cpath d='M22 22c2-8 6-10 8-8M42 22c-2-8-6-10-8-8' stroke='%23241c14' stroke-width='2' fill='none'/%3E%3Ccircle cx='20' cy='13' r='3' fill='%23ef8aa0'/%3E%3Ccircle cx='44' cy='13' r='3' fill='%23ef8aa0'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="stage" aria-hidden="true"></canvas>
+
+    <div id="hud" class="hud hidden">
+      <div class="hud-top">
+        <div>
+          <p class="eyebrow" id="chapter-kicker">第一片叶子</p>
+          <h2 id="chapter-name">醒来</h2>
+        </div>
+        <div class="hud-stats">
+          <span id="dew-count">露水 0</span>
+          <span id="percent" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0%</span>
+        </div>
+      </div>
+      <p id="story-line" class="story-line"></p>
+      <button id="bite-btn" class="hidden" type="button">按住，吃完最后一口</button>
+      <p id="hint" class="hint"></p>
+    </div>
+
+    <section id="title-screen" class="panel title-panel">
+      <p class="eyebrow">一片叶子，就是一条路</p>
+      <h1>最后一口</h1>
+      <p class="lede">团子住在夏末最后几片叶子上。吃过的地方会变成路，身子也会一节节长长。可每一片叶子的最后一口，它都吃不下去。</p>
+      <button id="start-btn" type="button">轻轻叫醒团子</button>
+      <p class="fine">拖动叶子决定吃到哪里。往回拖，叶子会重新长出来。</p>
+    </section>
+
+    <section id="card-screen" class="panel card-panel hidden">
+      <p class="eyebrow" id="card-kicker"></p>
+      <h2 id="card-title"></h2>
+      <p id="card-body" class="lede"></p>
+      <button id="card-btn" type="button">继续</button>
+    </section>
+
+    <section id="end-screen" class="panel end-panel hidden">
+      <p class="eyebrow">夏天被记住了</p>
+      <h2>它飞起来了</h2>
+      <p id="end-body" class="lede"></p>
+      <ul id="end-stats" class="end-stats"></ul>
+      <button id="replay-btn" type="button">再过一个夏天</button>
+    </section>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>

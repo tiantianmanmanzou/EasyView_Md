@@ -931,7 +931,11 @@
       if (state.butterfly) drawButterfly(leaf, state.butterfly);
     } else {
       drawLeaf(leaf, 100);
-      drawBalls(leaf);
+      if (state.mode === "finale" && state.finale < 0.45) {
+        drawCaterpillar(leaf, 100, "eat");
+      } else {
+        drawBalls(leaf);
+      }
       if (state.butterfly) drawButterfly(leaf, state.butterfly);
       else if (state.mode === "ending") drawButterfly(leaf, { x: 0.7, y: -1.5 - Math.sin(state.time) * 0.1, kiss: false });
     }
